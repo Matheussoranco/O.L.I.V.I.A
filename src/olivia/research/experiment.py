@@ -57,15 +57,25 @@ def design_experiment(
             f"Predictions: {hypothesis.predictions}\n"
             f"Falsification test: {hypothesis.falsification_test}\n\n"
             "Design ONE rigorous experiment that could falsify this hypothesis. "
+            "Include at least one independent, one dependent, and one controlled variable, "
+            "plus a realistic positive expected_effect_size (e.g. 0.5) for symbolic power "
+            "analysis. Provide runnable pure-Python stdlib simulation code (using only json, "
+            "math, random, statistics; deterministic random.Random(42) seed; no third-party "
+            "imports; no names starting with '_' so write 'for i in range(n)', never '_') "
+            "that simulates two conditions at the planned per-group sample size, computes "
+            "Cohen's d (effect_size), two-sided Welch's t-test p_value (via math.erfc), and "
+            "the 95% confidence interval for Cohen's d (ci_low, ci_high), and prints exactly "
+            "one final JSON object to stdout. Escape all newlines inside the JSON 'code' "
+            "string as \\n so the JSON parses cleanly.\n"
             "Respond as JSON:\n"
             '{"design": "randomised controlled | A/B | simulation | observational", '
             '"variables": [{"name": str, "kind": "independent|dependent|controlled|confound", '
-            '"description": str}], "procedure": [str], "expected_effect_size": number or null, '
+            '"description": str}], "procedure": [str], "expected_effect_size": positive number, '
             '"expected_effect_direction": "positive|negative|any", '
             '"analysis_plan": str, "materials": [str], "risks": [str], '
-            '"code": "OPTIONAL runnable pure-Python simulation of the experiment that prints '
-            'exactly one final JSON object like {\\"effect_size\\": ..., \\"p_value\\": ..., '
-            '\\"statistics\\": {...}} to stdout — stdlib only, deterministic seed"}'
+            '"code": "runnable pure-Python stdlib simulation printing '
+            '{\\"effect_size\\": float, \\"p_value\\": float, \\"ci_low\\": float, '
+            '\\"ci_high\\": float, \\"statistics\\": {\\"n_per_group\\": int, ...}}"}'
         )
         payload = ask_json(client, prompt, system=RESEARCH_SYSTEM, max_tokens=3000)
         if isinstance(payload, dict):

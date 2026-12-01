@@ -63,7 +63,7 @@ def research(
 
     settings.network_enabled = network
 
-    with console.status("running research cycle…"):
+    with console.status("running research cycle...", spinner="line"):
         state = run_cycle(question, mode="research")
     report = state.get("report")
     if report is None:
@@ -339,7 +339,7 @@ def lab(
     """Multi-agent seminar: researcher drafts, critic attacks, writer synthesises."""
     from olivia.agents import ResearchLab
 
-    with console.status("the lab is in session…"):
+    with console.status("the lab is in session...", spinner="line"):
         result = ResearchLab().investigate(question, rounds=rounds)
     if result["error"]:
         console.print(f"[red]{result['error']}[/red] — an LLM backend is required.")
@@ -360,15 +360,24 @@ def mcp_serve() -> None:
 def info() -> None:
     """Show backend and configuration status."""
     from olivia.config import settings
-    from olivia.llm.client import get_client
+    from olivia.llm.client import backend_availability, get_client
     from olivia.tools import build_default_registry
 
     client = get_client()
+    backends = backend_availability()
+    available_names = [name for name, ok in backends.items() if ok]
     table = Table(title="O.L.I.V.I.A. status", show_header=False)
     table.add_row("LLM provider", settings.llm.provider)
     table.add_row("Active backend", client.name)
     table.add_row("Backend available", str(client.available))
     table.add_row("Default model", settings.llm.model)
+    table.add_row("Ollama model", settings.llm.ollama_model)
+    table.add_row(
+        "Available backends",
+        ", ".join(available_names) if available_names else "none",
+    )
+    for name, ok in backends.items():
+        table.add_row(f"Backend ({name})", "available" if ok else "unavailable")
     table.add_row("Data dir", str(settings.data_dir()))
     table.add_row("Tools", ", ".join(build_default_registry().names()))
     console.print(table)

@@ -23,6 +23,15 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- `olivia info` now reports per-backend availability for both `anthropic` and
+  `ollama` alongside the configured `Ollama model`, and `OllamaClient.available`
+  now requires an HTTP 200 response from `/api/tags` (#9).
+- End-to-end research reports (`olivia research`) now render full IMRaD
+  sections (`Introduction`, `Methods`, `Results`, `Discussion`) fed by the
+  literature synthesis, request and report 95% confidence intervals alongside
+  Cohen's *d* and *p*-values (with Hedges–Olkin fallback when sample size is
+  known), and support a single LLM repair retry for failed sandbox simulations
+  (#10).
 - Equation parser for `olivia solve` (T4, #12): systems of any size separated
   by `,` `;` `and` or new lines, with or without `solve`/`the system`/`solve for
   x and y:`; caret and Unicode notation (`x²`, `−`, `×`, `÷`, `√`, `π`, `==`);

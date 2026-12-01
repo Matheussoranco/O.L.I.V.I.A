@@ -19,6 +19,7 @@ from olivia.tools.science import python_exec
 logger = logging.getLogger(__name__)
 
 _ALPHA = 0.05
+_Z_95 = 1.959963984540054
 
 
 def _as_float(value: object) -> float | None:
@@ -27,6 +28,59 @@ def _as_float(value: object) -> float | None:
         return result if math.isfinite(result) else None
     except (TypeError, ValueError, OverflowError):
         return None
+
+
+def _extract_ci(
+    payload: dict,
+    effect_size: float | None,
+    statistics: dict[str, float],
+    sample_size: int | None,
+) -> tuple[float | None, float | None]:
+    """Read 95% CI bounds from payload, or derive Hedges-Olkin CI from n when omitted."""
+    ci_low = _as_float(payload.get("ci_low"))
+    ci_high = _as_float(payload.get("ci_high"))
+    if ci_low is None or ci_high is None:
+        raw_ci = payload.get("ci") or payload.get("ci_95")
+        if isinstance(raw_ci, list) and len(raw_ci) == 2:
+            ci_low = _as_float(raw_ci[0])
+            ci_high = _as_float(raw_ci[1])
+    if (ci_low is None or ci_high is None) and effect_size is not None:
+        n_val = (
+            statistics.get("n_per_group")
+            or statistics.get("n")
+            or (float(sample_size) if sample_size is not None else None)
+        )
+        if n_val is not None and n_val >= 2.0:
+            se = math.sqrt((2.0 / n_val) + (effect_size * effect_size) / (4.0 * n_val))
+            ci_low = effect_size - _Z_95 * se
+            ci_high = effect_size + _Z_95 * se
+    if ci_low is not None and ci_high is not None and ci_low > ci_high:
+        ci_low, ci_high = ci_high, ci_low
+    return ci_low, ci_high
+
+
+def _repair_simulation_code(
+    plan: ExperimentPlan,
+    failure_detail: str,
+    client: LLMClient,
+) -> str:
+    """Ask the LLM once to fix broken simulation code (stdlib-only JSON output)."""
+    prompt = (
+        f"The following pure-Python experiment simulation for design '{plan.design}' failed.\n\n"
+        f"Original code:\n```python\n{plan.code}\n```\n\n"
+        f"Error/output:\n{failure_detail[:600]}\n\n"
+        "Fix the code using ONLY Python stdlib (json, math, random, statistics; no numpy/scipy), "
+        "deterministic seed, no names starting with '_' (use 'for i in range(n)', never '_'), "
+        "printing exactly one JSON object to stdout with keys: "
+        '"effect_size", "p_value", "ci_low", "ci_high", "statistics". '
+        'Respond as JSON: {"code": "<fixed python code>"}.'
+    )
+    payload = ask_json(client, prompt, system=RESEARCH_SYSTEM, max_tokens=2000)
+    if isinstance(payload, dict):
+        code = str(payload.get("code") or "").strip()
+        if code:
+            return code
+    return ""
 
 
 def _from_execution(plan: ExperimentPlan, output: dict) -> AnalysisResult:
@@ -44,8 +98,7 @@ def _from_execution(plan: ExperimentPlan, output: dict) -> AnalysisResult:
                 statistics[str(key)] = number
     effect_size = _as_float(payload.get("effect_size"))
     p_value = _as_float(payload.get("p_value"))
-    ci_low = _as_float(payload.get("ci_low"))
-    ci_high = _as_float(payload.get("ci_high"))
+    ci_low, ci_high = _extract_ci(payload, effect_size, statistics, plan.sample_size)
     direction = plan.expected_effect_direction
     direction_ok = effect_size is not None and (
         direction == "any"
@@ -68,6 +121,8 @@ def _from_execution(plan: ExperimentPlan, output: dict) -> AnalysisResult:
     pieces = [f"Simulation executed ({plan.design})."]
     if effect_size is not None:
         pieces.append(f"effect size = {effect_size:.3f}")
+    if ci_low is not None and ci_high is not None:
+        pieces.append(f"95% CI = [{ci_low:.3f}, {ci_high:.3f}]")
     if p_value is not None:
         pieces.append(f"p = {p_value:.4g}")
     if not payload:
@@ -100,11 +155,27 @@ def run_analysis(
     if plan.code.strip():
         output = python_exec(plan.code, timeout=60.0)
         if output.get("ok"):
+            result = _from_execution(plan, output)
+            if result.supports_hypothesis is not None or not client.available:
+                return result
+            failure_detail = output.get("stdout") or "no structured JSON with effect_size/p_value"
+        else:
+            failure_detail = (output.get("stderr") or "unknown error")[-500:]
+
+        if client.available:
+            repaired_code = _repair_simulation_code(plan, failure_detail, client)
+            if repaired_code:
+                repaired_output = python_exec(repaired_code, timeout=60.0)
+                if repaired_output.get("ok"):
+                    repaired_result = _from_execution(plan, repaired_output)
+                    if repaired_result.supports_hypothesis is not None:
+                        return repaired_result
+
+        if output.get("ok"):
             return _from_execution(plan, output)
-        stderr_tail = (output.get("stderr") or "unknown error")[-500:]
         return AnalysisResult(
             experiment_id=plan.id,
-            summary=f"Simulation failed to execute: {stderr_tail}",
+            summary=f"Simulation failed to execute: {failure_detail}",
             interpretation="No measurement available; the experiment code errored.",
             supports_hypothesis=None,
         )

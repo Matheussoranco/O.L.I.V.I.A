@@ -183,8 +183,8 @@ class OllamaClient(LLMClient):
         import httpx
 
         try:
-            httpx.get(f"{self.base_url}/api/tags", timeout=self.probe_timeout_s)
-            self._reachable = True
+            resp = httpx.get(f"{self.base_url}/api/tags", timeout=self.probe_timeout_s)
+            self._reachable = getattr(resp, "status_code", 200) == 200
         except Exception:
             self._reachable = False
         self._reachable_at = now
@@ -262,6 +262,14 @@ def get_client(tier: Tier = "default") -> LLMClient:
     if provider not in ("none", "ollama", "anthropic"):
         provider = "none"
     return _build_client(tier, provider, model, base_url)
+
+
+def backend_availability() -> dict[str, bool]:
+    """Probe availability of each supported LLM backend without exposing secrets."""
+    return {
+        "anthropic": AnthropicClient().available,
+        "ollama": OllamaClient().available,
+    }
 
 
 def refresh_clients() -> None:

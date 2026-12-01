@@ -79,15 +79,20 @@ def generate_hypotheses(
         prompt = (
             f"Research question: {question}\n\n"
             + (f"Relevant literature:\n{context}\n\n" if context else "")
-            + f"Propose up to {max_hypotheses} competing scientific hypotheses as a JSON list. "
+            + f"Propose {max_hypotheses} distinct, competing scientific hypotheses as a JSON list. "
             'Each item: {"statement": str, "rationale": str, '
-            '"predictions": [observable consequences that must hold if true], '
-            '"falsification_test": "a concrete test that could REFUTE it", '
+            '"predictions": [at least one observable consequence that must hold if true], '
+            '"falsification_test": "a concrete empirical test that could REFUTE it", '
             '"confidence": 0..1}. Every hypothesis must be falsifiable.'
         )
         payload = ask_json(client, prompt, system=RESEARCH_SYSTEM)
-        if isinstance(payload, dict):  # tolerate {"hypotheses": [...]} wrapping
-            payload = payload.get("hypotheses", [])
+        if isinstance(payload, dict):  # tolerate {"hypotheses": [...]} or single hypothesis object
+            if "hypotheses" in payload:
+                payload = payload.get("hypotheses", [])
+            elif "statement" in payload:
+                payload = [payload]
+            else:
+                payload = []
         if isinstance(payload, list):
             hypotheses = [h for h in (_coerce(item) for item in payload) if h]
             falsifiable = [h for h in hypotheses if is_falsifiable(h)]
