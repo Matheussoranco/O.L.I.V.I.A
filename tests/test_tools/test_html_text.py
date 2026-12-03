@@ -47,6 +47,15 @@ def _words(markup: str) -> list[str]:
         ("x << y <<= z", ["x", "<<", "y", "<<=", "z"]),
         ("<SCRIPT>var a = '</p>';</ScRiPt >after", ["after"]),
         ("<style>p{color:red}</style>text", ["text"]),
+        (
+            "<textarea>Example: <script></textarea><p>Lesson continues here.</p>",
+            ["Example:", "<script>", "Lesson", "continues", "here."],
+        ),
+        (
+            "<TITLE>A &amp; <footer> </title-case> B</TiTlE><p>after</p>",
+            ["A", "&", "<footer>", "</title-case>", "B", "after"],
+        ),
+        ("<textarea>tail &lt;nav&gt; <script>", ["tail", "<nav>", "<script>"]),
         ("<script>if (a < b) x('</scripted>')</script>ok", ["ok"]),
         ("<nav>menu<nav>deeper</nav>still menu</nav>body", ["body"]),
         ("<footer>legal</footer><p>body</p>", ["body"]),
