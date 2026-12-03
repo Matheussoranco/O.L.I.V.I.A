@@ -23,8 +23,12 @@ import re
 _DROPPED_ELEMENTS = ("nav", "footer")
 """Ordinary elements whose whole content is chrome rather than text."""
 
-_RAW_END = {name: re.compile(rf"</{name}(?=[\s/>])", re.IGNORECASE) for name in ("script", "style")}
-"""Elements whose content is not markup: only their own end tag closes them."""
+_TEXT_ELEMENTS = frozenset(("textarea", "title"))
+_TEXT_END = {
+    name: re.compile(rf"</{name}(?=[\s/>])", re.IGNORECASE)
+    for name in ("script", "style", "textarea", "title")
+}
+"""Only the matching end tag is markup inside these elements."""
 
 _TAG_NAME = re.compile(r"[A-Za-z][^\s/>]*")
 _TAG_DELIMITER = re.compile(r"[>=]")
@@ -70,7 +74,8 @@ def html_to_text(markup: str) -> str:
     """Return the readable text of ``markup``; tags become single spaces.
 
     The content of ``script``, ``style``, ``nav`` and ``footer`` elements is
-    dropped.  Whitespace is not normalised; callers do that their own way.
+    dropped. Content of ``textarea`` and ``title`` is emitted as text with decoded
+    entities. Whitespace is not normalised; callers do that their own way.
     Never raises, whatever the input.
     """
     parts: list[str] = []
@@ -127,9 +132,12 @@ def html_to_text(markup: str) -> str:
                 continue
             if tag in open_dropped:
                 open_dropped[tag] += 1
-            elif tag in _RAW_END:
-                found = _RAW_END[tag].search(markup, pos)
+            elif tag in _TEXT_END:
+                found = _TEXT_END[tag].search(markup, pos)
                 closing = markup.find(">", found.end()) if found else -1
+                if tag in _TEXT_ELEMENTS:
+                    emit(markup[pos : found.start()] if found and closing >= 0 else markup[pos:])
+                    separate()
                 if closing == -1:
                     break
                 pos = closing + 1
