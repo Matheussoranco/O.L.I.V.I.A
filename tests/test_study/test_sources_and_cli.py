@@ -478,6 +478,7 @@ def test_cli_study_quiz_from_pdf_interactive_grading(tmp_path: Path):
     assert "Score: 2/2 graded (100.0%) — 3 questions total" in res.output
 
 
+@_needs_sympy
 def test_worksheet_llm_receives_grounded_content(fake_client):
     payload = {"problems": ["solve 2*x + 4 = 10 for x"]}
     client = fake_client(json.dumps(payload))

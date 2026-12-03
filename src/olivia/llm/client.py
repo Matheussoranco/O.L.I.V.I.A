@@ -184,7 +184,24 @@ class OllamaClient(LLMClient):
 
         try:
             resp = httpx.get(f"{self.base_url}/api/tags", timeout=self.probe_timeout_s)
-            self._reachable = getattr(resp, "status_code", 200) == 200
+            if getattr(resp, "status_code", 200) != 200:
+                self._reachable = False
+            elif callable(getattr(resp, "json", None)):
+                payload = resp.json()
+                models = payload.get("models") if isinstance(payload, dict) else None
+                if isinstance(models, list):
+                    installed = {
+                        str(entry.get("name", ""))
+                        for entry in models
+                        if isinstance(entry, dict) and entry.get("name")
+                    }
+                    wanted = self.model
+                    wanted_latest = wanted if ":" in wanted else f"{wanted}:latest"
+                    self._reachable = wanted in installed or wanted_latest in installed
+                else:
+                    self._reachable = True
+            else:
+                self._reachable = True
         except Exception:
             self._reachable = False
         self._reachable_at = now

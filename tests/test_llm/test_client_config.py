@@ -105,6 +105,35 @@ def test_ollama_available_requires_http_200(monkeypatch):
     assert client.available is True
 
 
+def test_ollama_available_checks_configured_model_installed(monkeypatch):
+    import httpx
+
+    class _JsonResp:
+        def __init__(self, models: list[dict[str, str]]) -> None:
+            self.status_code = 200
+            self._models = models
+
+        def json(self) -> dict[str, object]:
+            return {"models": self._models}
+
+    monkeypatch.setattr(httpx, "get", lambda *a, **kw: _JsonResp([]))
+    client = OllamaClient(model="llama3.1:8b", base_url="http://localhost:11434")
+    assert client.available is False
+
+    client._reachable_at -= 61.0
+    monkeypatch.setattr(httpx, "get", lambda *a, **kw: _JsonResp([{"name": "qwen2.5:7b"}]))
+    assert client.available is False
+
+    client._reachable_at -= 61.0
+    monkeypatch.setattr(httpx, "get", lambda *a, **kw: _JsonResp([{"name": "llama3.1:8b"}]))
+    assert client.available is True
+
+    # Tagless model name matches "<model>:latest" in Ollama's /api/tags payload
+    monkeypatch.setattr(httpx, "get", lambda *a, **kw: _JsonResp([{"name": "llama3.1:latest"}]))
+    tagless = OllamaClient(model="llama3.1", base_url="http://localhost:11434")
+    assert tagless.available is True
+
+
 def test_info_cli_lists_backend_availability(monkeypatch):
     from typer.testing import CliRunner
 

@@ -375,6 +375,11 @@ def extract_pdf_text(path: str | Path, *, max_chars: int = 200_000) -> str:
             raise
         except Exception as exc:
             raise StudySourceError(f"PyMuPDF failed to read {pdf_path}: {exc}") from exc
+        if not text:
+            # Minimal or non-standard PDFs (e.g. without an xref/Pages catalog)
+            # may yield zero pages in PyMuPDF; fall back to the stdlib parser
+            # which also checks raw /Encrypt markers.
+            text = _extract_pdf_text_stdlib(raw)
     else:
         text = _extract_pdf_text_stdlib(raw)
 
