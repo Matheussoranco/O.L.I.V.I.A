@@ -50,6 +50,7 @@ class OliviaState(TypedDict, total=False):
 
     # ── Research cycle ──────────────────────────────────────────────────────
     papers: Annotated[list[Paper], _append]
+    literature_synthesis: Annotated[str, _replace]
     hypotheses: Annotated[list[Hypothesis], _append]
     experiments: Annotated[list[ExperimentPlan], _append]
     analyses: Annotated[list[AnalysisResult], _append]
@@ -77,6 +78,7 @@ def make_initial_state(question: str = "", mode: Mode | str = "ask") -> OliviaSt
         iteration=0,
         errors=[],
         papers=[],
+        literature_synthesis="",
         hypotheses=[],
         experiments=[],
         analyses=[],

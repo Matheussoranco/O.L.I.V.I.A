@@ -44,6 +44,7 @@ def node_literature(state: OliviaState, client: LLMClient | None = None) -> dict
     )
     return {
         "papers": papers,
+        "literature_synthesis": synthesis,
         "critique": "",
         "phase": "literature",
         "messages": [{"role": "assistant", "content": f"Literature review:\n{synthesis}"}],
@@ -122,6 +123,7 @@ def node_report(state: OliviaState, client: LLMClient | None = None) -> dict[str
         state.get("experiments", []),
         state.get("analyses", []),
         critique=state.get("critique", ""),
+        literature_synthesis=state.get("literature_synthesis", ""),
         client=client,
     )
     return {"report": report, "answer": report.report_markdown, "phase": "report"}

@@ -87,3 +87,39 @@ def test_ollama_probe_has_ttl_not_permanent_memo(monkeypatch):
     client._reachable_at -= 61.0  # expire the TTL window
     assert client.available is False
     assert len(calls) == 2  # re-probed instead of memoised forever
+
+
+def test_ollama_available_requires_http_200(monkeypatch):
+    import httpx
+
+    class _Resp:
+        def __init__(self, status_code: int) -> None:
+            self.status_code = status_code
+
+    monkeypatch.setattr(httpx, "get", lambda *a, **kw: _Resp(503))
+    client = OllamaClient(base_url="http://localhost:11434")
+    assert client.available is False
+
+    client._reachable_at -= 61.0
+    monkeypatch.setattr(httpx, "get", lambda *a, **kw: _Resp(200))
+    assert client.available is True
+
+
+def test_info_cli_lists_backend_availability(monkeypatch):
+    from typer.testing import CliRunner
+
+    from olivia.__main__ import app
+    from olivia.llm import client as llm_client
+
+    monkeypatch.setattr(
+        llm_client,
+        "backend_availability",
+        lambda: {"anthropic": True, "ollama": True},
+    )
+    result = CliRunner().invoke(app, ["info"])
+    assert result.exit_code == 0
+    assert "Active backend" in result.output
+    assert "Backend available" in result.output
+    assert "Available backends" in result.output
+    assert "anthropic, ollama" in result.output
+    assert "Ollama model" in result.output
