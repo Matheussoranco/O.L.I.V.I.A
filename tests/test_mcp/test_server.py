@@ -6,6 +6,8 @@ import io
 import json
 import sys
 
+import pytest
+
 from olivia.mcp.server import PROTOCOL_VERSION, TOOLS, _handle, serve
 
 
@@ -176,6 +178,7 @@ def test_physical_constant_tool():
 
 
 def test_olivia_worksheet_tool_offline_maths():
+    pytest.importorskip("sympy")
     text = _text(_call("olivia_worksheet", {"topic": "linear equations", "n": 3}))
     assert "# Worksheet: linear equations" in text
     assert "## Answer key" in text

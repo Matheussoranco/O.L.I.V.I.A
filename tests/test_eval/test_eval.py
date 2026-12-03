@@ -257,6 +257,7 @@ def test_llm_dependent_paths_report_skipped_rather_than_failing():
 
 def test_the_recorded_gates_still_hold():
     """The regression ratchet: this is what CI is really running."""
+    pytest.importorskip("sympy")
     assert check_gates(run_all(client=None)) == []
 
 
