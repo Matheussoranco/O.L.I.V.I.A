@@ -17,3 +17,8 @@ plugins/ars-codex/skills/
 # Local upstream clones kept for reference (not part of this repo)
 hermes-agent/
 scientific-agent-skills/
+
+# Local scan reports and other generated files
+bandit_report*.json
+.coverage
+test_out.txt
