@@ -28,3 +28,21 @@
   - `olivia research "Does spaced repetition beat massed practice?" --network`: retrieved live Crossref literature records and ran full cycle end-to-end; exposed nested-object prose serialization on 8B models, which was fixed by `_as_prose()` and covered by regression test `test_write_report_flattens_nested_llm_section_dicts`.
 - **NOT verified (blocked on credentials):**
   - Live Anthropic API execution (`ANTHROPIC_API_KEY` and `OLIVIA_ANTHROPIC_API_KEY` in local `.env` are currently placeholder strings; no real Anthropic API key was present in the environment). Re-run `olivia info` and `olivia research "Does spaced repetition beat massed practice?" --network` once a valid `ANTHROPIC_API_KEY` is placed in `.env`.
+
+## Review follow-up (2026-12-03): simulations are not evidence
+
+Found by the independent reviews (Claude, Engineering Lead):
+
+- A hypothesis was marked supported or refuted from code the model wrote itself,
+  whose constants decided the outcome, and the report called the design a
+  randomised controlled trial. Model-reasoned verdicts also set the status.
+- The derived interval could treat a total or a planned `n` as the observed size
+  of each group.
+
+Now only `basis="data"` analyses can change a hypothesis's status, and reports
+without data say so in every section. The interval is derived only from a
+reported `n_per_group`.
+
+**Consequence for #10:** "every hypothesis `supported` or `refuted`, never
+`inconclusive`" cannot be met without real data, and is not met. The criterion
+needs the owner's decision.

@@ -363,8 +363,21 @@ def test_run_analysis_extracts_ci_and_derives_hedges_olkin_fallback():
         ExperimentPlan(design="simulation", sample_size=64, code=code_without_ci),
         client=NullClient(),
     )
-    assert res3.ci_low is not None and res3.ci_high is not None
-    assert res3.ci_low < 0.6 < res3.ci_high
+    # A planned sample size was never observed, so nothing is derived from it.
+    assert res3.ci_low is None and res3.ci_high is None
+
+    def derived(statistics: str) -> AnalysisResult:
+        code = (
+            'import json; print(json.dumps({"effect_size": 0.3, "p_value": 0.04, '
+            f'"statistics": {statistics}}}))'
+        )
+        return run_analysis(ExperimentPlan(design="simulation", code=code), client=NullClient())
+
+    total = derived('{"n": 128}')  # commonly the total, not the size of each group
+    assert total.ci_low is None and total.ci_high is None
+    per_group = derived('{"n_per_group": 64}')
+    assert per_group.ci_low < 0 < per_group.ci_high
+    assert "derived by O.L.I.V.I.A." in per_group.summary
 
 
 def test_run_analysis_repairs_broken_simulation_once_with_llm(fake_client):
@@ -436,7 +449,7 @@ def test_write_report_renders_imrad_and_ci(fake_client):
     assert "Findings strongly support spaced retrieval" in report.report_markdown
 
 
-def test_full_research_cycle_with_scripted_llm_meets_t2_criteria():
+def test_full_research_cycle_never_presents_a_simulation_as_a_finding():
     from olivia.core.graph import run_cycle
     from olivia.llm.client import LLMClient, LLMResponse
 
@@ -555,7 +568,18 @@ def test_full_research_cycle_with_scripted_llm_meets_t2_criteria():
     assert state["errors"] == []
     assert len(report.hypotheses) >= 3
     assert all(is_falsifiable(h) for h in report.hypotheses)
-    assert all(h.status in ("supported", "refuted") for h in report.hypotheses)
+    # The scripted "experiment" fixes both group means, so it cannot test anything.
+    assert not any(h.status in ("supported", "refuted") for h in report.hypotheses)
+    assert all(a.basis == "simulation" and a.code for a in report.analyses)
+    assert report.confidence == 0.0
+    markdown = report.report_markdown
+    for section in ("Introduction", "Methods", "Results", "Discussion", "Conclusion"):
+        body = markdown.split(f"## {section}")[1].split("\n## ")[0]
+        assert "No data about this question were collected" in body, section
+    assert "## Simulation Code" in markdown and "rng.gauss" in markdown
+    assert "(in simulation; not evidence)" in markdown
+    # The writer model's claims are not used when there are no data.
+    assert "beat massed practice across all three" not in markdown
     assert len(report.experiments) >= 3
     assert all(e.sample_size and e.power == 0.8 for e in report.experiments)
     assert all(
@@ -594,3 +618,16 @@ def test_write_report_flattens_nested_llm_section_dicts(fake_client):
     assert "Positive effect observed." in report.report_markdown
     assert "Spacing helped." in report.report_markdown
     assert report.open_questions == ["What about 90-day recall?"]
+
+
+def test_reasoned_verdict_does_not_settle_a_hypothesis():
+    h = _good_hypothesis(confidence=0.9)
+    plan = ExperimentPlan(hypothesis_id=h.id, design="observational")
+    opinion = AnalysisResult(
+        experiment_id=plan.id, summary="likely", supports_hypothesis=True, basis="reasoned"
+    )
+    report = write_report("q", [], [h], [plan], [opinion], client=NullClient())
+
+    assert report.hypotheses[0].status == "proposed"
+    assert report.confidence == 0.0
+    assert "(by reasoning only; not evidence)" in report.report_markdown

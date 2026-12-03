@@ -34,6 +34,8 @@ def _verdicts_by_hypothesis(
     by_experiment = {e.id: e.hypothesis_id for e in experiments}
     grouped: dict[str, list[bool | None]] = {}
     for analysis in analyses:
+        if analysis.basis != "data":
+            continue  # a simulation or an opinion cannot settle a hypothesis
         hypothesis_id = by_experiment.get(analysis.experiment_id)
         if hypothesis_id:
             grouped.setdefault(hypothesis_id, []).append(analysis.supports_hypothesis)
@@ -63,6 +65,47 @@ def _fallback_conclusion(
             else "No hypothesis found support; the question remains open."
         )
     )
+
+
+def _no_data_notice(analyses: list[AnalysisResult]) -> str:
+    """The statement that opens a report none of whose analyses used data."""
+    simulated = sum(1 for a in analyses if a.basis == "simulation")
+    reasoned = sum(1 for a in analyses if a.basis == "reasoned")
+    return (
+        "**No data about this question were collected.** "
+        f"{simulated} result(s) come from model-written simulations and {reasoned} from "
+        "model reasoning. The proposed experiments were not carried out, and no "
+        "hypothesis is supported or refuted by this report."
+    )
+
+
+def _simulated_sections(
+    experiments: list[ExperimentPlan], analyses: list[AnalysisResult]
+) -> tuple[str, str, str]:
+    """Methods, Discussion and Conclusion written without the model's prose."""
+    notice = _no_data_notice(analyses)
+    designs = " ".join(
+        f"Experiment {e.id} proposes a {e.design} design"
+        + (f" with n = {e.sample_size}/group" if e.sample_size else "")
+        + "; it was not carried out."
+        for e in experiments
+    )
+    methods = (
+        f"{notice} {designs} Where code was run, it generated its own numbers from "
+        "parameters the model chose; see Simulation Code."
+    )
+    as_predicted = sum(
+        1 for a in analyses if a.basis == "simulation" and a.supports_hypothesis is True
+    )
+    discussion = (
+        f"{notice} A simulated result shows what follows from the assumed parameters, "
+        "not whether the assumption holds."
+    )
+    conclusion = (
+        f"{notice} In simulation, {as_predicted} analysis(es) came out as predicted. "
+        "The question remains open until the proposed experiments are run on real data."
+    )
+    return methods, discussion, conclusion
 
 
 def _as_prose(value: object) -> str:
@@ -195,10 +238,18 @@ def _markdown(
             verdict = {True: "supports", False: "refutes", None: "inconclusive"}[
                 a.supports_hypothesis
             ]
+            if a.basis != "data" and a.supports_hypothesis is not None:
+                where = "in simulation" if a.basis == "simulation" else "by reasoning only"
+                verdict = f"{verdict} ({where}; not evidence)"
             lines.append(f"- {a.experiment_id}: {a.summary} ({effect}{ci}, {p}) -> **{verdict}**")
     else:
         lines.append("_No analyses run._")
 
+    programs = [a for a in analyses if a.basis == "simulation" and a.code.strip()]
+    if programs:
+        lines += ["", "## Simulation Code"]
+        for a in programs:
+            lines += [f"{a.experiment_id}:", "```python", a.code.strip()[:4000], "```"]
     lines += ["", "## Discussion", discussion]
     lines += ["", "## Limitations", critique or "_No critique recorded._"]
     lines += ["", "## Conclusion", conclusion]
@@ -250,6 +301,14 @@ def write_report(
         if h.id not in supported
     ]
 
+    # With no data at all, these sections are fixed text: model prose must not
+    # turn a simulation into a finding.
+    no_data = bool(analyses) and not any(a.basis == "data" for a in analyses)
+    if no_data:
+        methods, discussion, conclusion = _simulated_sections(experiments, analyses)
+        results_narrative = _no_data_notice(analyses)
+        introduction = f"{_no_data_notice(analyses)}\n\n{introduction}"
+
     if client.available:
         experiment_summary = [
             {
@@ -271,6 +330,7 @@ def write_report(
                 "ci_high": a.ci_high,
                 "p_value": a.p_value,
                 "supports": a.supports_hypothesis,
+                "basis": a.basis,
             }
             for a in analyses
         ]
@@ -283,7 +343,9 @@ def write_report(
             f"Key results: {result_summary}\n"
             f"Critique: {critique[:800]}\n\n"
             "Write a grounded IMRaD discovery report from the records above. "
-            "Do not invent numbers or citations not present above. Every prose field must be a "
+            "Do not invent numbers or citations not present above. A result whose basis is "
+            "simulation or reasoned is not a finding about the world; never present it as one. "
+            "Every prose field must be a "
             "plain string (not a nested JSON object). Respond as JSON: "
             '{"introduction": "plain string, 1-2 paragraphs framing question, literature, '
             'hypotheses", '
@@ -297,11 +359,12 @@ def write_report(
         )
         payload = ask_json(client, prompt, system=WRITER_SYSTEM, max_tokens=3000)
         if isinstance(payload, dict):
-            introduction = _as_prose(payload.get("introduction")) or introduction
-            methods = _as_prose(payload.get("methods")) or methods
-            results_narrative = _as_prose(payload.get("results_narrative"))
-            discussion = _as_prose(payload.get("discussion")) or discussion
-            conclusion = _as_prose(payload.get("conclusion")) or conclusion
+            if not no_data:
+                introduction = _as_prose(payload.get("introduction")) or introduction
+                methods = _as_prose(payload.get("methods")) or methods
+                results_narrative = _as_prose(payload.get("results_narrative"))
+                discussion = _as_prose(payload.get("discussion")) or discussion
+                conclusion = _as_prose(payload.get("conclusion")) or conclusion
             if isinstance(payload.get("open_questions"), list):
                 open_questions = [
                     q for q in (_as_prose(item) for item in payload["open_questions"]) if q
@@ -309,7 +372,7 @@ def write_report(
             with suppress(TypeError, ValueError):
                 candidate = float(payload.get("confidence", confidence))
                 if math.isfinite(candidate):
-                    confidence = min(max(candidate, 0.0), 1.0)
+                    confidence = 0.0 if no_data else min(max(candidate, 0.0), 1.0)
 
     return DiscoveryReport(
         question=question,

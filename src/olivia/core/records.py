@@ -106,6 +106,12 @@ class AnalysisResult:
     ci_high: float | None = None
     interpretation: str = ""
     supports_hypothesis: bool | None = None
+    #: What the verdict rests on: "data" (observations of the world),
+    #: "simulation" (code run on numbers it chose itself) or "reasoned" (a
+    #: model's opinion). Only "data" may mark a hypothesis supported or refuted.
+    basis: Literal["data", "simulation", "reasoned"] = "data"
+    #: The code that produced a simulated result, with the parameters it chose.
+    code: str = ""
 
 
 @dataclass

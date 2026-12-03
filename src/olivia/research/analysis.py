@@ -34,9 +34,13 @@ def _extract_ci(
     payload: dict,
     effect_size: float | None,
     statistics: dict[str, float],
-    sample_size: int | None,
-) -> tuple[float | None, float | None]:
-    """Read 95% CI bounds from payload, or derive Hedges-Olkin CI from n when omitted."""
+) -> tuple[float | None, float | None, bool]:
+    """Return ``(low, high, derived)`` for the 95% CI of the effect size.
+
+    Reported bounds are used as given. Otherwise a Hedges-Olkin interval is
+    derived, but only from a per-group count that the run itself reports: a bare
+    ``n`` is often the total, and a planned sample size was never observed.
+    """
     ci_low = _as_float(payload.get("ci_low"))
     ci_high = _as_float(payload.get("ci_high"))
     if ci_low is None or ci_high is None:
@@ -44,19 +48,17 @@ def _extract_ci(
         if isinstance(raw_ci, list) and len(raw_ci) == 2:
             ci_low = _as_float(raw_ci[0])
             ci_high = _as_float(raw_ci[1])
+    derived = False
     if (ci_low is None or ci_high is None) and effect_size is not None:
-        n_val = (
-            statistics.get("n_per_group")
-            or statistics.get("n")
-            or (float(sample_size) if sample_size is not None else None)
-        )
-        if n_val is not None and n_val >= 2.0:
-            se = math.sqrt((2.0 / n_val) + (effect_size * effect_size) / (4.0 * n_val))
+        per_group = statistics.get("n_per_group")
+        if per_group is not None and per_group >= 2.0:
+            se = math.sqrt((2.0 / per_group) + (effect_size * effect_size) / (4.0 * per_group))
             ci_low = effect_size - _Z_95 * se
             ci_high = effect_size + _Z_95 * se
+            derived = True
     if ci_low is not None and ci_high is not None and ci_low > ci_high:
         ci_low, ci_high = ci_high, ci_low
-    return ci_low, ci_high
+    return ci_low, ci_high, derived
 
 
 def _repair_simulation_code(
@@ -83,7 +85,7 @@ def _repair_simulation_code(
     return ""
 
 
-def _from_execution(plan: ExperimentPlan, output: dict) -> AnalysisResult:
+def _from_execution(plan: ExperimentPlan, output: dict, code: str) -> AnalysisResult:
     """Build an AnalysisResult from a sandbox run's stdout JSON."""
     payload = extract_json(output.get("stdout", "")) or {}
     if not isinstance(payload, dict):
@@ -98,7 +100,7 @@ def _from_execution(plan: ExperimentPlan, output: dict) -> AnalysisResult:
                 statistics[str(key)] = number
     effect_size = _as_float(payload.get("effect_size"))
     p_value = _as_float(payload.get("p_value"))
-    ci_low, ci_high = _extract_ci(payload, effect_size, statistics, plan.sample_size)
+    ci_low, ci_high, ci_derived = _extract_ci(payload, effect_size, statistics)
     direction = plan.expected_effect_direction
     direction_ok = effect_size is not None and (
         direction == "any"
@@ -122,7 +124,8 @@ def _from_execution(plan: ExperimentPlan, output: dict) -> AnalysisResult:
     if effect_size is not None:
         pieces.append(f"effect size = {effect_size:.3f}")
     if ci_low is not None and ci_high is not None:
-        pieces.append(f"95% CI = [{ci_low:.3f}, {ci_high:.3f}]")
+        label = "95% CI (derived by O.L.I.V.I.A. from n per group)" if ci_derived else "95% CI"
+        pieces.append(f"{label} = [{ci_low:.3f}, {ci_high:.3f}]")
     if p_value is not None:
         pieces.append(f"p = {p_value:.4g}")
     if not payload:
@@ -137,11 +140,14 @@ def _from_execution(plan: ExperimentPlan, output: dict) -> AnalysisResult:
         ci_high=ci_high,
         p_value=p_value,
         interpretation=(
-            f"Measured outcome of executed simulation code (alpha = {_ALPHA})."
+            "SIMULATED, NOT MEASURED: outcome of model-written code run on numbers it "
+            f"chose itself (alpha = {_ALPHA}). It is not evidence about the question."
             if payload
             else "Execution succeeded but produced no structured result."
         ),
         supports_hypothesis=supports if payload else None,
+        basis="simulation",
+        code=code,
     )
 
 
@@ -155,7 +161,7 @@ def run_analysis(
     if plan.code.strip():
         output = python_exec(plan.code, timeout=60.0)
         if output.get("ok"):
-            result = _from_execution(plan, output)
+            result = _from_execution(plan, output, plan.code)
             if result.supports_hypothesis is not None or not client.available:
                 return result
             failure_detail = output.get("stdout") or "no structured JSON with effect_size/p_value"
@@ -167,17 +173,18 @@ def run_analysis(
             if repaired_code:
                 repaired_output = python_exec(repaired_code, timeout=60.0)
                 if repaired_output.get("ok"):
-                    repaired_result = _from_execution(plan, repaired_output)
+                    repaired_result = _from_execution(plan, repaired_output, repaired_code)
                     if repaired_result.supports_hypothesis is not None:
                         return repaired_result
 
         if output.get("ok"):
-            return _from_execution(plan, output)
+            return _from_execution(plan, output, plan.code)
         return AnalysisResult(
             experiment_id=plan.id,
             summary=f"Simulation failed to execute: {failure_detail}",
             interpretation="No measurement available; the experiment code errored.",
             supports_hypothesis=None,
+            basis="simulation",
         )
 
     if client.available:
@@ -199,6 +206,7 @@ def run_analysis(
                     "REASONED, NOT MEASURED: " + str(payload.get("interpretation", "")).strip()
                 ),
                 supports_hypothesis=supports if isinstance(supports, bool) else None,
+                basis="reasoned",
             )
 
     return AnalysisResult(

@@ -29,9 +29,14 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - End-to-end research reports (`olivia research`) now render full IMRaD
   sections (`Introduction`, `Methods`, `Results`, `Discussion`) fed by the
   literature synthesis, request and report 95% confidence intervals alongside
-  Cohen's *d* and *p*-values (with Hedges–Olkin fallback when sample size is
-  known), and support a single LLM repair retry for failed sandbox simulations
-  (#10).
+  Cohen's *d* and *p*-values (with a labelled Hedges–Olkin fallback when the run
+  reports a per-group count), and support a single LLM repair retry for failed
+  sandbox simulations (#10).
+- **Simulated or reasoned results no longer mark a hypothesis `supported` or
+  `refuted`.** A report with no data says so, states that the proposed designs
+  were not carried out, prints the simulation code, and writes its Methods,
+  Results, Discussion and Conclusion without model prose. `AnalysisResult` gains
+  `basis` and `code`.
 - Equation parser for `olivia solve` (T4, #12): systems of any size separated
   by `,` `;` `and` or new lines, with or without `solve`/`the system`/`solve for
   x and y:`; caret and Unicode notation (`x²`, `−`, `×`, `÷`, `√`, `π`, `==`);
