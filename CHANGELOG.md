@@ -6,6 +6,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.5.0] ? 2026-12-04
+
 ### Security
 
 - Text ingestion no longer hangs on untrusted input (#34). `fetch_url` (used by
@@ -45,6 +47,9 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   quadratics their discriminant, and every answer is checked by substitution.
 
 ### Fixed
+
+- HTML study extraction preserves literal text inside textarea and title elements and continues after them.
+- Refresh the PDF and backend availability checks used by the offline CLI.
 
 - `olivia solve` no longer answers prose as algebra: `the value 2x = 4` was
   "solved" as `x = 2*exp(-2)/(a*h*l*t*u*v)` (implicit multiplication of the

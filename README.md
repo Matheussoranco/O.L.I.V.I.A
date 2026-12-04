@@ -174,7 +174,7 @@ olivia eval --check        # verify research, study, and symbolic eval gates
 
 ## Status
 
-**0.4.0 — Alpha.** See [CHANGELOG.md](CHANGELOG.md). The API and CLI may still
+**0.5.0 — Alpha.** See [CHANGELOG.md](CHANGELOG.md). The API and CLI may still
 change; the offline-first contract will not.
 
 ## License
