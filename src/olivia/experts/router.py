@@ -45,7 +45,6 @@ def get_experts() -> list[Expert]:
 
 
 def _win_rate(expert_name: str) -> float | None:
-    """Historical win-rate for the 'ask' task, or None when unseen."""
     try:
         from olivia.meta.learner import get_meta_learner
 

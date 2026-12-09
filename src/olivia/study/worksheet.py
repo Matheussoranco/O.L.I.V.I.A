@@ -102,7 +102,6 @@ _EQUATION_LINE_RE = re.compile(r"^[0-9a-zA-Z\s+\-*/^().]+=\s*[0-9a-zA-Z\s+\-*/^(
 
 
 def _extract_content_problems(content: str, limit: int) -> list[WorkedSolution]:
-    """Extract explicitly solvable STEM problems from supplied source text."""
     if not content.strip() or limit <= 0:
         return []
     solutions: list[WorkedSolution] = []
@@ -242,7 +241,6 @@ def _content_tokens(text: str) -> tuple[set[str], set[str]]:
 
 
 def _is_grounded_in_content(problem: str, content: str) -> bool:
-    """Return True if ``problem`` shares domain/numeric terms or math topic with ``content``."""
     content_stems, content_literals = _content_tokens(content)
     prob_stems, prob_literals = _content_tokens(problem)
     if (prob_stems & content_stems) or (prob_literals & content_literals):

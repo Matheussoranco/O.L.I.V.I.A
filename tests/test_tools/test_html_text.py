@@ -23,11 +23,6 @@ def _words(markup: str) -> list[str]:
     return html_to_text(markup).split()
 
 
-# ---------------------------------------------------------------------------
-# Behaviour
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.parametrize(
     ("markup", "words"),
     [
@@ -89,9 +84,7 @@ def test_padded_but_valid_reference_still_decodes():
     assert _words("&#000000000065;") == ["A"]
 
 
-# ---------------------------------------------------------------------------
 # Differential check on well-formed documents, where html.parser is the oracle
-# ---------------------------------------------------------------------------
 
 
 class _Oracle(HTMLParser):
@@ -169,9 +162,7 @@ def test_random_garbage_never_raises(seed):
     assert isinstance(html_to_text(markup), str)
 
 
-# ---------------------------------------------------------------------------
 # Both callers, and the text clean-up that follows them
-# ---------------------------------------------------------------------------
 
 
 class _Response:

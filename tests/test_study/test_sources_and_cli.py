@@ -38,7 +38,6 @@ def _escape_pdf_text(text: str) -> str:
 
 
 def _make_minimal_pdf(pages: list[list[str]], *, compress: bool = False) -> bytes:
-    """Build a valid, standards-compliant synthetic PDF with literal text streams."""
     objects: list[bytes] = []
     # 1: Catalog, 2: Pages, 3: Font
     page_ids: list[int] = []
@@ -137,11 +136,6 @@ _BAYESIAN_PAGES = [
 ]
 
 
-# ---------------------------------------------------------------------------
-# PDF extraction & normalization
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.parametrize("compress", [False, True])
 def test_extract_pdf_text_reads_uncompressed_and_flatedecode(tmp_path: Path, compress: bool):
     pdf = tmp_path / "krebs.pdf"
@@ -151,7 +145,6 @@ def test_extract_pdf_text_reads_uncompressed_and_flatedecode(tmp_path: Path, com
     assert "mitochondrial matrix" in text
     assert "oxaloacetate" in text
     assert "guanosine triphosphate" in text
-    # Bare page numbers stripped cleanly.
     assert "\n1\n" not in text and "\n2\n" not in text
 
 
@@ -181,7 +174,6 @@ def test_load_study_content_strips_html(tmp_path: Path):
 
 
 def test_html_fallback_is_linear_on_hostile_unclosed_script_tags():
-    """Claude B1 regression: 40,000 unclosed <script> tags must finish in < 2s without bs4."""
     import os
     import subprocess
     import sys
@@ -215,7 +207,6 @@ def test_html_fallback_is_linear_on_hostile_unclosed_script_tags():
 
 
 def test_pdf_unclosed_hex_stream_and_text_size_cap(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    """Claude NB1 & NB2 regressions: linear PDF '<' runs and file-size cap on text/HTML."""
     import time
 
     from olivia.study import sources
@@ -269,11 +260,6 @@ def test_extract_pdf_handles_tj_kerning_and_hex_strings(tmp_path: Path):
     assert "Posterior" in text
 
 
-# ---------------------------------------------------------------------------
-# arXiv normalization & guarded fetching
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.parametrize(
     ("raw", "expected"),
     [
@@ -319,7 +305,6 @@ def test_fetch_arxiv_content_parses_atom_xml(monkeypatch: pytest.MonkeyPatch):
     assert "Attention Is All You Need" in text
     assert "self-attention mechanisms" in text
 
-    # CLI --arxiv --network end-to-end check
     res = runner.invoke(
         app,
         ["study", "cards", "Transformers", "--arxiv", "1706.03762", "--network", "-n", "3"],
@@ -328,9 +313,7 @@ def test_fetch_arxiv_content_parses_atom_xml(monkeypatch: pytest.MonkeyPatch):
     assert "Added 3 new cards to deck 'Transformers'" in res.output
 
 
-# ---------------------------------------------------------------------------
 # Acceptance Criteria End-to-End CLI Tests (#14)
-# ---------------------------------------------------------------------------
 
 
 def test_cli_study_cards_from_pdf_generates_15_grounded_cards_in_sm2_deck(tmp_path: Path):
@@ -462,7 +445,6 @@ def test_cli_study_quiz_from_pdf_interactive_grading(tmp_path: Path):
         "Bayesian statistics", content=source_text, client=NullClient(), n=3
     )
     assert len(expected_questions) == 3
-    # Every question hides its answer from its prompt.
     assert all(q.answer_text.casefold() not in q.prompt.casefold() for q in expected_questions)
 
     # Answer Q1 and Q2 correctly, Q3 with a free-form mismatch (ungraded).
@@ -496,7 +478,6 @@ def test_worksheet_llm_receives_grounded_content(fake_client):
 def test_worksheet_llm_rejects_off_topic_ungrounded_exercises(
     fake_client, caplog: pytest.LogCaptureFixture
 ):
-    """Lead review: configured-provider output unrelated to supplied source must be rejected."""
     stellar_source = (
         "Stellar spectra exhibit Balmer hydrogen absorption lines, notably H-alpha at 656 nm "
         "and H-beta at 486 nm, used to classify photospheric temperatures."

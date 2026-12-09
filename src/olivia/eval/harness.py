@@ -20,11 +20,6 @@ DATASET_DIR = Path(__file__).parent / "datasets"
 Outcome = Literal["correct", "wrong", "abstain", "skipped"]
 
 
-# ---------------------------------------------------------------------------
-# Records
-# ---------------------------------------------------------------------------
-
-
 @dataclass
 class CaseResult:
     """One scored eval case.
@@ -96,11 +91,6 @@ class EvalRun:
         return flat
 
 
-# ---------------------------------------------------------------------------
-# Scoring helpers
-# ---------------------------------------------------------------------------
-
-
 def ratio(numerator: int, denominator: int) -> float:
     """Safe division; an empty denominator scores 0.0, never NaN."""
     return numerator / denominator if denominator else 0.0
@@ -111,11 +101,7 @@ def tally(cases: list[CaseResult], outcome: Outcome) -> int:
 
 
 def accuracy_metrics(cases: list[CaseResult], prefix: str = "") -> list[Metric]:
-    """The standard correct / wrong / abstain triple over a case list.
-
-    ``precision`` is accuracy over the cases the system chose to answer — the
-    number that says how much a produced answer can be trusted.
-    """
+    """The standard correct / wrong / abstain triple over a case list."""
     total = len(cases)
     correct = tally(cases, "correct")
     wrong = tally(cases, "wrong")
@@ -139,11 +125,6 @@ def group_accuracy(cases: list[CaseResult], prefix: str = "") -> list[Metric]:
     ]
 
 
-# ---------------------------------------------------------------------------
-# Datasets
-# ---------------------------------------------------------------------------
-
-
 def load_dataset(name: str) -> Any:
     """Load a held-out dataset shipped inside the package."""
     path = DATASET_DIR / f"{name}.json"
@@ -153,22 +134,13 @@ def load_dataset(name: str) -> Any:
 
 
 def load_gates() -> dict[str, dict[str, float]]:
-    """Regression bounds keyed ``suite.metric``.
-
-    ``floors`` are metrics where higher is better; ``ceilings`` are the ones
-    where lower is better (a wrong-answer rate, a false-alarm rate). Both are
-    needed: gating a wrong-answer rate from below would reward getting worse.
-    """
+    """Regression bounds keyed ``suite.metric``."""
     data = load_dataset("gates")
     return {
         "floors": {k: float(v) for k, v in data.get("floors", {}).items()},
         "ceilings": {k: float(v) for k, v in data.get("ceilings", {}).items()},
     }
 
-
-# ---------------------------------------------------------------------------
-# Suite registry
-# ---------------------------------------------------------------------------
 
 SuiteFn = Callable[[LLMClient | None], SuiteReport]
 _REGISTRY: dict[str, SuiteFn] = {}
@@ -212,11 +184,6 @@ def run_all(client: LLMClient | None = None, suites: list[str] | None = None) ->
     reports = [run_suite(name, client) for name in chosen]
     backend = client.name if client is not None and client.available else "none"
     return EvalRun(reports=reports, llm_backend=backend)
-
-
-# ---------------------------------------------------------------------------
-# Gates and reporting
-# ---------------------------------------------------------------------------
 
 
 def check_gates(run: EvalRun, gates: dict[str, dict[str, float]] | None = None) -> list[str]:

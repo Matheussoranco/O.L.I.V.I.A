@@ -55,7 +55,6 @@ def test_run_cycle_research_offline_full_loop():
     assert state["iteration"] == 2
     assert state["needs_revision"]  # template designs keep failing the critic
 
-    # Lineage: each revision child points at its parent.
     parents = [h.parent_id for h in state["hypotheses"]]
     assert parents[0] is None
     assert parents[1] == state["hypotheses"][0].id

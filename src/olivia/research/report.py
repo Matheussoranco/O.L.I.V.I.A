@@ -30,7 +30,6 @@ logger = logging.getLogger(__name__)
 def _verdicts_by_hypothesis(
     analyses: list[AnalysisResult], experiments: list[ExperimentPlan]
 ) -> dict[str, list[bool | None]]:
-    """Map hypothesis ids to the verdicts of every analysis that tested them."""
     by_experiment = {e.id: e.hypothesis_id for e in experiments}
     grouped: dict[str, list[bool | None]] = {}
     for analysis in analyses:
@@ -43,7 +42,6 @@ def _verdicts_by_hypothesis(
 
 
 def _supported_ids(grouped: dict[str, list[bool | None]]) -> set[str]:
-    """Hypothesis ids with at least one supporting and no refuting analyses."""
     return {
         hypothesis_id
         for hypothesis_id, verdicts in grouped.items()
@@ -68,7 +66,6 @@ def _fallback_conclusion(
 
 
 def _no_data_notice(analyses: list[AnalysisResult]) -> str:
-    """The statement that opens a report none of whose analyses used data."""
     simulated = sum(1 for a in analyses if a.basis == "simulation")
     reasoned = sum(1 for a in analyses if a.basis == "reasoned")
     return (
@@ -82,7 +79,6 @@ def _no_data_notice(analyses: list[AnalysisResult]) -> str:
 def _simulated_sections(
     experiments: list[ExperimentPlan], analyses: list[AnalysisResult]
 ) -> tuple[str, str, str]:
-    """Methods, Discussion and Conclusion written without the model's prose."""
     notice = _no_data_notice(analyses)
     designs = " ".join(
         f"Experiment {e.id} proposes a {e.design} design"

@@ -111,7 +111,6 @@ class TutorSession:
         self._system = TUTOR_SYSTEM + _SOCRATIC_PROTOCOL + f"\nCurrent topic: {topic}"
 
     def _system_with_state(self) -> str:
-        """Build the system prompt enriched with current session state."""
         parts = [
             self._system,
             f"Session state: turn={self.state.turns}, hints_used={self.state.hints_used}",
@@ -267,10 +266,7 @@ class TutorSession:
         )
 
     def handle_input(self, raw_input: str) -> tuple[str, bool]:
-        """Process one interactive input line.
-
-        Returns ``(output_markdown, should_exit)``.
-        """
+        """Process one interactive input line."""
         text = raw_input.strip()
         if not text:
             return ("", False)

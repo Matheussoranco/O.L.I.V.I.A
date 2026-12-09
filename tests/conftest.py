@@ -18,8 +18,6 @@ except ImportError:
 
 
 class FakeClient(LLMClient):
-    """Deterministic LLM stand-in: replays canned responses, repeats the last."""
-
     name = "fake"
 
     def __init__(self, *responses: str) -> None:
@@ -45,7 +43,6 @@ def fake_client() -> type[FakeClient]:
 
 @pytest.fixture(autouse=True)
 def _isolate_home(tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> Any:
-    """Point ~/.olivia at tmp_path, force offline, reset process singletons."""
     from olivia.config import settings
     from olivia.llm.client import get_client
 
@@ -62,7 +59,6 @@ def _isolate_home(tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> Any:
 
 @pytest.fixture(autouse=True)
 def _no_network(monkeypatch: pytest.MonkeyPatch) -> Any:
-    """Any real HTTP attempt is a test bug — fail loudly."""
     import httpx
 
     def _blocked(*args: Any, **kwargs: Any) -> Any:

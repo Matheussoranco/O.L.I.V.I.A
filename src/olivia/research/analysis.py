@@ -66,7 +66,6 @@ def _repair_simulation_code(
     failure_detail: str,
     client: LLMClient,
 ) -> str:
-    """Ask the LLM once to fix broken simulation code (stdlib-only JSON output)."""
     prompt = (
         f"The following pure-Python experiment simulation for design '{plan.design}' failed.\n\n"
         f"Original code:\n```python\n{plan.code}\n```\n\n"
@@ -86,7 +85,6 @@ def _repair_simulation_code(
 
 
 def _from_execution(plan: ExperimentPlan, output: dict, code: str) -> AnalysisResult:
-    """Build an AnalysisResult from a sandbox run's stdout JSON."""
     payload = extract_json(output.get("stdout", "")) or {}
     if not isinstance(payload, dict):
         payload = {}

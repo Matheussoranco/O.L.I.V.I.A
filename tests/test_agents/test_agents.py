@@ -25,11 +25,6 @@ def _echo_registry() -> ToolRegistry:
     return registry
 
 
-# ---------------------------------------------------------------------------
-# Hermes protocol primitives
-# ---------------------------------------------------------------------------
-
-
 def test_parse_tool_calls_tolerates_malformed_json():
     text = (
         '<tool_call>\n{"name": "echo", "arguments": {"text": "hi"}}\n</tool_call>\n'
@@ -56,11 +51,6 @@ def test_format_tool_response_escapes_tool_names():
     payload = format_tool_response('bad"name', "ok")
     body = payload.removeprefix("<tool_response>\n").removesuffix("\n</tool_response>")
     assert json.loads(body) == {"name": 'bad"name', "content": "ok"}
-
-
-# ---------------------------------------------------------------------------
-# HermesAgent loop
-# ---------------------------------------------------------------------------
 
 
 def test_hermes_agent_executes_tool_then_answers(fake_client):
@@ -95,11 +85,6 @@ def test_hermes_agent_max_turns_exceeded(fake_client):
     assert result.turns == 2
 
 
-# ---------------------------------------------------------------------------
-# SubAgent roles
-# ---------------------------------------------------------------------------
-
-
 def test_subagent_unknown_role_raises():
     with pytest.raises(ValueError, match="unknown role"):
         SubAgent("wizard", client=NullClient())
@@ -126,11 +111,6 @@ def test_subagent_offline_run_degrades():
     assert result.error == "llm unavailable"
 
 
-# ---------------------------------------------------------------------------
-# AgentPool
-# ---------------------------------------------------------------------------
-
-
 def test_agent_pool_preserves_order_and_isolates_failures():
     pool = AgentPool(client=NullClient())
     results = pool.run_parallel([("researcher", "a"), ("wizard", "b"), ("critic", "c")])
@@ -139,11 +119,6 @@ def test_agent_pool_preserves_order_and_isolates_failures():
     assert "unknown role" in results[1].error  # bad slot fails alone
     assert results[2].error == "llm unavailable"
     assert pool.run_parallel([]) == []
-
-
-# ---------------------------------------------------------------------------
-# ResearchLab
-# ---------------------------------------------------------------------------
 
 
 def test_research_lab_offline_says_so():

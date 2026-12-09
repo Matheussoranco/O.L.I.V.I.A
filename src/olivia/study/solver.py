@@ -39,7 +39,6 @@ _BASE_PARSE_ERRORS: tuple[type[BaseException], ...] = (
 
 
 def _parse_errors() -> tuple[type[BaseException], ...]:
-    """Except-tuple for parse/eval failures, incl. SympifyError when present."""
     try:
         from sympy.core.sympify import SympifyError
     except ImportError:
@@ -47,7 +46,6 @@ def _parse_errors() -> tuple[type[BaseException], ...]:
     return (SympifyError, *_BASE_PARSE_ERRORS)
 
 
-# ── Maths intent patterns ───────────────────────────────────────────────────
 _DERIV_RE = re.compile(
     r"\b(?:differentiate|derivative\s+of|d/dx)\b\s*:?\s*(?:of\s+)?(.+?)"
     r"(?:\s+with\s+respect\s+to\s+[A-Za-z]\w*)?\s*[.?]?\s*$",
@@ -96,7 +94,6 @@ _FRACTION_DECIMAL_RE = re.compile(
     r"\bconvert the fraction\s+(\d+)\s*/\s*(\d+)\s+to a decimal\s*[.?]?\s*$",
     re.IGNORECASE,
 )
-# Word problem: rectangle area from perimeter
 _RECTANGLE_WORD_RE = re.compile(
     r"a rectangle has a perimeter of\s+(\d+(?:\.\d+)?)\s*[A-Za-z]*\s+"
     r"and its length is twice its width\.\s*"
@@ -105,7 +102,6 @@ _RECTANGLE_WORD_RE = re.compile(
 )
 _ARITH_RE = re.compile(r"^[0-9+\-*/^().\s]+$")
 
-# ── Chemistry / units intent patterns ───────────────────────────────────────
 _MOLAR_RE = re.compile(
     r"molar mass|molecular (?:weight|mass)|formula weight|molar weight", re.IGNORECASE
 )
@@ -143,11 +139,6 @@ def _new_step(
     )
 
 
-# ---------------------------------------------------------------------------
-# Mathematics (sympy)
-# ---------------------------------------------------------------------------
-
-
 def _pick_symbol(expr):
     import sympy
 
@@ -178,7 +169,6 @@ def _sympify(
 
 
 def _safe_str(obj: object, expression: str) -> str:
-    """Stringify a symbolic value inside the typed failure path (guards int->str limit)."""
     try:
         return str(obj)
     except ValueError as exc:
@@ -398,7 +388,6 @@ def _solve_math(problem: str) -> WorkedSolution | None:
             confidence=0.95,
         )
 
-    # Word problem: rectangle area from perimeter
     match = _RECTANGLE_WORD_RE.search(text)
     if match:
         perimeter = float(match.group(1))
@@ -495,10 +484,6 @@ def _evaluate_arithmetic(problem: str, text: str) -> WorkedSolution | None:
     )
 
 
-# ---------------------------------------------------------------------------
-# Chemistry
-# ---------------------------------------------------------------------------
-
 _STOPWORDS = {
     "of",
     "the",
@@ -577,11 +562,6 @@ def _solve_chemistry(problem: str) -> WorkedSolution | None:
     return solve_chemistry_problem(problem)
 
 
-# ---------------------------------------------------------------------------
-# Physics and units
-# ---------------------------------------------------------------------------
-
-
 def _fmt_value(value: float) -> str:
     """Plain integer for whole numbers, ``repr`` (full precision) otherwise."""
     if isinstance(value, float) and value.is_integer() and abs(value) < 1e16:
@@ -611,7 +591,6 @@ def _solve_physics(problem: str) -> WorkedSolution | None:
 
 
 def _extract_unit_conversion(problem: str) -> tuple[float, str, str] | None:
-    """Extract (value, from_unit, to_unit) from direct or natural-language unit queries."""
     match = _CONVERT_RE.search(problem)
     if match:
         return float(match.group(1)), match.group(2).strip(" .?"), match.group(3).strip(" .?")
@@ -650,9 +629,7 @@ def _solve_units(problem: str) -> WorkedSolution | None:
     )
 
 
-# ---------------------------------------------------------------------------
 # LLM fallback
-# ---------------------------------------------------------------------------
 
 
 def _solve_llm(problem: str, subject: str, client: LLMClient) -> WorkedSolution | None:
@@ -682,10 +659,6 @@ def _solve_llm(problem: str, subject: str, client: LLMClient) -> WorkedSolution 
         confidence=0.7,
     )
 
-
-# ---------------------------------------------------------------------------
-# Public API
-# ---------------------------------------------------------------------------
 
 _MATH_HINTS = (
     "solve",

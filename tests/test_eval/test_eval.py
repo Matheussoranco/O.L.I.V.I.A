@@ -25,11 +25,6 @@ _STRUCTURAL_FAMILIES = {"unfalsifiable_structural", "overfit_n1_structural"}
 _MIN_SAMPLE = 10
 
 
-# ---------------------------------------------------------------------------
-# Answer checking
-# ---------------------------------------------------------------------------
-
-
 def test_numeric_check_reads_a_value_out_of_a_units_answer():
     check = {"kind": "numeric", "value": 98.072, "rtol": 0.01}
     assert check_answer(check, "98.08 g/mol")
@@ -72,11 +67,6 @@ def test_unknown_check_kind_is_an_error_not_a_silent_pass():
         check_answer({"kind": "vibes"}, "42")
 
 
-# ---------------------------------------------------------------------------
-# SM-2 reference
-# ---------------------------------------------------------------------------
-
-
 def test_round_half_up_differs_from_python_round_at_the_boundary():
     # The divergence the SM-2 suite reports: round() is half-to-even.
     assert round_half_up(552.5) == 553.0
@@ -113,9 +103,7 @@ def test_reference_rejects_out_of_range_quality():
         review(SM2State(), 6)
 
 
-# ---------------------------------------------------------------------------
 # Dataset invariants — the eval's own honesty rules, machine-checked
-# ---------------------------------------------------------------------------
 
 
 def test_every_dataset_declares_how_it_was_held_out():
@@ -193,11 +181,6 @@ def test_sm2_sequences_exercise_the_lapse_path():
     assert lapses >= 20, "the relearning branch must be scored, not assumed"
 
 
-# ---------------------------------------------------------------------------
-# Metric semantics
-# ---------------------------------------------------------------------------
-
-
 def _fake_research_run(flag_everything: bool) -> list[Metric]:
     from olivia.eval.research_eval import _decision_metrics
 
@@ -229,11 +212,6 @@ def test_a_critic_that_flags_nothing_also_scores_zero_on_youden_j():
     assert metrics["test.balanced_accuracy"] == 0.5
 
 
-# ---------------------------------------------------------------------------
-# Suites and gates
-# ---------------------------------------------------------------------------
-
-
 def test_every_suite_is_registered():
     assert set(suite_names()) == {"symbolic", "research", "study"}
 
@@ -256,7 +234,6 @@ def test_llm_dependent_paths_report_skipped_rather_than_failing():
 
 
 def test_the_recorded_gates_still_hold():
-    """The regression ratchet: this is what CI is really running."""
     pytest.importorskip("sympy")
     assert check_gates(run_all(client=None)) == []
 

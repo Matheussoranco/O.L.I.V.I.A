@@ -13,8 +13,6 @@ from olivia.study import TutorSession, summary_to_markdown
 
 
 class RecordingTutorClient(LLMClient):
-    """Fake LLM client that records both messages and system prompts."""
-
     name = "recording-fake"
 
     def __init__(self, *responses: str) -> None:

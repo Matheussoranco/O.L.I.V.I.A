@@ -43,7 +43,6 @@ def _occurs_once(word: str, sentence: str) -> bool:
 
 
 def _cloze_cards(topic: str, content: str, n: int) -> list[Flashcard]:
-    """Blank unique content words of usable sentences — deterministic grounded clozes."""
     sentence_candidates: list[tuple[str, list[str]]] = []
     for match in _SENTENCE_RE.finditer(content):
         sentence = " ".join(match.group().split())

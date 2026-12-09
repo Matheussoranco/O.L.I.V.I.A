@@ -38,7 +38,6 @@ def is_falsifiable(h: Hypothesis) -> bool:
 
 
 def _coerce(payload: dict, parent_id: str | None = None) -> Hypothesis | None:
-    """Build a Hypothesis from untrusted LLM JSON; None when unusable."""
     if not isinstance(payload, dict):
         return None
     statement = str(payload.get("statement", "")).strip()

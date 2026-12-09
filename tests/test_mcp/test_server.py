@@ -28,11 +28,6 @@ def _text(response: dict) -> str:
     return response["result"]["content"][0]["text"]
 
 
-# ---------------------------------------------------------------------------
-# Protocol plumbing
-# ---------------------------------------------------------------------------
-
-
 def test_initialize_handshake():
     response = _handle({"jsonrpc": "2.0", "id": 1, "method": "initialize"})
     assert response is not None
@@ -84,11 +79,6 @@ def test_tool_exception_returns_is_error_result():
     response = _call("notebook_add", {"kind": "note"})  # missing required 'content'
     assert response["error"]["code"] == -32602
     assert "content" in response["error"]["message"]
-
-
-# ---------------------------------------------------------------------------
-# Tools end-to-end (offline)
-# ---------------------------------------------------------------------------
 
 
 def test_python_exec_tool():
@@ -184,11 +174,6 @@ def test_olivia_worksheet_tool_offline_maths():
     assert "## Answer key" in text
 
 
-# ---------------------------------------------------------------------------
-# serve() — the stdio loop itself
-# ---------------------------------------------------------------------------
-
-
 def test_serve_stdio_roundtrip(monkeypatch, capsys):
     lines = "\n".join(
         [
@@ -243,7 +228,6 @@ def test_mcp_json_registration_and_required_tools_catalog():
 
 
 def test_subprocess_mcp_serve_roundtrip(tmp_path):
-    """End-to-end stdio JSON-RPC round-trip spawning `python -m olivia mcp-serve`."""
     import os
     import subprocess
 

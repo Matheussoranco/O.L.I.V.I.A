@@ -24,7 +24,6 @@ _ABSTRACT_CHARS = 500
 
 
 def _first_sentence(text: str, limit: int = 200) -> str:
-    """First sentence of an abstract, whitespace-normalised and length-capped."""
     text = " ".join(text.split())
     if not text:
         return "no abstract available"
@@ -39,7 +38,6 @@ def _cite_line(index: int, paper: Paper) -> str:
 
 
 def _fallback_synthesis(question: str, papers: list[Paper]) -> str:
-    """Deterministic digest — reformats retrieved records, invents nothing."""
     if not papers:
         return (
             f"No literature could be retrieved for '{question}': the search backends "
@@ -57,11 +55,7 @@ def review_literature(
     client: LLMClient | None = None,
     max_papers: int = 12,
 ) -> tuple[list[Paper], str]:
-    """Search the literature for ``question`` and synthesise it thematically.
-
-    Returns ``(papers, synthesis_markdown)``.  Offline (no network, no LLM) the
-    papers list may be empty and the synthesis degrades to a bullet digest.
-    """
+    """Search the literature for ``question`` and synthesise it thematically."""
     from olivia.config import settings
 
     client = client or get_client("strong")

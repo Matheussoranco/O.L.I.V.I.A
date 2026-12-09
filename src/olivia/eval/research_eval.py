@@ -32,10 +32,6 @@ from olivia.eval.harness import (
 )
 from olivia.llm.client import LLMClient, NullClient
 
-# ---------------------------------------------------------------------------
-# JSON -> records
-# ---------------------------------------------------------------------------
-
 
 def _hypothesis(payload: dict[str, Any]) -> Hypothesis:
     return Hypothesis(
@@ -84,13 +80,7 @@ def _analysis(payload: dict[str, Any]) -> AnalysisResult:
     )
 
 
-# ---------------------------------------------------------------------------
-# Scoring
-# ---------------------------------------------------------------------------
-
-
 def _judge(case: dict[str, Any], flagged: bool, critique: str) -> CaseResult:
-    """A flawed case is scored on being caught; a sound one on being left alone."""
     is_flawed = case["label"] == "flawed"
     right_call = flagged if is_flawed else not flagged
     return CaseResult(

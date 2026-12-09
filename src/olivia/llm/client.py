@@ -61,11 +61,6 @@ class LLMClient(abc.ABC):
         return resp.text
 
 
-# ---------------------------------------------------------------------------
-# Null — deterministic offline backend
-# ---------------------------------------------------------------------------
-
-
 class NullClient(LLMClient):
     """No LLM configured; consumers must fall back to symbolic paths."""
 
@@ -84,9 +79,7 @@ class NullClient(LLMClient):
         return LLMResponse(text="", model="null", error="no LLM backend configured")
 
 
-# ---------------------------------------------------------------------------
 # Anthropic — official SDK (credentials via env key or `ant auth login`)
-# ---------------------------------------------------------------------------
 
 
 class AnthropicClient(LLMClient):
@@ -149,9 +142,7 @@ class AnthropicClient(LLMClient):
             return LLMResponse(model=self.model, error=str(exc))
 
 
-# ---------------------------------------------------------------------------
 # Ollama — local models over the native /api/chat endpoint (httpx)
-# ---------------------------------------------------------------------------
 
 
 class OllamaClient(LLMClient):
@@ -159,7 +150,6 @@ class OllamaClient(LLMClient):
 
     #: How long a reachability probe stays valid before re-probing.
     probe_ttl_s: float = 60.0
-    #: Short timeout so ``available`` stays a cheap check.
     probe_timeout_s: float = 1.0
 
     def __init__(self, model: str | None = None, base_url: str | None = None) -> None:
@@ -242,14 +232,8 @@ class OllamaClient(LLMClient):
             return LLMResponse(model=self.model, error=str(exc))
 
 
-# ---------------------------------------------------------------------------
-# Factory
-# ---------------------------------------------------------------------------
-
-
 @lru_cache(maxsize=32)
 def _build_client(tier: Tier, provider: str, model: str, base_url: str) -> LLMClient:
-    """Build (and cache) one client per ``(tier, provider, model, base_url)``."""
     if provider == "ollama":
         return OllamaClient(base_url=base_url)
     if provider == "anthropic":

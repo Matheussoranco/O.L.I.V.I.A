@@ -64,7 +64,6 @@ class MathExpert(Expert):
         return score
 
     def _try_symbolic(self, question: str) -> tuple[str, str] | None:
-        """Return (operation, result) when a CAS pattern matches and computes."""
         for pattern, operation in _PATTERNS:
             match = pattern.search(question.strip())
             if not match:

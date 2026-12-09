@@ -26,11 +26,6 @@ def test_keyword_score_additive_and_capped():
     assert keyword_score("a b c d e", ["a", "b", "c", "d", "e"]) == 0.95  # capped
 
 
-# ---------------------------------------------------------------------------
-# Individual experts
-# ---------------------------------------------------------------------------
-
-
 def test_math_expert_scores_math_questions_higher():
     expert = MathExpert()
     assert expert.score("solve x**2 - 4 = 0") > expert.score("who wrote Hamlet?")
@@ -131,11 +126,6 @@ def test_general_expert_is_floor_and_honest_offline():
     result = expert.answer("anything", client=NullClient())
     assert result.confidence == 0.0
     assert "No LLM backend is configured" in result.answer
-
-
-# ---------------------------------------------------------------------------
-# Routing and the cascade
-# ---------------------------------------------------------------------------
 
 
 def test_route_prefers_the_matching_specialist():

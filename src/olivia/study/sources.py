@@ -87,13 +87,10 @@ def clean_extracted_text(text: str) -> str:
     return re.sub(r"[ \t]{2,}", " ", joined).strip()
 
 
-# ---------------------------------------------------------------------------
 # Pure-Python PDF text extraction fallback (stdlib only)
-# ---------------------------------------------------------------------------
 
 
 def _decode_pdf_literal(raw: bytes, start: int) -> tuple[str, int]:
-    """Decode a PDF literal string starting at '(' and return (text, next_index)."""
     out = bytearray()
     depth = 1
     i = start + 1
@@ -150,7 +147,6 @@ def _decode_pdf_literal(raw: bytes, start: int) -> tuple[str, int]:
 
 
 def _decode_pdf_hex(raw: bytes, start: int) -> tuple[str, int]:
-    """Decode a PDF hex string starting at '<' and return (text, next_index)."""
     end = raw.find(b">", start + 1)
     if end == -1:
         return "", len(raw)
@@ -176,7 +172,6 @@ def _bytes_to_pdf_text(data: bytes) -> str:
 
 
 def _extract_text_from_content_stream(stream: bytes) -> str:
-    """Extract text runs from BT...ET blocks inside a single PDF content stream."""
     chunks: list[str] = []
     for block_match in re.finditer(rb"\bBT\b(.*?)\bET\b", stream, re.DOTALL):
         block = block_match.group(1)
@@ -265,7 +260,6 @@ def _extract_text_from_content_stream(stream: bytes) -> str:
 
 
 def _decompress_bounded(data: bytes, max_bytes: int = _MAX_STREAM_BYTES) -> bytes | None:
-    """Inflate zlib stream with a strict output ceiling against zip-bomb PDFs."""
     try:
         decomp = zlib.decompressobj()
         out = decomp.decompress(data, max_bytes + 1)
@@ -278,7 +272,6 @@ def _decompress_bounded(data: bytes, max_bytes: int = _MAX_STREAM_BYTES) -> byte
 
 
 def _extract_pdf_text_stdlib(raw: bytes) -> str:
-    """Pure-Python fallback PDF text extractor for uncompressed/FlateDecode PDFs."""
     if re.search(rb"/Encrypt\b", raw):
         raise StudySourceError(
             "PDF is encrypted and cannot be extracted without PyMuPDF "
@@ -391,9 +384,7 @@ def extract_pdf_text(path: str | Path, *, max_chars: int = 200_000) -> str:
     return text[:max_chars]
 
 
-# ---------------------------------------------------------------------------
 # arXiv fetching (guarded by literature network policy)
-# ---------------------------------------------------------------------------
 
 
 def normalize_arxiv_id(raw: str) -> str:
@@ -426,7 +417,6 @@ def normalize_arxiv_id(raw: str) -> str:
 
 
 def _parse_xml_root(xml_text: str) -> Any:
-    """Parse XML safely with defusedxml (core dependency)."""
     return ET.fromstring(xml_text)
 
 
@@ -470,11 +460,6 @@ def fetch_arxiv_content(
 
     combined = clean_extracted_text(f"{title}.\n\n{summary}")
     return combined[:max_chars]
-
-
-# ---------------------------------------------------------------------------
-# Unified loader
-# ---------------------------------------------------------------------------
 
 
 def _extract_html_text(raw_html: str) -> str:

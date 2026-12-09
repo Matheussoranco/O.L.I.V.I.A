@@ -20,18 +20,14 @@ from olivia.core.records import (
     StudyPlan,
 )
 
-# ---------------------------------------------------------------------------
 # Reducers (typing metadata LangGraph understands; harmless without it)
-# ---------------------------------------------------------------------------
 
 
 def _append(left: list[Any], right: list[Any]) -> list[Any]:
-    """Append-only merge."""
     return list(left) + list(right)
 
 
 def _replace(left: Any, right: Any) -> Any:
-    """Latest-wins merge."""
     return right
 
 
@@ -48,7 +44,6 @@ class OliviaState(TypedDict, total=False):
     iteration: Annotated[int, _replace]
     errors: Annotated[list[str], _append]
 
-    # ── Research cycle ──────────────────────────────────────────────────────
     papers: Annotated[list[Paper], _append]
     literature_synthesis: Annotated[str, _replace]
     hypotheses: Annotated[list[Hypothesis], _append]
@@ -58,12 +53,10 @@ class OliviaState(TypedDict, total=False):
     needs_revision: Annotated[bool, _replace]
     report: Annotated[DiscoveryReport | None, _replace]
 
-    # ── Study cycle ─────────────────────────────────────────────────────────
     study_plan: Annotated[StudyPlan | None, _replace]
     flashcards: Annotated[list[Flashcard], _append]
     quiz: Annotated[list[QuizQuestion], _append]
 
-    # ── Direct answer ───────────────────────────────────────────────────────
     answer: Annotated[str, _replace]
     answer_expert: Annotated[str, _replace]
 

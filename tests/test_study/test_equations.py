@@ -36,14 +36,11 @@ def _solve(problem: str):
     return solve_problem(problem, client=NullClient())
 
 
-# ---------------------------------------------------------------------------
 # Acceptance criteria (issue #12), through the CLI
-# ---------------------------------------------------------------------------
 
 
 @pytest.fixture
 def offline(monkeypatch):
-    """Force the null backend so the CLI cannot reach a real LLM."""
     monkeypatch.setattr("olivia.study.solver.get_client", lambda *a, **k: NullClient())
 
 
@@ -71,11 +68,6 @@ def test_acceptance_system_shows_worked_steps():
     assert any(d.startswith("Eliminate x from equation 2") for d in descriptions)
     assert sol.steps[-1].result == "every equation holds"
     assert sol.confidence == 0.9
-
-
-# ---------------------------------------------------------------------------
-# Notation variants
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -130,11 +122,6 @@ def test_digit_glued_to_name_is_a_product_not_a_python_literal():
     assert _solve("solve 3j = 6").final_answer == "j = 2"
 
 
-# ---------------------------------------------------------------------------
-# Splitting
-# ---------------------------------------------------------------------------
-
-
 def test_commas_inside_brackets_do_not_split():
     parsed = parse_equations("solve log(x, 2) = 3")
     assert parsed is not None
@@ -157,9 +144,7 @@ def test_trailing_unknowns_are_captured():
     assert parsed.explicit
 
 
-# ---------------------------------------------------------------------------
 # The prose guard: words are not products of single-letter symbols
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -193,11 +178,6 @@ def test_prose_offline_abstains_instead_of_guessing():
 def test_other_solvers_still_own_their_inputs():
     assert _solve("balance H2 + O2 = H2O").method == "chemistry"
     assert _solve("If f(x) = 3x^2 + 2x, what is f'(x)?").final_answer == "6*x + 2"
-
-
-# ---------------------------------------------------------------------------
-# Worked steps and degenerate cases
-# ---------------------------------------------------------------------------
 
 
 def test_three_by_three_elimination_steps():
@@ -273,11 +253,6 @@ def test_steps_render_caret_powers_but_answer_keeps_sympy_form():
     sol = _solve("solve x^2 - 4 = 0")
     assert all("**" not in step.result for step in sol.steps)
     assert sol.final_answer == "x = -2, x = 2"
-
-
-# ---------------------------------------------------------------------------
-# Resource bounds
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -390,9 +365,7 @@ def test_too_many_equations_is_refused():
         parse_equations(f"solve {system}")
 
 
-# ---------------------------------------------------------------------------
 # Generated systems: the parser and elimination agree with the construction
-# ---------------------------------------------------------------------------
 
 
 def _term(coeff: int, name: str, first: bool, style: str) -> str:

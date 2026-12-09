@@ -14,7 +14,6 @@ from olivia.tools import ToolRegistry, build_default_registry
 
 
 def _filtered_registry(source: ToolRegistry, spec: RoleSpec) -> ToolRegistry:
-    """A registry containing only the tools the role is allowed."""
     registry = ToolRegistry()
     if spec.tool_names is None:
         allowed = source.list()

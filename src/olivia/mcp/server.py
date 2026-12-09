@@ -29,11 +29,6 @@ _MAX_RESPONSE_CHARS = 50_000
 SERVER_INFO = {"name": "olivia", "version": __version__}
 
 
-# ---------------------------------------------------------------------------
-# Tool implementations
-# ---------------------------------------------------------------------------
-
-
 def _olivia_ask(question: str, mode: str = "cascade") -> Any:
     from olivia.experts import answer
 
@@ -373,13 +368,7 @@ TOOLS: dict[str, tuple[str, dict[str, Any], Callable[..., Any]]] = {
 }
 
 
-# ---------------------------------------------------------------------------
-# JSON-RPC plumbing
-# ---------------------------------------------------------------------------
-
-
 def _handle(request: dict[str, Any]) -> dict[str, Any] | None:
-    """Dispatch one JSON-RPC request; None for notifications."""
     if not isinstance(request, dict) or request.get("jsonrpc") != "2.0":
         request_id = request.get("id") if isinstance(request, dict) else None
         return _error(request_id, -32600, "invalid request")

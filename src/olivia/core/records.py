@@ -22,11 +22,6 @@ def to_dict(record: Any) -> dict[str, Any]:
     return asdict(record)
 
 
-# ---------------------------------------------------------------------------
-# Research records
-# ---------------------------------------------------------------------------
-
-
 @dataclass
 class Paper:
     """A bibliographic record from arXiv / Crossref / Semantic Scholar / manual."""
@@ -129,11 +124,6 @@ class DiscoveryReport:
     report_markdown: str = ""
 
 
-# ---------------------------------------------------------------------------
-# Study records
-# ---------------------------------------------------------------------------
-
-
 @dataclass
 class Flashcard:
     """An SM-2 spaced-repetition card."""
@@ -176,9 +166,7 @@ class StudyPlan:
     weeks: int = 4
 
 
-# ---------------------------------------------------------------------------
 # Worked solutions (step-by-step problem solving, GPAI-style)
-# ---------------------------------------------------------------------------
 
 
 @dataclass

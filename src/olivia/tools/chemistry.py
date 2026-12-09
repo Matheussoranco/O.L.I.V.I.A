@@ -140,7 +140,6 @@ _ELEMENT_RE = re.compile(r"([A-Z][a-z]?)(\d*)")
 
 
 def _parse_group(text: str) -> dict[str, int] | None:
-    """Parse a formula fragment with nested parentheses into element counts."""
     stack: list[dict[str, int]] = [{}]
     i, n = 0, len(text)
     while i < n:
@@ -234,7 +233,6 @@ def _lcm(a: int, b: int) -> int:
 
 
 def _null_vector(rows: list[list[Fraction]], ncols: int) -> list[Fraction] | None:
-    """One basis vector of the nullspace via exact RREF; None unless 1-dimensional."""
     mat = [row[:] for row in rows]
     pivot_cols: list[int] = []
     r = 0
@@ -476,7 +474,6 @@ def percent_composition(formula: str, element: str) -> dict[str, Any]:
 
 
 def _known_oxidation_rules(counts: dict[str, int], target: str, charge: int) -> dict[str, int]:
-    """Assign standard IUPAC oxidation numbers to every non-target element possible."""
     assigned: dict[str, int] = {}
     elements = set(counts)
     for el in elements:

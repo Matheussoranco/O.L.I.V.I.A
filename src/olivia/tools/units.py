@@ -19,7 +19,6 @@ Dimension = tuple[int, ...]
 _DIM_LABELS = ("m", "kg", "s", "A", "K", "mol", "cd")
 _DIMLESS: Dimension = (0, 0, 0, 0, 0, 0, 0)
 
-# Friendly names for common composite dimensions.
 _NAMED_DIMENSIONS: dict[Dimension, str] = {
     (0, 0, 0, 0, 0, 0, 0): "dimensionless",
     (1, 0, 0, 0, 0, 0, 0): "length",
@@ -53,7 +52,6 @@ _UNITS: dict[str, tuple[float, Dimension]] = {
     "K": (1.0, (0, 0, 0, 0, 1, 0, 0)),
     "mol": (1.0, (0, 0, 0, 0, 0, 1, 0)),
     "cd": (1.0, (0, 0, 0, 0, 0, 0, 1)),
-    # SI derived.
     "N": (1.0, (1, 1, -2, 0, 0, 0, 0)),
     "J": (1.0, (2, 1, -2, 0, 0, 0, 0)),
     "W": (1.0, (2, 1, -3, 0, 0, 0, 0)),
@@ -64,13 +62,11 @@ _UNITS: dict[str, tuple[float, Dimension]] = {
     "Ω": (1.0, (2, 1, -3, -2, 0, 0, 0)),
     "Hz": (1.0, (0, 0, -1, 0, 0, 0, 0)),
     "L": (1e-3, (3, 0, 0, 0, 0, 0, 0)),
-    # Time.
     "min": (60.0, (0, 0, 1, 0, 0, 0, 0)),
     "h": (3600.0, (0, 0, 1, 0, 0, 0, 0)),
     "hr": (3600.0, (0, 0, 1, 0, 0, 0, 0)),
     "day": (86400.0, (0, 0, 1, 0, 0, 0, 0)),
     "yr": (31557600.0, (0, 0, 1, 0, 0, 0, 0)),
-    # Length (imperial / astronomical).
     "in": (0.0254, (1, 0, 0, 0, 0, 0, 0)),
     "inch": (0.0254, (1, 0, 0, 0, 0, 0, 0)),
     "ft": (0.3048, (1, 0, 0, 0, 0, 0, 0)),
@@ -86,7 +82,6 @@ _UNITS: dict[str, tuple[float, Dimension]] = {
     "angstrom": (1e-10, (1, 0, 0, 0, 0, 0, 0)),
     "au": (1.495978707e11, (1, 0, 0, 0, 0, 0, 0)),
     "ly": (9.4607304725808e15, (1, 0, 0, 0, 0, 0, 0)),
-    # Mass.
     "t": (1e3, (0, 1, 0, 0, 0, 0, 0)),
     "lb": (0.45359237, (0, 1, 0, 0, 0, 0, 0)),
     "oz": (0.028349523125, (0, 1, 0, 0, 0, 0, 0)),
@@ -94,7 +89,6 @@ _UNITS: dict[str, tuple[float, Dimension]] = {
     "ounces": (0.028349523125, (0, 1, 0, 0, 0, 0, 0)),
     "amu": (1.66053906660e-27, (0, 1, 0, 0, 0, 0, 0)),
     "u": (1.66053906660e-27, (0, 1, 0, 0, 0, 0, 0)),
-    # Energy / pressure / velocity.
     "eV": (1.602176634e-19, (2, 1, -2, 0, 0, 0, 0)),
     "cal": (4.184, (2, 1, -2, 0, 0, 0, 0)),
     "Wh": (3600.0, (2, 1, -2, 0, 0, 0, 0)),
@@ -297,7 +291,6 @@ _UNIT_ALIASES: dict[str, str] = {
 
 
 def _resolve(token: str) -> tuple[float, Dimension] | None:
-    """A single unit token → (factor, dim), applying aliases and metric prefixes."""
     canonical = _UNIT_ALIASES.get(token.lower(), token) if token not in _UNITS else token
     if canonical in _UNITS:
         return _UNITS[canonical]
@@ -347,7 +340,6 @@ def _is_temperature(unit: str) -> bool:
 
 
 def _is_temperature_pair(from_unit: str, to_unit: str) -> bool:
-    """True when both tokens form a temperature pair, allowing bare 'C'/'F'."""
     a, b = from_unit.strip().lower(), to_unit.strip().lower()
     if a in _TEMP_UNITS and b in _TEMP_UNITS:
         return True
@@ -418,11 +410,6 @@ def format_dimension(dim: Dimension) -> str:
 def dimension_name(dim: Dimension) -> str:
     """A friendly physical-quantity name, or the base-unit product otherwise."""
     return _NAMED_DIMENSIONS.get(tuple(dim), format_dimension(dim))
-
-
-# ---------------------------------------------------------------------------
-# Tool functions (dict-returning, registry-friendly)
-# ---------------------------------------------------------------------------
 
 
 def convert_units(value: float, from_unit: str, to_unit: str) -> dict:

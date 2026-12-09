@@ -187,7 +187,6 @@ def test_large_symbolic_exponents_preserved_on_non_solve_paths(
 
 
 def test_symbolic_math_tool_refuses_explosive_expressions_fast():
-    """Shared safe_sympify guard also protects tools.science.symbolic_math (MCP/experts)."""
     pytest.importorskip("sympy")
     probe = (
         "import time\n"
@@ -261,7 +260,6 @@ def test_symbolic_math_tool_refuses_explosive_expressions_fast():
     ],
 )
 def test_safe_sympify_validates_or_declines_structured_eager_arguments(expr: str):
-    """Round 3 review: structured/tuple/keyword args to eager ops must be bounded or declined."""
     pytest.importorskip("sympy")
     from olivia.tools.science import safe_sympify
 
@@ -270,7 +268,6 @@ def test_safe_sympify_validates_or_declines_structured_eager_arguments(expr: str
 
 
 def test_safe_sympify_allows_bounded_structured_expressions():
-    """Bounded structured calls with validated shapes continue to evaluate normally."""
     sympy = pytest.importorskip("sympy")
     from olivia.tools.science import safe_sympify
 

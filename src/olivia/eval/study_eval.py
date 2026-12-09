@@ -35,11 +35,6 @@ _FIXED_TODAY = date(2026, 1, 1)
 """Scheduling is compared on a fixed day so the run is reproducible."""
 
 
-# ---------------------------------------------------------------------------
-# 1. SM-2 scheduling
-# ---------------------------------------------------------------------------
-
-
 def _close(left: float, right: float) -> bool:
     return abs(float(left) - float(right)) <= _EPSILON
 
@@ -119,11 +114,6 @@ def _sm2_cases() -> tuple[list[CaseResult], list[Metric], list[str]]:
     return cases, metrics, notes
 
 
-# ---------------------------------------------------------------------------
-# 2. Quiz grading
-# ---------------------------------------------------------------------------
-
-
 def _grading_cases() -> tuple[list[CaseResult], list[Metric]]:
     from olivia.study.quiz import grade_quiz
 
@@ -156,13 +146,7 @@ def _grading_cases() -> tuple[list[CaseResult], list[Metric]]:
     return cases, [Metric("grading.accuracy", ratio(passed, len(cases)), len(cases))]
 
 
-# ---------------------------------------------------------------------------
-# 3. Generation fidelity
-# ---------------------------------------------------------------------------
-
-
 def _word_present(needle: str, haystack: str) -> bool:
-    """Whole-word, case-insensitive containment."""
     if not needle.strip():
         return False
     return re.search(rf"(?<!\w){re.escape(needle)}(?!\w)", haystack, re.IGNORECASE) is not None
@@ -275,11 +259,6 @@ def _fidelity_cases(client: LLMClient) -> tuple[list[CaseResult], list[Metric], 
             "(str.replace substitutes only the first occurrence)"
         )
     return cases, metrics, notes
-
-
-# ---------------------------------------------------------------------------
-# Suite
-# ---------------------------------------------------------------------------
 
 
 def run(client: LLMClient | None = None) -> SuiteReport:

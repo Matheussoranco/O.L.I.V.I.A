@@ -19,9 +19,6 @@ def _solve(problem: str):
     return solve_problem(problem, client=NullClient())
 
 
-# ── Units: aliases, temperature shorthand disambiguation & natural language ──
-
-
 def test_units_coulomb_preserved_while_temperature_pairs_work():
     # Bare 'C' in parse_unit stays Coulomb; C <-> A*s still uses charge dimension.
     parsed = units.parse_unit("C")
@@ -29,7 +26,6 @@ def test_units_coulomb_preserved_while_temperature_pairs_work():
     assert parsed[1] == (0, 0, 1, 1, 0, 0, 0)
     assert math.isclose(units.convert(1.0, "C", "A*s") or 0.0, 1.0, rel_tol=1e-9)
 
-    # Shorthand temperature pairs resolve cleanly.
     f_val = units.convert(100.0, "C", "F")
     c_val = units.convert(32.0, "F", "C")
     k_val = units.convert(0.0, "C", "K")
@@ -50,9 +46,6 @@ def test_units_natural_language_queries_and_abstention():
     # Incompatible dimensions must abstain cleanly (never fabricate a conversion).
     bad = _solve("How many litres are in 5 kg?")
     assert bad.method == "none"
-
-
-# ── Chemistry: percent composition, oxidation states, moles & combustion ─────
 
 
 def test_chemistry_percent_composition():

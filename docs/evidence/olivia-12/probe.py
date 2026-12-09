@@ -18,7 +18,6 @@ PROBES = [
     "solve 2x + y = 10, x - y = 2",
     "x^2 - 5x + 6 = 0",
     "2*x + 3 = 7",
-    # Notation and system variants
     "solve 2x + y = 10; x - y = 2",
     "solve for x and y: 2x + y = 10, x - y = 2",
     "solve x + y + z = 6, 2x - y + z = 3, x + 2y - z = 2",
@@ -26,7 +25,6 @@ PROBES = [
     "2×x + 3 = 7",
     "solve x1 + x2 = 3 and x1 - x2 = 1",
     "solve v = u + a*t for t",
-    # Defects on origin/main
     "the value 2x = 4",
     "solve x + 1 = x + 1",
     "solve 3j = 6",

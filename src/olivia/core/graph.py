@@ -22,11 +22,6 @@ from olivia.llm.client import LLMClient, get_client
 logger = logging.getLogger(__name__)
 
 
-# ---------------------------------------------------------------------------
-# Nodes (state → state delta)
-# ---------------------------------------------------------------------------
-
-
 def node_ask(state: OliviaState, client: LLMClient | None = None) -> dict[str, Any]:
     """Answer directly through the Mixture-of-Experts."""
     from olivia.experts import answer as moe_answer
@@ -145,13 +140,7 @@ def node_study(state: OliviaState, client: LLMClient | None = None) -> dict[str,
     }
 
 
-# ---------------------------------------------------------------------------
-# Sequential pipeline (authoritative)
-# ---------------------------------------------------------------------------
-
-
 def _merge(state: OliviaState, delta: dict[str, Any]) -> None:
-    """Apply a node delta using the state's append/replace semantics."""
     state_map = cast(dict[str, Any], state)
     for key, value in delta.items():
         if key in (
@@ -210,7 +199,6 @@ def run_cycle(
 
 
 def _record_outcome(state: OliviaState, mode: str, duration_s: float) -> None:
-    """Feed the MetaLearner and lab notebook; both are best-effort."""
     success = bool(state.get("answer")) and not state.get("errors")
     try:
         from olivia.meta import get_meta_learner
@@ -231,11 +219,6 @@ def _record_outcome(state: OliviaState, mode: str, duration_s: float) -> None:
             )
         except Exception as exc:
             logger.debug("notebook record failed: %s", exc)
-
-
-# ---------------------------------------------------------------------------
-# Optional LangGraph build
-# ---------------------------------------------------------------------------
 
 
 def build_graph(client: LLMClient | None = None):

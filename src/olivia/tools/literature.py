@@ -62,7 +62,6 @@ def _network_enabled(allow_network: bool | None) -> bool:
 
 
 def _safe_url(url: str) -> bool:
-    """Reject non-web, credential-bearing, and private-network destinations."""
     try:
         parsed = urlparse(url)
         port = parsed.port or 443
@@ -83,7 +82,6 @@ def _safe_url(url: str) -> bool:
 
 
 def _get(url: str, params: dict | None = None, allow_network: bool | None = None) -> Any | None:
-    """One guarded GET; returns the httpx.Response or None."""
     import httpx
 
     if not _network_enabled(allow_network) or not _safe_url(url):
@@ -105,15 +103,9 @@ def _get(url: str, params: dict | None = None, allow_network: bool | None = None
 
 
 def _request(url: str, params: dict, allow_network: bool | None) -> Any | None:
-    """Call the low-level fetcher compatibly with test/custom source adapters."""
     if allow_network is None:
         return _get(url, params)
     return _get(url, params, allow_network=allow_network)
-
-
-# ---------------------------------------------------------------------------
-# arXiv
-# ---------------------------------------------------------------------------
 
 
 def search_arxiv(
@@ -160,10 +152,6 @@ def search_arxiv(
         )
     return papers
 
-
-# ---------------------------------------------------------------------------
-# Crossref
-# ---------------------------------------------------------------------------
 
 # "[^<>]" rather than "[^>]": each attempt stops at the next "<", so a long run of
 # unclosed "<" in an abstract cannot make this quadratic.
@@ -218,11 +206,6 @@ def search_crossref(
     return papers
 
 
-# ---------------------------------------------------------------------------
-# Semantic Scholar
-# ---------------------------------------------------------------------------
-
-
 def search_semanticscholar(
     query: str, max_results: int = 10, allow_network: bool | None = None
 ) -> list[Paper]:
@@ -264,10 +247,6 @@ def search_semanticscholar(
     return papers
 
 
-# ---------------------------------------------------------------------------
-# Fan-out search + dedupe
-# ---------------------------------------------------------------------------
-
 # Allowlist of literature backends. Only these source names are honored;
 # anything else in `sources` is silently dropped (defense against prompt-
 # injected source names pointing at attacker hosts). Network itself is gated
@@ -286,7 +265,6 @@ def _title_key(title: str) -> str:
 
 
 def _prefer(candidate: Paper, held: Paper) -> bool:
-    """DOI-bearing records win; abstract richness breaks ties."""
     if bool(candidate.doi) != bool(held.doi):
         return bool(candidate.doi)
     return len(candidate.abstract) > len(held.abstract)
@@ -331,11 +309,6 @@ def literature_search(
     return ranked[:max_results]
 
 
-# ---------------------------------------------------------------------------
-# Page fetch
-# ---------------------------------------------------------------------------
-
-
 def fetch_url(url: str, max_chars: int = 20000, allow_network: bool | None = None) -> str:
     """Fetch a URL and return readable plain text."""
     max_chars = min(max(int(max_chars), 100), 100_000)
@@ -344,11 +317,6 @@ def fetch_url(url: str, max_chars: int = 20000, allow_network: bool | None = Non
         return ""
     text = re.sub(r"\s+", " ", html_to_text(response.text)).strip()
     return text[:max_chars]
-
-
-# ---------------------------------------------------------------------------
-# Registry wiring
-# ---------------------------------------------------------------------------
 
 
 def register_tools(registry: ToolRegistry) -> None:

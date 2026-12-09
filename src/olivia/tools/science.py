@@ -25,11 +25,6 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-# ---------------------------------------------------------------------------
-# Restricted execution
-# ---------------------------------------------------------------------------
-
-
 _MAX_CODE_CHARS = 50_000
 _MAX_OUTPUT_CHARS = 20_000
 _MAX_TIMEOUT = 30.0
@@ -97,8 +92,6 @@ class _UnsafeCode(ValueError):
 
 
 class _CodePolicy(ast.NodeVisitor):
-    """Reject filesystem, process, reflection, and dynamic-code primitives."""
-
     def visit_Import(self, node: ast.Import) -> None:
         for alias in node.names:
             top = alias.name.split(".", 1)[0]
@@ -156,7 +149,6 @@ def _safe_environment() -> dict[str, str]:
 
 
 def _restricted_wrapper(code: str) -> str:
-    """Build a subprocess wrapper with a small builtin and import surface."""
     return textwrap.dedent(
         f"""
         import builtins as _builtins
@@ -563,7 +555,6 @@ def _check_power_bounds(
 
 
 def _ast_magnitude(node: ast.AST, *, symbolic_degree_limit: int | None) -> float | None:
-    """Bound numeric growth and eager operations directly on the compiled AST."""
     if isinstance(node, ast.Expression):
         return _ast_magnitude(node.body, symbolic_degree_limit=symbolic_degree_limit)
     if isinstance(node, ast.Constant):
@@ -864,7 +855,6 @@ def _validate_matrix_call(node: ast.Call, name: str, *, symbolic_degree_limit: i
                 _require_scalar_arg(cell, name=name, symbolic_degree_limit=symbolic_degree_limit)
             return
         raise ExpressionLimitError(f"unsupported argument shape for {name}()")
-    # diag(*args)
     if not 1 <= len(node.args) <= _MAX_MATRIX_DIM:
         raise ExpressionLimitError(f"diag() expects 1 to {_MAX_MATRIX_DIM} arguments")
     for arg in node.args:
@@ -1042,11 +1032,7 @@ def safe_sympify(
     bound_symbolic_degree: bool = False,
     max_symbolic_degree: int | None = None,
 ):
-    """Parse a mathematical expression without Python builtins or imports.
-
-    Validates numeric growth, combinatorial arguments, and eager symbolic
-    operations directly on the compiled AST before evaluation.
-    """
+    """Parse a mathematical expression without Python builtins or imports."""
     from tokenize import TokenError
 
     from sympy.parsing.sympy_parser import (
@@ -1138,10 +1124,6 @@ def python_exec(code: str, timeout: float = 30.0) -> dict[str, Any]:
         return {"ok": False, "stdout": "", "stderr": str(exc)}
 
 
-# ---------------------------------------------------------------------------
-# Symbolic math (sympy optional)
-# ---------------------------------------------------------------------------
-
 _OPERATIONS = ("simplify", "expand", "factor", "solve", "diff", "integrate")
 
 
@@ -1176,11 +1158,6 @@ def symbolic_math(expression: str, operation: str = "simplify", variable: str = 
         return f"error: {exc}"
 
 
-# ---------------------------------------------------------------------------
-# Statistics (stdlib core, scipy refinement)
-# ---------------------------------------------------------------------------
-
-
 def stats_summary(data: list[float]) -> dict[str, float]:
     """Descriptive statistics for one sample."""
     if not data:
@@ -1210,7 +1187,6 @@ def cohens_d(a: list[float], b: list[float]) -> float:
 
 
 def _t_sf(t: float, df: float) -> float:
-    """Survival function of Student's t — scipy when present, else normal approx."""
     try:
         from scipy import stats as sps
 
@@ -1246,11 +1222,6 @@ def required_sample_size(effect_size: float, alpha: float = 0.05, power: float =
     z_alpha = nd.inv_cdf(1 - alpha / 2)
     z_power = nd.inv_cdf(power)
     return math.ceil(2 * ((z_alpha + z_power) / effect_size) ** 2)
-
-
-# ---------------------------------------------------------------------------
-# Registry wiring
-# ---------------------------------------------------------------------------
 
 
 def register_tools(registry: ToolRegistry) -> None:

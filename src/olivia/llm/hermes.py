@@ -71,14 +71,6 @@ class AgentResult:
 
 
 def _extract_tool_json_blocks(text: str) -> list[str]:
-    """Raw JSON payloads inside ``<tool_call>…</tool_call>`` blocks.
-
-    Balanced-brace parser (brace-depth stack), NOT a non-greedy regex:
-    ``\\{.*?\\}`` stops at the first ``}`` so nested ``arguments`` objects
-    (``{"arguments": {"q": {"a": 1}}}``) were truncated to invalid JSON.
-    This scans from each ``<tool_call>`` to its closing tag, then takes the
-    first balanced ``{…}`` span (respecting strings/escapes).
-    """
     out: list[str] = []
     pos = 0
     while True:
@@ -97,7 +89,6 @@ def _extract_tool_json_blocks(text: str) -> list[str]:
 
 
 def _balanced_json_span(s: str) -> str | None:
-    """First balanced ``{…}`` span in *s*, respecting JSON strings/escapes."""
     i = s.find("{")
     if i == -1:
         return None
@@ -126,7 +117,6 @@ def _balanced_json_span(s: str) -> str | None:
 
 
 def _strip_tool_call_blocks(text: str) -> str:
-    """Remove ``<tool_call>…</tool_call>`` spans (balanced-tag strip)."""
     out: list[str] = []
     pos = 0
     while True:

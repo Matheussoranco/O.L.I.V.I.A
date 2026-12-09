@@ -22,7 +22,6 @@ _THINK_RE = re.compile(r"<think>.*?</think>", re.DOTALL)
 
 
 def _balanced_spans(text: str) -> list[str]:
-    """All balanced ``{…}`` / ``[…]`` spans in *text* (string-aware)."""
     spans: list[str] = []
     i, n = 0, len(text)
     while i < n:
@@ -57,15 +56,7 @@ def _balanced_spans(text: str) -> list[str]:
 
 
 def extract_json(text: str, expected_key: str | None = None) -> Any | None:
-    """Best-effort: return the JSON payload in free-form text.
-
-    ``expected_key`` (e.g. ``"answer"``, ``"hypotheses"``): when given, the
-    LAST span containing that key wins — LLMs often emit a draft object
-    then a corrected one, and the first-valid heuristic shipped the draft.
-    Without ``expected_key`` the LAST parseable span wins for the same
-    reason (a trailing corrected object beats an early sketch).  Returns
-    ``None`` when nothing parses.
-    """
+    """Best-effort: return the JSON payload in free-form text."""
     if not text:
         return None
     text = _THINK_RE.sub("", text)

@@ -29,11 +29,6 @@ def _good_hypothesis(**overrides) -> Hypothesis:
     return Hypothesis(**fields)
 
 
-# ---------------------------------------------------------------------------
-# is_falsifiable
-# ---------------------------------------------------------------------------
-
-
 def test_is_falsifiable_accepts_complete_hypothesis():
     assert is_falsifiable(_good_hypothesis())
 
@@ -46,11 +41,6 @@ def test_is_falsifiable_requires_test_and_predictions():
 def test_is_falsifiable_rejects_untestable_wording():
     h = _good_hypothesis(statement="This holds in every possible world and cannot be tested.")
     assert not is_falsifiable(h)
-
-
-# ---------------------------------------------------------------------------
-# generate / revise hypotheses
-# ---------------------------------------------------------------------------
 
 
 def test_generate_hypotheses_offline_template():
@@ -130,11 +120,6 @@ def test_revise_hypothesis_llm_child_keeps_lineage(fake_client):
     assert child.statement == "Spacing helps only beyond 24h gaps."
 
 
-# ---------------------------------------------------------------------------
-# design_experiment
-# ---------------------------------------------------------------------------
-
-
 def test_design_experiment_offline_template():
     plan = design_experiment(_good_hypothesis(), client=NullClient())
     assert plan.design == "simulation"
@@ -157,11 +142,6 @@ def test_design_experiment_sample_size_is_symbolic_not_llm(fake_client):
     assert plan.sample_size == 63  # required_sample_size(0.5), not a model guess
     assert plan.power == 0.8
     assert plan.hypothesis_id
-
-
-# ---------------------------------------------------------------------------
-# run_analysis
-# ---------------------------------------------------------------------------
 
 
 def test_run_analysis_executes_code_and_reads_stats():
@@ -199,11 +179,6 @@ def test_run_analysis_codeless_offline_abstains():
     result = run_analysis(ExperimentPlan(), client=NullClient())
     assert result.supports_hypothesis is None
     assert "inconclusive" in result.summary
-
-
-# ---------------------------------------------------------------------------
-# critique_research
-# ---------------------------------------------------------------------------
 
 
 def test_critique_flags_structural_flaws_offline():
@@ -278,11 +253,6 @@ def test_critique_ignores_non_boolean_needs_revision(fake_client):
     analysis = AnalysisResult(experiment_id=exp.id, p_value=0.01, effect_size=0.5)
     _, needs_revision = critique_research("q", [h], [exp], [analysis], client=client)
     assert not needs_revision
-
-
-# ---------------------------------------------------------------------------
-# write_report / review_literature
-# ---------------------------------------------------------------------------
 
 
 def test_write_report_offline_sections_and_conclusion():

@@ -57,10 +57,6 @@ MAX_COMBINATORIAL_ARGUMENT = 1000
 MAX_ELIMINATION_UNKNOWNS = 4
 """Show row-by-row elimination up to this size; larger systems get a summary."""
 
-# ---------------------------------------------------------------------------
-# Data
-# ---------------------------------------------------------------------------
-
 
 @dataclass(frozen=True)
 class Equation:
@@ -85,10 +81,6 @@ class EquationProblem:
     def describe(self) -> str:
         return ", ".join(str(eq) for eq in self.equations)
 
-
-# ---------------------------------------------------------------------------
-# 1. Notation
-# ---------------------------------------------------------------------------
 
 _CHAR_MAP = str.maketrans(
     {
@@ -141,10 +133,6 @@ def normalise_notation(text: str) -> str:
     return re.sub(r"[ \t]+", " ", text).strip()
 
 
-# ---------------------------------------------------------------------------
-# 2. Instruction and requested unknowns
-# ---------------------------------------------------------------------------
-
 _VARS = r"[A-Za-z]\w*(?:\s*(?:,|and|&)\s*[A-Za-z]\w*)*"
 _INSTRUCTION_RE = re.compile(
     rf"""^\s*
@@ -170,10 +158,6 @@ def _split_vars(text: str | None) -> tuple[str, ...]:
     names = re.split(r"\s*(?:,|\band\b|&)\s*", text.strip(), flags=re.IGNORECASE)
     return tuple(_canonical_name(name) for name in names if name)
 
-
-# ---------------------------------------------------------------------------
-# 3. Splitting into equations
-# ---------------------------------------------------------------------------
 
 _AND_RE = re.compile(r"\s+and\s+", re.IGNORECASE)
 
@@ -205,10 +189,6 @@ def _split_equations(body: str) -> list[str]:
     return [part.strip() for part in parts if part.strip()]
 
 
-# ---------------------------------------------------------------------------
-# 4. Tokens and the prose guard
-# ---------------------------------------------------------------------------
-
 _TOKEN_RE = re.compile(
     r"(?P<space>\s+)"
     r"|(?P<num>(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?)"
@@ -238,13 +218,11 @@ def _function_names() -> frozenset[str]:
 
 
 def _canonical_name(name: str) -> str:
-    """``x1`` → ``x_1`` (``safe_sympify`` cannot split ``x1``); others unchanged."""
     match = re.fullmatch(r"([A-Za-z])(\d+)", name)
     return f"{match.group(1)}_{match.group(2)}" if match else name
 
 
 def _tokenise(side: str) -> list[tuple[str, str]] | None:
-    """Return ``(kind, text)`` tokens, or ``None`` if any character is not maths."""
     tokens: list[tuple[str, str]] = []
     pos = 0
     while pos < len(side):
@@ -260,9 +238,7 @@ def _tokenise(side: str) -> list[tuple[str, str]] | None:
     return tokens
 
 
-# ---------------------------------------------------------------------------
 # Growth guard: bound every number *before* sympy evaluates anything
-# ---------------------------------------------------------------------------
 
 _NUMBER_CONSTRUCTORS = frozenset({"Integer", "Float", "Rational", "Number"})
 _SYMBOLIC_CONSTRUCTORS = frozenset({"Symbol", "Function", "Dummy", "Wild"})
@@ -283,7 +259,6 @@ class _TooLarge(Exception):
 
 @lru_cache(maxsize=1)
 def _parser_context() -> tuple[dict, tuple]:
-    """The namespace and transformations ``safe_sympify`` parses with."""
     import sympy
     from sympy.parsing.sympy_parser import (
         implicit_multiplication_application,
@@ -383,12 +358,6 @@ def _is_literal(node: ast.AST) -> bool:
 
 
 def _check_growth(machine_text: str) -> None:
-    """Raise ``_TooLarge`` if evaluating ``machine_text`` could explode.
-
-    Uses sympy's own tokenizer and transformations to produce the code it would
-    run, then bounds it — nothing is evaluated.  Text sympy cannot even
-    tokenise is left for ``safe_sympify`` to reject with a parse error.
-    """
     from tokenize import TokenError
 
     from sympy.parsing.sympy_parser import stringify_expr
@@ -403,13 +372,7 @@ def _check_growth(machine_text: str) -> None:
 
 
 def check_expression_growth(expression: str) -> None:
-    """Refuse expressions whose evaluation would explode before sympy runs.
-
-    Raises ``SolverParseError`` when ``expression`` denotes a power tower,
-    oversized symbolic degree, or huge combinatorial call beyond the offline
-    limits (``MAX_RESULT_DIGITS``, ``MAX_EXPONENT``,
-    ``MAX_COMBINATORIAL_ARGUMENT``).
-    """
+    """Refuse expressions whose evaluation would explode before sympy runs."""
     try:
         _check_growth(expression)
     except _TooLarge as exc:
@@ -438,11 +401,6 @@ def _prose_free(sides: list[list[tuple[str, str]]]) -> bool:
         if not all(letter in standalone for letter in name):
             return False
     return True
-
-
-# ---------------------------------------------------------------------------
-# Parsing (pure text → EquationProblem)
-# ---------------------------------------------------------------------------
 
 
 def parse_equations(text: str) -> EquationProblem | None:
@@ -493,7 +451,6 @@ class _Rejected(Exception):
 
 
 def _read_equations(body: str) -> tuple[Equation, ...]:
-    """Split, tokenise and vet the equations in ``body``; raise ``_Rejected``."""
     pieces = _split_equations(body)
     if not pieces:
         raise _Rejected("no equation after the instruction")
@@ -523,13 +480,7 @@ def _read_equations(body: str) -> tuple[Equation, ...]:
 
 
 def _names(side: str) -> set[str]:
-    """Identifiers written on one side of an equation (already canonical)."""
     return {text for kind, text in _tokenise(side) or [] if kind == "name"}
-
-
-# ---------------------------------------------------------------------------
-# 5. Solving (EquationProblem → WorkedSolution)
-# ---------------------------------------------------------------------------
 
 
 def _new_step(steps: list[SolutionStep], description: str, result: str = "") -> None:
@@ -541,12 +492,6 @@ def _new_step(steps: list[SolutionStep], description: str, result: str = "") -> 
 
 
 def _machine_form(side: str) -> str:
-    """Display text → text safe for Python's tokenizer under sympy.
-
-    A digit run glued to a name is lexed by Python before sympy sees it:
-    ``0x`` starts a hex literal, ``3j`` is the complex number 3i and ``2e`` is
-    a malformed exponent.  An explicit ``*`` makes every one a product.
-    """
     tokens = _tokenise(side) or []
     out: list[str] = []
     previous = ""
@@ -619,7 +564,6 @@ def _choose_unknowns(parsed: EquationProblem, exprs: list) -> list:
 
 
 def _check_powers(exprs: list, parsed: EquationProblem) -> None:
-    """Refuse computed powers the token check could not see (``x^(8*8*8)``)."""
     import sympy
 
     for expr in exprs:
@@ -648,7 +592,6 @@ def _row_equation(row, unknowns) -> str:
 
 
 def _numeric_linear_system(exprs: list, unknowns: list):
-    """``(A, b)`` for a square linear system with numeric coefficients, else None."""
     import sympy
     from sympy.polys.polyerrors import BasePolynomialError
 
@@ -703,7 +646,6 @@ def _elimination_steps(matrix, constants, unknowns: list) -> tuple[list[tuple[st
 
 
 def _verify(exprs: list, roots: list[dict]) -> bool:
-    """Substitute each solution back; True only if every equation holds."""
     import sympy
 
     # A parametric family (x = 2 - y) must still cancel identically in y.
@@ -711,7 +653,6 @@ def _verify(exprs: list, roots: list[dict]) -> bool:
 
 
 def _polynomial_steps(expr, var, steps: list[SolutionStep]) -> None:
-    """Linear: isolate the unknown.  Quadratic: classify by the discriminant."""
     import sympy
     from sympy.polys.polyerrors import BasePolynomialError
 

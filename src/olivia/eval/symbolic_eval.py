@@ -41,13 +41,7 @@ _FRACTION_RE = re.compile(r"^\s*([-+]?\d+)\s*/\s*(\d+)\s*$")
 _ROOT_RE = re.compile(r"=\s*([^,]+)")
 
 
-# ---------------------------------------------------------------------------
-# Answer checking
-# ---------------------------------------------------------------------------
-
-
 def _first_number(text: str) -> float | None:
-    """Leading numeric value of an answer string ('98.08 g/mol' -> 98.08)."""
     fraction = _FRACTION_RE.match(text)
     if fraction:
         return float(Fraction(int(fraction.group(1)), int(fraction.group(2))))
@@ -64,7 +58,6 @@ def _sympy():
 
 
 def _math_equal(got: str, expected: str) -> bool:
-    """Symbolic equality, tolerant of ``+ C`` and formatting differences."""
     sympy = _sympy()
     if sympy is None:
         return got.replace(" ", "") == expected.replace(" ", "")
@@ -77,7 +70,6 @@ def _math_equal(got: str, expected: str) -> bool:
 
 
 def _roots_equal(got: str, expected: list[str]) -> bool:
-    """Compare a 'x = 2, x = 3' answer with an expected root set."""
     found = [part.strip() for part in _ROOT_RE.findall(got)]
     if len(found) != len(expected):
         return False
@@ -139,11 +131,6 @@ def _score(case: dict[str, Any], solution: WorkedSolution) -> CaseResult:
     else:
         result.outcome = "wrong"
     return result
-
-
-# ---------------------------------------------------------------------------
-# Suite
-# ---------------------------------------------------------------------------
 
 
 def _method_counts(cases: list[CaseResult]) -> list[Metric]:

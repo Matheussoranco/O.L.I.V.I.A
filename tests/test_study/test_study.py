@@ -30,11 +30,6 @@ _CONTENT = (
 )
 
 
-# ---------------------------------------------------------------------------
-# SM-2
-# ---------------------------------------------------------------------------
-
-
 def test_sm2_first_three_perfect_reviews():
     card = Flashcard(front="f", back="b")
 
@@ -70,8 +65,6 @@ def test_sm2_lapse_resets_schedule_and_updates_ease():
 
 
 def test_sm2_known_review_sequence_matches_hand_computation():
-    """Step a card through q=5,5,5,1,5 and check every field against the
-    canonical SM-2 formula computed by hand (see CHANGELOG/audit notes)."""
     card = Flashcard(front="f", back="b")  # ease=2.5, repetitions=0, interval=0
 
     card = review_card(card, 5, today=_TODAY)
@@ -107,11 +100,6 @@ def test_sm2_ease_never_drops_below_floor():
 def test_sm2_quality_is_clamped():
     card = review_card(Flashcard(front="f", back="b"), 99, today=_TODAY)
     assert card.repetitions == 1  # treated as q=5, not an error
-
-
-# ---------------------------------------------------------------------------
-# Deck persistence
-# ---------------------------------------------------------------------------
 
 
 def test_slugify():
@@ -153,11 +141,6 @@ def test_deck_corrupt_file_starts_empty(tmp_path):
     root.mkdir()
     (root / "broken.json").write_text("{not json", encoding="utf-8")
     assert Deck("broken", root=root).cards == []
-
-
-# ---------------------------------------------------------------------------
-# Flashcards
-# ---------------------------------------------------------------------------
 
 
 def test_flashcards_offline_cloze_from_content():
@@ -202,11 +185,6 @@ def test_flashcards_from_llm_json(fake_client):
     assert cards[0].topic == "srs"
 
 
-# ---------------------------------------------------------------------------
-# Quiz
-# ---------------------------------------------------------------------------
-
-
 def test_quiz_offline_open_questions_from_content():
     questions = generate_quiz("srs", content=_CONTENT, client=NullClient(), n=2)
     assert len(questions) == 2
@@ -247,11 +225,6 @@ def test_grade_quiz_open_mismatch_is_ungraded_not_wrong():
     assert graded["graded"] == 1 and graded["score"] == 1
 
 
-# ---------------------------------------------------------------------------
-# Planner
-# ---------------------------------------------------------------------------
-
-
 def test_study_plan_offline_scaffold_arc():
     plan = make_study_plan("statistics", weeks=4, client=NullClient())
     assert plan.weeks == 4 and len(plan.milestones) == 4
@@ -289,11 +262,6 @@ def test_study_plan_tolerates_malformed_llm_fields(fake_client):
     assert plan.milestones[0]["objectives"] == ["o1"]
     assert plan.prerequisites == ["algebra"]
     assert plan.resources == []
-
-
-# ---------------------------------------------------------------------------
-# Tutor
-# ---------------------------------------------------------------------------
 
 
 def test_tutor_offline_is_honest():

@@ -45,7 +45,6 @@ def _symbolic_findings(
     experiments: list[ExperimentPlan],
     analyses: list[AnalysisResult],
 ) -> list[str]:
-    """Structural flaws detectable without any model."""
     findings: list[str] = []
     analysed_ids = {a.experiment_id for a in analyses}
 

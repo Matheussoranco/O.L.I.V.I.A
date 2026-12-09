@@ -76,7 +76,6 @@ def _canonical_unit_token(raw: str) -> str:
 
 
 def _extract_quantities(text: str) -> dict[tuple[int, ...], list[tuple[float, float, str]]]:
-    """Return {si_dimension: [(si_value, raw_value, raw_unit), ...]}."""
     found: dict[tuple[int, ...], list[tuple[float, float, str]]] = {}
     for match in _VAL_UNIT_RE.finditer(text):
         raw_val = float(match.group(1))
@@ -423,7 +422,6 @@ _GIVEN_VEL_PHRASE_RE = re.compile(
 
 
 def _question_clause(problem: str) -> str:
-    """Return the clause asking for the unknown quantity, not the supplied givens."""
     clauses = [c.strip() for c in re.split(r"[.!?\n;]+", problem) if c.strip()]
     for clause in reversed(clauses):
         if re.search(
@@ -447,7 +445,6 @@ def _question_clause(problem: str) -> str:
 
 
 def _asked_kinematic_quantity(problem: str) -> str | None:
-    """Identify whether a kinematics problem asks for velocity or displacement."""
     clause = _GIVEN_VEL_PHRASE_RE.sub("", _question_clause(problem)).lower()
     asks_disp = bool(
         re.search(r"\b(?:how\s+far|distance|displacement|travel(?:s|ed|led)?)\b", clause)
