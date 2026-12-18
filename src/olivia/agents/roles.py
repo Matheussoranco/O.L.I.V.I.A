@@ -1,4 +1,3 @@
-
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -19,7 +18,6 @@ differences with stats_test. Print one final JSON object from any simulation.
 
 @dataclass
 class RoleSpec:
-
     name: str
     system_prompt: str
     tool_names: list[str] | None = field(default=None)

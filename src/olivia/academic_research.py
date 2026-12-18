@@ -1,4 +1,3 @@
-
 from __future__ import annotations
 
 import json
@@ -9,7 +8,6 @@ from pathlib import Path
 
 @dataclass(frozen=True)
 class WorkflowRoute:
-
     workflow: str
     mode: str
     recipe: Path

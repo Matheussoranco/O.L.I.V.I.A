@@ -1,4 +1,3 @@
-
 from __future__ import annotations
 
 import importlib
@@ -69,8 +68,6 @@ def clean_extracted_text(text: str) -> str:
 
     joined = "\n\n".join(paragraphs)
     return re.sub(r"[ \t]{2,}", " ", joined).strip()
-
-
 
 
 def _decode_pdf_literal(raw: bytes, start: int) -> tuple[str, int]:
@@ -357,8 +354,6 @@ def extract_pdf_text(path: str | Path, *, max_chars: int = 200_000) -> str:
             "install PyMuPDF: pip install 'olivia[docs]'."
         )
     return text[:max_chars]
-
-
 
 
 def normalize_arxiv_id(raw: str) -> str:

@@ -1,4 +1,3 @@
-
 from __future__ import annotations
 
 import json
@@ -27,7 +26,6 @@ ON outcomes (task_kind, strategy);
 
 
 class MetaLearner:
-
     def __init__(self, db_path: Path | None = None) -> None:
         from olivia.config import settings
 

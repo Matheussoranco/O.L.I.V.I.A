@@ -1,4 +1,3 @@
-
 from __future__ import annotations
 
 import ast
@@ -35,7 +34,6 @@ MAX_ELIMINATION_UNKNOWNS = 4
 
 @dataclass(frozen=True)
 class Equation:
-
     lhs: str
     rhs: str
 
@@ -45,7 +43,6 @@ class Equation:
 
 @dataclass(frozen=True)
 class EquationProblem:
-
     equations: tuple[Equation, ...]
     unknowns: tuple[str, ...] = ()
     explicit: bool = False
@@ -203,7 +200,6 @@ def _tokenise(side: str) -> list[tuple[str, str]] | None:
         tokens.append((kind, text))
         pos = match.end()
     return tokens
-
 
 
 _NUMBER_CONSTRUCTORS = frozenset({"Integer", "Float", "Rational", "Number"})

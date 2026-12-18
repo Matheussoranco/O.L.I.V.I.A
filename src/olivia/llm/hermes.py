@@ -1,4 +1,3 @@
-
 from __future__ import annotations
 
 import json
@@ -36,14 +35,12 @@ blocks. When you have enough information, answer directly WITHOUT any
 
 @dataclass
 class ToolCall:
-
     name: str
     arguments: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass
 class AgentResult:
-
     answer: str = ""
     reasoning: str = ""
     turns: int = 0
@@ -160,7 +157,6 @@ def format_tool_response(name: str, result: Any) -> str:
 
 
 class HermesAgent:
-
     def __init__(
         self,
         client: LLMClient,

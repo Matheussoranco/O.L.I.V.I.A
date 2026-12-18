@@ -1,4 +1,3 @@
-
 from __future__ import annotations
 
 import importlib.util
@@ -307,8 +306,6 @@ def test_fetch_arxiv_content_parses_atom_xml(monkeypatch: pytest.MonkeyPatch):
     )
     assert res.exit_code == 0, res.output
     assert "Added 3 new cards to deck 'Transformers'" in res.output
-
-
 
 
 def test_cli_study_cards_from_pdf_generates_15_grounded_cards_in_sm2_deck(tmp_path: Path):

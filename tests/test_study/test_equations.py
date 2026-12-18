@@ -1,4 +1,3 @@
-
 from __future__ import annotations
 
 import os
@@ -27,8 +26,6 @@ from olivia.study.solver import solve_problem
 
 def _solve(problem: str):
     return solve_problem(problem, client=NullClient())
-
-
 
 
 @pytest.fixture
@@ -133,8 +130,6 @@ def test_trailing_unknowns_are_captured():
     parsed = parse_equations("solve v = u + a*t for t")
     assert parsed is not None and parsed.unknowns == ("t",)
     assert parsed.explicit
-
-
 
 
 @pytest.mark.parametrize(
@@ -344,8 +339,6 @@ def test_too_many_equations_is_refused():
     system = ", ".join(f"x + {i} = y" for i in range(MAX_EQUATIONS + 1))
     with pytest.raises(SolverParseError, match="more than"):
         parse_equations(f"solve {system}")
-
-
 
 
 def _term(coeff: int, name: str, first: bool, style: str) -> str:

@@ -1,4 +1,3 @@
-
 from __future__ import annotations
 
 import os
@@ -9,7 +8,6 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class LLMSettings(BaseModel):
-
     provider: str = "auto"
     model: str = "claude-opus-4-8"
     """Default tier — the workhorse model."""

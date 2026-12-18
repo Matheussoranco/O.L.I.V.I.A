@@ -1,4 +1,3 @@
-
 from __future__ import annotations
 
 from typing import Annotated, Any, Literal, TypedDict
@@ -15,7 +14,6 @@ from olivia.core.records import (
 )
 
 
-
 def _append(left: list[Any], right: list[Any]) -> list[Any]:
     return list(left) + list(right)
 
@@ -28,7 +26,6 @@ Mode = Literal["ask", "research", "study"]
 
 
 class OliviaState(TypedDict, total=False):
-
     messages: Annotated[list[dict[str, str]], _append]
     question: Annotated[str, _replace]
     mode: Annotated[Mode, _replace]

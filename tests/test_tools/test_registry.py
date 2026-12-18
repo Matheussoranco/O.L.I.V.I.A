@@ -1,4 +1,3 @@
-
 from __future__ import annotations
 
 from olivia.tools.registry import Tool, ToolRegistry, validate_arguments

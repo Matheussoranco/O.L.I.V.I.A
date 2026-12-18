@@ -1,4 +1,3 @@
-
 from __future__ import annotations
 
 import logging
@@ -11,7 +10,6 @@ logger = logging.getLogger(__name__)
 
 
 class ResearchLab:
-
     def __init__(self, client: LLMClient | None = None) -> None:
         self.client = client or get_client()
 

@@ -1,4 +1,3 @@
-
 from __future__ import annotations
 
 import abc
@@ -11,7 +10,6 @@ if TYPE_CHECKING:
 
 @dataclass
 class ExpertAnswer:
-
     expert: str
     answer: str = ""
     confidence: float = 0.0
@@ -19,7 +17,6 @@ class ExpertAnswer:
 
 
 class Expert(abc.ABC):
-
     name: str = "base"
     description: str = ""
 

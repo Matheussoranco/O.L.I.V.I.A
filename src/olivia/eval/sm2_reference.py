@@ -1,4 +1,3 @@
-
 from __future__ import annotations
 
 import math
@@ -14,7 +13,6 @@ def round_half_up(value: float) -> float:
 
 @dataclass
 class SM2State:
-
     ease: float = INITIAL_EASE
     interval_days: float = 0.0
     repetitions: int = 0

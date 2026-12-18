@@ -1,4 +1,3 @@
-
 from __future__ import annotations
 
 import abc
@@ -15,7 +14,6 @@ Tier = Literal["default", "fast", "strong"]
 
 @dataclass
 class LLMResponse:
-
     text: str = ""
     model: str = ""
     usage: dict[str, int] = field(default_factory=dict)
@@ -27,7 +25,6 @@ class LLMResponse:
 
 
 class LLMClient(abc.ABC):
-
     name: str = "base"
 
     @property
@@ -50,7 +47,6 @@ class LLMClient(abc.ABC):
 
 
 class NullClient(LLMClient):
-
     name = "null"
 
     @property
@@ -64,8 +60,6 @@ class NullClient(LLMClient):
         max_tokens: int | None = None,
     ) -> LLMResponse:
         return LLMResponse(text="", model="null", error="no LLM backend configured")
-
-
 
 
 class AnthropicClient(LLMClient):
@@ -124,8 +118,6 @@ class AnthropicClient(LLMClient):
         except Exception as exc:
             logger.warning("Anthropic completion failed: %s", exc)
             return LLMResponse(model=self.model, error=str(exc))
-
-
 
 
 class OllamaClient(LLMClient):

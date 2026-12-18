@@ -1,4 +1,3 @@
-
 from __future__ import annotations
 
 import importlib.util
@@ -90,8 +89,6 @@ def test_reference_ease_never_falls_below_the_floor():
 def test_reference_rejects_out_of_range_quality():
     with pytest.raises(ValueError):
         review(SM2State(), 6)
-
-
 
 
 def test_every_dataset_declares_how_it_was_held_out():

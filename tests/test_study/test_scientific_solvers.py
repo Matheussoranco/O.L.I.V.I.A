@@ -1,4 +1,3 @@
-
 from __future__ import annotations
 
 import math
@@ -107,8 +106,6 @@ def test_chemistry_combustion_stoichiometry_and_abstention():
 
     bad = _solve("How many grams of SO2 are produced by completely burning 10 g of FeS2?")
     assert bad.method == "none"
-
-
 
 
 def test_physics_kinematics_and_free_fall():

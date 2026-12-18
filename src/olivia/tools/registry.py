@@ -1,4 +1,3 @@
-
 from __future__ import annotations
 
 import builtins
@@ -13,7 +12,6 @@ logger = logging.getLogger(__name__)
 
 @dataclass
 class Tool:
-
     name: str
     description: str
     parameters: dict[str, Any] = field(default_factory=lambda: {"type": "object", "properties": {}})
@@ -23,7 +21,6 @@ class Tool:
 
 
 class ToolRegistry:
-
     def __init__(self) -> None:
         self._tools: dict[str, Tool] = {}
 

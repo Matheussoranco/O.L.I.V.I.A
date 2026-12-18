@@ -1,4 +1,3 @@
-
 from __future__ import annotations
 
 import logging
@@ -12,7 +11,6 @@ logger = logging.getLogger(__name__)
 
 
 class AgentPool:
-
     def __init__(self, client: LLMClient | None = None, max_workers: int = 4) -> None:
         self.client = client or get_client()
         self.max_workers = max_workers

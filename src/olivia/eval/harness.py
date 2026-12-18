@@ -1,4 +1,3 @@
-
 from __future__ import annotations
 
 import json
@@ -16,7 +15,6 @@ Outcome = Literal["correct", "wrong", "abstain", "skipped"]
 
 @dataclass
 class CaseResult:
-
     id: str
     outcome: Outcome = "abstain"
     group: str = ""
@@ -29,7 +27,6 @@ class CaseResult:
 
 @dataclass
 class Metric:
-
     name: str
     value: float
     n: int = 0
@@ -41,7 +38,6 @@ class Metric:
 
 @dataclass
 class SuiteReport:
-
     suite: str
     metrics: list[Metric] = field(default_factory=list)
     cases: list[CaseResult] = field(default_factory=list)
@@ -59,7 +55,6 @@ class SuiteReport:
 
 @dataclass
 class EvalRun:
-
     reports: list[SuiteReport] = field(default_factory=list)
     llm_backend: str = "none"
 

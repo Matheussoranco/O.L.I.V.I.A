@@ -1,4 +1,3 @@
-
 from __future__ import annotations
 
 import logging
@@ -48,7 +47,6 @@ TUTOR_HELP_TEXT = (
 
 @dataclass
 class TutorState:
-
     topic: str
     turns: int = 0
     hints_used: int = 0
@@ -58,7 +56,6 @@ class TutorState:
 
 @dataclass
 class TutorSummary:
-
     topic: str
     turns: int
     hints_used: int
@@ -85,7 +82,6 @@ def _clean_str_list(value: Any) -> list[str]:
 
 
 class TutorSession:
-
     def __init__(
         self,
         topic: str,

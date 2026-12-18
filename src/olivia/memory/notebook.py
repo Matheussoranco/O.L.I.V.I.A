@@ -1,4 +1,3 @@
-
 from __future__ import annotations
 
 import json
@@ -16,7 +15,6 @@ _WORD_RE = re.compile(r"\w+")
 
 
 class Notebook:
-
     def __init__(self, path: Path | None = None) -> None:
         from olivia.config import settings
 

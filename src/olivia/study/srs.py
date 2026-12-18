@@ -1,4 +1,3 @@
-
 from __future__ import annotations
 
 import dataclasses
@@ -48,7 +47,6 @@ def review_card(card: Flashcard, quality: int, today: date | None = None) -> Fla
 
 
 class Deck:
-
     def __init__(self, topic: str, root: Path | None = None) -> None:
         from olivia.config import settings
 

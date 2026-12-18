@@ -1,4 +1,3 @@
-
 from __future__ import annotations
 
 import uuid
@@ -16,7 +15,6 @@ def to_dict(record: Any) -> dict[str, Any]:
 
 @dataclass
 class Paper:
-
     id: str = field(default_factory=lambda: new_id("ppr"))
     title: str = ""
     authors: list[str] = field(default_factory=list)
@@ -33,7 +31,6 @@ class Paper:
 
 @dataclass
 class Hypothesis:
-
     id: str = field(default_factory=lambda: new_id("hyp"))
     statement: str = ""
     rationale: str = ""
@@ -51,7 +48,6 @@ class Hypothesis:
 
 @dataclass
 class Variable:
-
     name: str = ""
     kind: Literal["independent", "dependent", "controlled", "confound"] = "independent"
     description: str = ""
@@ -59,7 +55,6 @@ class Variable:
 
 @dataclass
 class ExperimentPlan:
-
     id: str = field(default_factory=lambda: new_id("exp"))
     hypothesis_id: str = ""
     design: str = ""
@@ -78,7 +73,6 @@ class ExperimentPlan:
 
 @dataclass
 class AnalysisResult:
-
     experiment_id: str = ""
     summary: str = ""
     statistics: dict[str, float] = field(default_factory=dict)
@@ -94,7 +88,6 @@ class AnalysisResult:
 
 @dataclass
 class DiscoveryReport:
-
     question: str = ""
     papers: list[Paper] = field(default_factory=list)
     hypotheses: list[Hypothesis] = field(default_factory=list)
@@ -108,7 +101,6 @@ class DiscoveryReport:
 
 @dataclass
 class Flashcard:
-
     id: str = field(default_factory=lambda: new_id("card"))
     front: str = ""
     back: str = ""
@@ -122,7 +114,6 @@ class Flashcard:
 
 @dataclass
 class QuizQuestion:
-
     id: str = field(default_factory=lambda: new_id("qq"))
     prompt: str = ""
     options: list[str] = field(default_factory=list)
@@ -134,7 +125,6 @@ class QuizQuestion:
 
 @dataclass
 class StudyPlan:
-
     topic: str = ""
     goal: str = ""
     prerequisites: list[str] = field(default_factory=list)
@@ -145,11 +135,8 @@ class StudyPlan:
     weeks: int = 4
 
 
-
-
 @dataclass
 class SolutionStep:
-
     n: int = 0
     description: str = ""
     expression: str = ""
@@ -158,7 +145,6 @@ class SolutionStep:
 
 @dataclass
 class WorkedSolution:
-
     id: str = field(default_factory=lambda: new_id("sol"))
     problem: str = ""
     subject: str = "auto"

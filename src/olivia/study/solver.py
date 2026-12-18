@@ -1,4 +1,3 @@
-
 from __future__ import annotations
 
 import logging
@@ -590,8 +589,6 @@ def _solve_units(problem: str) -> WorkedSolution | None:
         method="units",
         confidence=0.9,
     )
-
-
 
 
 def _solve_llm(problem: str, subject: str, client: LLMClient) -> WorkedSolution | None:

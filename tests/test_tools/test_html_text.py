@@ -1,4 +1,3 @@
-
 from __future__ import annotations
 
 import os
@@ -79,8 +78,6 @@ def test_padded_but_valid_reference_still_decodes():
     assert _words("&#000000000065;") == ["A"]
 
 
-
-
 class _Oracle(HTMLParser):
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
@@ -154,8 +151,6 @@ def test_random_garbage_never_raises(seed):
     ]
     markup = "".join(rng.choice(alphabet) for _ in range(rng.randint(0, 400)))
     assert isinstance(html_to_text(markup), str)
-
-
 
 
 class _Response:

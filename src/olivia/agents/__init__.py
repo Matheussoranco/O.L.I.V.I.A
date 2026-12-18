@@ -1,4 +1,3 @@
-
 from olivia.agents.lab import ResearchLab
 from olivia.agents.pool import AgentPool
 from olivia.agents.roles import ROLES, RoleSpec

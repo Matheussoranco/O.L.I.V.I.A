@@ -1,4 +1,3 @@
-
 from __future__ import annotations
 
 import re
@@ -7,7 +6,6 @@ from dataclasses import dataclass
 
 @dataclass(frozen=True)
 class Constant:
-
     symbol: str
     name: str
     value: float

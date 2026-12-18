@@ -1,4 +1,3 @@
-
 from __future__ import annotations
 
 from olivia.agents.roles import ROLES, RoleSpec
@@ -19,7 +18,6 @@ def _filtered_registry(source: ToolRegistry, spec: RoleSpec) -> ToolRegistry:
 
 
 class SubAgent:
-
     def __init__(
         self,
         role: str,
