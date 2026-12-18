@@ -1,3 +1,15 @@
+"""The cognitive cycle — route a question through ask / research / study.
+
+The sequential pipeline below is the authoritative implementation; when
+langgraph is installed, :func:`build_graph` compiles the same node functions
+into a StateGraph (checkpointing, streaming, LangGraph Studio) without
+changing behaviour.  Every node reads and returns ``OliviaState`` deltas.
+
+Research runs the Claude-for-Science loop with Popperian revision: critique
+findings feed hypothesis revision up to ``settings.research.max_revisions``
+times before the report is written.
+"""
+
 from __future__ import annotations
 
 import logging
