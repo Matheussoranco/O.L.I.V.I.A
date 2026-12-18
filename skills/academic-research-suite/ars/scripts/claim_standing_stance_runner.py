@@ -1,22 +1,4 @@
 #!/usr/bin/env python3
-"""Stance runner for the #655 claim-standing probe (Track B execution).
-
-Consumes a finalized candidate ledger under a `retrieval_plus_stance`
-query-plan-1.1 consent and produces one `claim-standing-stance-record/1.0`
-plus its `evidence-row/1.3` rows. The stance provider is an injected
-transport whose declared identity must equal the consented `stance_plan`;
-no live provider adapter ships here, and every emitted surface carries the
-mandatory `STANCE CLASSIFICATION UNMEASURED` banner.
-
-Fail-closed discipline: a plan without stance authorization refuses before
-any call; a malformed judge output (unknown stance token, missing line,
-non-verbatim or overlong evidence quote) becomes that row's
-`not_checked/parse_error` with the raw output retained verbatim; transport
-failures map to `judge_timeout`/`judge_error`. The semantic validator
-`validate_stance_record` re-verifies every identity hash, the all-selected
-distribution sum, exact selected-family coverage, and each referenced
-evidence row's recomputed hash.
-"""
 from __future__ import annotations
 
 import argparse
@@ -30,7 +12,7 @@ from jsonschema import Draft202012Validator
 
 try:
     from scripts import build_claim_standing_candidate_ledger as substrate
-except ImportError:  # direct script execution
+except ImportError:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     import build_claim_standing_candidate_ledger as substrate  # noqa: E402
 
@@ -159,9 +141,6 @@ def _selected_families(ledger_value: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def _parse_judge_output(raw_output: str, evidence_text: str) -> dict[str, Any]:
-    """Strict four-line grammar, in order, nothing else; deviations are parse
-    errors, and the record schema's own bounds are enforced here so a verbose
-    judge degrades one row instead of aborting the run."""
     body = raw_output[:-1] if raw_output.endswith("\n") else raw_output
     lines = body.split("\n")
     prefixes = ("STANCE: ", "EVIDENCE: ", "CONDITIONS: ", "RATIONALE: ")
@@ -236,11 +215,9 @@ def _evidence_row(
             },
             "captured_at": captured_at,
         },
-        # Fresh extraction, recorded as a cache miss per the family rule.
         "cache": {"status": "miss", "key_sha256": substrate.text_digest(quote)},
         "content_handling": {
             "contains_external_text": True,
-            # Local persistence authority never confers sharing authority.
             "sharing_scope": "session_only",
             "rights_basis": "not_assessed",
         },
@@ -334,10 +311,6 @@ def run_stance(
             "result_state": None,
         }
         transmissions.append(transmission)
-        # The prompt hashes bind BEFORE the transport call: a failed call
-        # (timeout, judge error, oversized output) still retains exactly
-        # what was sent, so the transmission ledger's cross-check can hold
-        # every transport-reaching row to its recorded prompt hash.
         base_row.update(
             prompt_sha256=prompt_sha,
             assessment_input_sha256=assessment_input_sha,
@@ -360,8 +333,6 @@ def run_stance(
             rows.append(base_row)
             continue
         if len(raw_output) > 20000:
-            # The contract's raw-output ceiling; an oversized output is not
-            # retained (retaining a truncation would not be verbatim).
             base_row["failure_state"] = "parse_error"
             transmission["result_state"] = "oversized_output"
             rows.append(base_row)
@@ -440,11 +411,6 @@ def run_stance(
 def expected_identity(
     plan: dict[str, Any], ledger_value: dict[str, Any]
 ) -> dict[str, str]:
-    """The §7 probe-identity hash set one (plan, ledger) pair binds.
-
-    Single authority for the identity comparison used by the semantic
-    validator and the freshness checker; adding a binding here extends both.
-    """
     return {
         "claim_sha256": plan["claim"]["claim_sha256"],
         "consent_receipt_sha256": plan["consent"]["receipt_sha256"],
@@ -463,7 +429,6 @@ def validate_stance_record(
     record: dict[str, Any],
     evidence_rows: list[dict[str, Any]],
 ) -> None:
-    """The semantic verifier the stance-record contract names as required."""
     _require_stance_consent(plan)
     _require_bound_ledger(plan, ledger_value)
     _validate_schema(STANCE_RECORD_SCHEMA, record, "stance record")
@@ -544,9 +509,6 @@ def validate_stance_record(
                     "the referenced row"
                 )
             referenced.add(ref["row_id"])
-            # Replay the evidence against the exact ledger candidate: a row
-            # forged for another claim, candidate, or source cannot back a
-            # stance row.
             claim = evidence["claim"]
             if (
                 claim["claim_id"] != plan["claim"]["claim_id"]
@@ -608,10 +570,6 @@ def validate_stance_record(
     if orphans:
         _fail(f"unreferenced evidence rows present: {orphans!r}")
 
-    # Performed rows must replay from their retained raw output: a resealed
-    # stance/rationale/conditions that the judge never produced cannot pass.
-    # Symmetrically, a parse_error row whose retained output parses cleanly
-    # is a downgrade forgery.
     for row in record["rows"]:
         if row["raw_output"] is not None and row[
             "raw_output_sha256"
@@ -639,9 +597,6 @@ def validate_stance_record(
                         f"row {row['work_family_id']}: abstract_missing "
                         "contradicts the ledger's available content state"
                     )
-                # A transport-reaching failure row still binds exactly what
-                # was sent: its prompt hashes must replay from the frozen
-                # template (the transmission cross-check depends on this).
                 expected_prompt_sha = substrate.text_digest(
                     _stance_prompt(plan, family, hit)
                 )

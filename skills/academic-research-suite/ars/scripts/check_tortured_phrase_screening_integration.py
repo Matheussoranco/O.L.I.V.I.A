@@ -1,14 +1,4 @@
 #!/usr/bin/env python3
-"""Check the hermetic #660 tortured-phrase screening integration boundary.
-
-The matcher tests own behavioral replay.  This static guard prevents the four
-contract layers from drifting independently: closed schemas, runtime
-epistemics and execution boundaries, byte-bound synthetic fixtures, and
-documentation/CI wiring.  It deliberately does not fetch a phrase list, run a
-model or judge, or manufacture a held-out score.
-
-Exit 0 on success, 1 on integration errors, and 2 on invocation errors.
-"""
 from __future__ import annotations
 
 import argparse
@@ -368,7 +358,7 @@ REQUIRED_CONSUMER_TOKENS = {
 
 
 class DuplicateKeyError(ValueError):
-    """Strict JSON duplicate-key failure."""
+    pass
 
 
 def _pairs(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -445,7 +435,7 @@ def _schema_errors(root: Path) -> list[str]:
             schemas[relative] = schema
         except (OSError, UnicodeError, ValueError, DuplicateKeyError) as exc:
             errors.append(f"{relative}: cannot load/check schema: {exc}")
-        except Exception as exc:  # jsonschema.SchemaError without API coupling.
+        except Exception as exc:
             errors.append(f"{relative}: cannot load/check schema: {exc}")
     if len(schemas) != 4:
         return errors
@@ -914,7 +904,6 @@ def _strict_limit_guard(
     length_of: str | None = None,
     value_name: str | None = None,
 ) -> ast.If | None:
-    """Return an exact ``value > LIMIT: raise MatchLimitError`` guard."""
     if (length_of is None) == (value_name is None):
         raise ValueError("select exactly one limit-guard left-hand shape")
     for node in ast.walk(function):
@@ -1027,7 +1016,6 @@ def _string_literals(function: ast.FunctionDef | ast.AsyncFunctionDef) -> set[st
 
 
 def _transitive_hermetic_errors(root: Path, relative: Path) -> list[str]:
-    """Apply the hermetic boundary to an imported executable helper module."""
 
     try:
         source = (root / relative).read_text(encoding="utf-8")
@@ -1368,7 +1356,6 @@ def _runtime_errors(root: Path) -> list[str]:
 
 
 def _frozen_runtime_errors(root: Path) -> list[str]:
-    """Bind every executable #660 projection surface to reviewed exact bytes."""
 
     errors: list[str] = []
     for relative, expected in FROZEN_RUNTIME_SHA256.items():
@@ -1500,7 +1487,6 @@ def _measurement_plan_errors(root: Path) -> list[str]:
 
 
 def _json_values_equal(actual: Any, expected: Any) -> bool:
-    """Compare JSON values without Python's bool/int or int/float coercions."""
 
     if type(actual) is not type(expected):
         return False
@@ -1521,7 +1507,6 @@ def _exact_frozen_object_errors(
     expected: dict[str, Any],
     label: Path,
 ) -> list[str]:
-    """Compare a closed evidence object while keeping diagnostics field-local."""
 
     errors: list[str] = []
     actual_keys = set(actual)
@@ -1551,7 +1536,6 @@ def _canonical_json_bytes(value: dict[str, Any]) -> bytes:
 
 
 def _walk_heldout_json_files(root: Path) -> tuple[list[Path], list[str]]:
-    """Mirror held-out discovery for the closed one-row #660 cardinality rule."""
 
     heldout = root / HELDOUT_ROOT
     found: list[Path] = []
@@ -1755,14 +1739,6 @@ def _expected_measurement_report(manifest_sha256: str) -> dict[str, Any]:
 
 
 def _measurement_errors(root: Path) -> list[str]:
-    """Bind the one audited #660 measurement row and its exact evidence chain.
-
-    ``FROZEN_MAIN_SHA`` is the commit whose main ancestry and pre-dispatch freeze
-    were established by the human/git-history audit.  This integration checker
-    deliberately remains process-free.  The shared held-out report checker owns
-    the separate R3/R4 Git-object existence checks; here both commit fields are
-    closed to that audited object so neither can drift independently.
-    """
 
     errors: list[str] = []
     values: dict[Path, dict[str, Any]] = {}
@@ -1936,7 +1912,6 @@ def _ci_errors(root: Path) -> list[str]:
 
 
 def run_checks(root: Path = REPO_ROOT) -> list[str]:
-    """Return stable, de-duplicated integration errors for ``root``."""
 
     errors = [
         *_schema_errors(root),

@@ -1,11 +1,3 @@
-"""Practice worksheets — problem sets with worked solutions (GPAI exam-prep).
-
-Online, the LLM writes a themed problem set and O.L.I.V.I.A. solves each item
-through the deterministic solver so the answer key is trustworthy.  Offline, a
-seeded generator emits randomised maths problems (linear, quadratic,
-derivative, arithmetic) whose solutions come from sympy — genuinely useful with
-no backend.  Topics outside those generators degrade to an empty set, honestly.
-"""
 
 from __future__ import annotations
 
@@ -233,8 +225,6 @@ def _content_tokens(text: str) -> tuple[set[str], set[str]]:
         if w.casefold() not in _GROUNDING_STOPWORDS
     }
     stems = {w[:5] if len(w) >= 6 else w for w in words}
-    # Require contextual qualifiers (unit-qualified measurements or chemical formulas);
-    # never ground on bare isolated numbers (e.g. "2 BC" must not match "2*x + 4 = 10").
     measurements = {f"{val} {unit.casefold()}" for val, unit in _MEASUREMENT_RE.findall(text)}
     formulas = {tok.casefold() for tok in _CHEM_FORMULA_RE.findall(text)}
     return stems, measurements | formulas
@@ -248,7 +238,6 @@ def _is_grounded_in_content(problem: str, content: str) -> bool:
     low_content = content.casefold()
     for cues, prob_re in _MATH_DOMAIN_RULES:
         if any(cue in low_content for cue in cues) and prob_re.search(problem):
-            # Guard quadratic expressions from matching plain linear-only notes.
             if cues[0] == "linear" and re.search(r"\*\*\s*[2-9]|\^\s*[2-9]", problem):
                 continue
             return True
@@ -294,7 +283,6 @@ def generate_worksheet(
     seed: int | None = None,
     content: str = "",
 ) -> list[WorkedSolution]:
-    """Produce up to ``n`` practice problems on ``topic``, each fully solved."""
     n = min(max(int(n), 1), 100)
     client = client or get_client()
     if client.available:
@@ -318,7 +306,6 @@ def worksheet_to_markdown(
     topic: str = "",
     include_solutions: bool = True,
 ) -> str:
-    """Render a worksheet as markdown — problems, then an optional answer key."""
     heading = f"# Worksheet: {topic}" if topic else "# Practice worksheet"
     lines = [heading, ""]
     for i, solution in enumerate(solutions, 1):

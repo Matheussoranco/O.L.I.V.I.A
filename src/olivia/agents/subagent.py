@@ -1,9 +1,3 @@
-"""SubAgent — a role-typed Hermes agent with a filtered tool registry.
-
-The Nous Hermes recipe: same model, different system prompt and tool
-allowance per role.  Unknown roles raise (a programming error); a missing LLM
-does not (HermesAgent already returns an error AgentResult offline).
-"""
 
 from __future__ import annotations
 
@@ -25,7 +19,6 @@ def _filtered_registry(source: ToolRegistry, spec: RoleSpec) -> ToolRegistry:
 
 
 class SubAgent:
-    """One role-typed agent instance."""
 
     def __init__(
         self,
@@ -48,5 +41,4 @@ class SubAgent:
         )
 
     def run(self, task: str, context: str = "") -> AgentResult:
-        """Execute one task; offline this returns AgentResult(error=...)."""
         return self._agent.run(task, context)

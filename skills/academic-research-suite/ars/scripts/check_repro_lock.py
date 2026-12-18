@@ -1,13 +1,4 @@
 #!/usr/bin/env python3
-"""Validate a Material Passport YAML's `repro_lock` sub-block.
-
-Usage: python scripts/check_repro_lock.py path/to/passport.yaml
-
-- Missing `repro_lock` key (not even null): ERROR, exit 1.
-- `repro_lock: null`: WARN, exit 0 (honest opt-out).
-- Populated block with all required sub-fields: OK, exit 0.
-- Populated block with missing sub-field or unknown schema_version: ERROR, exit 1.
-"""
 from __future__ import annotations
 
 import argparse
@@ -16,13 +7,9 @@ from pathlib import Path
 
 import yaml
 
-# Canonical repro_lock field set + shape validator are single-sourced in
-# repro_lock_validation.py so the nested copy in
-# experiment_provenance_entry.schema.json (#260) cannot silently drift from
-# this standalone validator. The drift test asserts the two stay in sync.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from repro_lock_validation import (  # noqa: E402
-    REQUIRED_FIELDS,  # re-exported for backward compat / external importers
+    REQUIRED_FIELDS,
     SUPPORTED_HASH_TIMINGS,
     SUPPORTED_SCHEMA_VERSIONS,
     validate_block,

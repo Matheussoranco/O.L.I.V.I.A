@@ -1,25 +1,4 @@
 #!/usr/bin/env python3
-"""#105 lint — PREPRINT_VENUES 10-server list must agree across files.
-
-v3.7.3 spec §3.2 Vector 1 fixes the closed list at 10 preprint servers
-(gemini review F6 / codex F13 expansion from initial 6). The list lives
-in two places:
-
-1. `deep-research/agents/bibliography_agent.md` § "Signal 1 —
-   preprint_post_llm_inflection" — bullet list (prose source of truth
-   the bibliography_agent reads at ingest time).
-2. `scripts/contamination_signals.py` `PREPRINT_VENUES` frozenset — the
-   migration tool's Python constant.
-
-If these drift, post-hoc migration would surface different CONTAMINATED-
-PREPRINT advisories than ingest-time computation. This lint extracts
-both lists, compares as sorted sets, and fails on mismatch.
-
-Exit codes:
-  0 = lists agree
-  1 = mismatch (prints both sets + the diff)
-  2 = could not parse either file (file move / heading rename / regex break)
-"""
 from __future__ import annotations
 
 import re
@@ -32,27 +11,11 @@ PROSE_PATH = REPO_ROOT / "deep-research" / "agents" / "bibliography_agent.md"
 PYTHON_PATH = REPO_ROOT / "scripts" / "contamination_signals.py"
 
 
-# Venue strings in the spec carry mixed casing + spaces (e.g.,
-# "Research Square", "OSF Preprints"); normalize for comparison.
 def _normalize(s: str) -> str:
     return " ".join(s.split())
 
 
 def _extract_prose_venues(text: str) -> set[str]:
-    """Pull the bullet list under § Signal 1.
-
-    The prose block looks like:
-        2. The entry's `venue` field ...:
-           - arXiv
-           - bioRxiv
-           - medRxiv
-           ...
-           - TechRxiv
-
-    We slice from "preprint_post_llm_inflection" heading to "Otherwise
-    set to" sentinel, then pull every `- <name>` line whose name comes
-    before any inline comment.
-    """
     start = text.find("preprint_post_llm_inflection")
     end = text.find("Otherwise set to", start) if start >= 0 else -1
     if start < 0 or end < 0:
@@ -70,7 +33,6 @@ def _extract_prose_venues(text: str) -> set[str]:
 
 
 def _extract_python_venues(text: str) -> set[str]:
-    """Pull the items from the `PREPRINT_VENUES = frozenset({ ... })` literal."""
     m = re.search(
         r"PREPRINT_VENUES\s*=\s*frozenset\(\{([^}]+)\}\)",
         text,

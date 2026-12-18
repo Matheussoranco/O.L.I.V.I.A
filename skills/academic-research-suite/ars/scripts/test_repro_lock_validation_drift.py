@@ -1,22 +1,3 @@
-"""Drift guard: the nested repro_lock sub-shape in
-experiment_provenance_entry.schema.json MUST stay in sync with the canonical
-field set in scripts/repro_lock_validation.py (#260 D1 drift guard).
-
-The repro_lock shape is now declared in TWO places:
-  1. scripts/repro_lock_validation.py REQUIRED_* constants (single source of
-     truth, also imported by scripts/check_repro_lock.py).
-  2. The nested `repro_lock` sub-object inside
-     shared/contracts/passport/experiment_provenance_entry.schema.json (each
-     experiment_provenance[] entry carries its own lock).
-
-Without this test the two copies silently diverge over time — a field added to
-the standalone validator but forgotten in the nested schema (or vice versa)
-would pass every other gate. This test asserts the required-key sets are equal
-at the top level AND inside each sub-block, so the two declarations cannot drift.
-
-Run:
-    python -m unittest scripts.test_repro_lock_validation_drift -v
-"""
 from __future__ import annotations
 
 import json
@@ -45,7 +26,6 @@ def _nested_repro_lock() -> dict:
 
 
 class ReproLockDriftTest(unittest.TestCase):
-    """The nested schema's required keys equal the shared canonical constants."""
 
     def setUp(self) -> None:
         self.lock = _nested_repro_lock()
@@ -79,12 +59,6 @@ class ReproLockDriftTest(unittest.TestCase):
                 )
 
     def test_check_repro_lock_imports_shared_constant(self) -> None:
-        """check_repro_lock.py re-exports the shared constant (no duplicate copy).
-
-        Pins that the standalone validator imports from repro_lock_validation
-        rather than re-declaring REQUIRED_FIELDS — the drift guard is only sound
-        if BOTH copies trace back to the single source.
-        """
         import check_repro_lock
 
         self.assertIs(

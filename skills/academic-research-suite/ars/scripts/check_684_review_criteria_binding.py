@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Static integration guard for #684 review-criteria consumer binding."""
 from __future__ import annotations
 
 import ast
@@ -227,7 +226,7 @@ def check_contracts(texts: dict[Path, str]) -> list[str]:
             continue
         try:
             Draft202012Validator.check_schema(value)
-        except Exception as exc:  # jsonschema exposes several schema exceptions
+        except Exception as exc:
             errors.append(f"{path}: Draft 2020-12 metaschema failure: {exc}")
         if value.get("$schema") != "https://json-schema.org/draft/2020-12/schema":
             errors.append(f"{path}: must declare Draft 2020-12")

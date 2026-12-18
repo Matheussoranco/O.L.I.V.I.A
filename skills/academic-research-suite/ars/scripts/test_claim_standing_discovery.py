@@ -282,7 +282,6 @@ def test_roster_defaults_match_the_query_plan_provider_contract():
     for index_id, provider in discovery.provider_roster_defaults().items():
         assert provider["index_id"] == index_id
         assert provider["purpose"] == "scholarly_discovery"
-        # Honest retention default: unknown with a null reference.
         assert provider["retention_state"] == "unknown"
         assert provider["retention_reference"] is None
     plan = _live_plan()
@@ -416,8 +415,6 @@ def test_live_transport_refuses_provider_redirects():
         handler.redirect_request(None, None, 302, "Found", {}, "http://127.0.0.1/x")
         is None
     )
-    # A refused redirect surfaces as its 3xx status and maps into the closed
-    # vocabulary as service_unavailable.
     assert discovery._status_outcome(302) == "service_unavailable"
 
 

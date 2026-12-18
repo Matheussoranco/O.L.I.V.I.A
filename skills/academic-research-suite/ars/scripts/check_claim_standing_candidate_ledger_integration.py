@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Static, hermetic integration guard for #655 Track A."""
 from __future__ import annotations
 
 import ast
@@ -67,7 +66,6 @@ ALLOWED_RUNTIME_MODULE_CALLS = {
     "unicodedata": {"category", "normalize"},
 }
 ALLOWED_RUNTIME_MODULE_VALUES = {
-    # The only non-call module value is the explicit print(..., file=...) sink.
     "sys": {"stderr"},
 }
 ALLOWED_RUNTIME_MODULE_CONSTANTS = {

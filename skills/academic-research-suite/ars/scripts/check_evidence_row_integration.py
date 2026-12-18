@@ -1,14 +1,4 @@
 #!/usr/bin/env python3
-"""Static integration guard for the #656 shared evidence-row contract.
-
-The executable runtime owns dynamic row validation and rendering.  This guard
-owns the cross-file pointers and non-goals that could otherwise drift while the
-runtime tests remain green: one schema/state/label vocabulary, the Schema-5 and
-Phase-E producer/consumer wiring, no display-time retrieval imports, no human-read
-fields, and no accidental opt-in claim-audit adoption.
-
-Exit codes: 0 pass, 1 one or more integration errors, 2 invocation error.
-"""
 
 from __future__ import annotations
 
@@ -123,8 +113,6 @@ FORBIDDEN_IMPORT_ROOTS = {
     "subprocess",
 }
 
-# ``urllib.parse`` is the runtime's strict once-decode substrate.  Retrieval
-# siblings are forbidden even though they share that allowed top-level package.
 FORBIDDEN_IMPORT_PREFIXES = {
     "urllib.error",
     "urllib.request",

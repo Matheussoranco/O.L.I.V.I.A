@@ -1,12 +1,4 @@
 #!/usr/bin/env python3
-"""Mutation tests for scripts/check_policy_anchor_table.py.
-
-Each test mutates a known-good anchor-table snippet in a known-bad way and
-asserts the validator reports the expected violation. The goal is to prove
-the validator catches each documented bad case in
-docs/design/2026-05-14-ai-disclosure-impl-spec.md §4.1 (policy_anchor_table
-lint scope) and §4.4 #11 (G1 scope-narrowing).
-"""
 from __future__ import annotations
 
 import sys
@@ -136,8 +128,6 @@ class CheckPolicyAnchorTableMutationTests(unittest.TestCase):
         )
 
     def test_missing_field_row_fails(self) -> None:
-        # Remove field #5 from PRISMA-trAIce. textwrap.dedent strips leading
-        # indent so rows start at column 0; match the row prefix exactly.
         lines = _GOOD_TABLE.split("\n")
         bad_lines = [
             line for line in lines if not line.lstrip().startswith("| 5 | Specific task")
@@ -161,7 +151,6 @@ class CheckPolicyAnchorTableMutationTests(unittest.TestCase):
         )
 
     def test_mandate_cell_without_verbatim_quote_fails(self) -> None:
-        # Strip the quote from ICMJE #10 (mandate cell)
         bad = _GOOD_TABLE.replace(
             '"Therefore, humans are responsible for any submitted material that '
             'included the use of AI-assisted technologies."',
@@ -182,7 +171,6 @@ class CheckPolicyAnchorTableMutationTests(unittest.TestCase):
         )
 
     def test_invalid_anchor_slug_fails(self) -> None:
-        # Add an extra anchor section with a slug not in the four canonical ones
         bad = _GOOD_TABLE + "\n\n## Anchor: fake-anchor\n\nstub\n"
         violations = cpat.lint_text(bad)
         self.assertTrue(
@@ -191,13 +179,10 @@ class CheckPolicyAnchorTableMutationTests(unittest.TestCase):
         )
 
     def test_field_out_of_order_fails(self) -> None:
-        # Swap field #14 and #15 in IEEE table to test order enforcement
         bad = _GOOD_TABLE.replace(
             '| 14 | Disclosure location | explicit-mandate | "shall be disclosed',
             "## TEMP_MARKER\n",
         )
-        # If we just delete a row, the field-count test catches it. To test order
-        # we keep all 16 but rename one with a wrong number.
         bad = _GOOD_TABLE.replace(
             "| 14 | Disclosure location", "| 99 | Disclosure location"
         )
@@ -208,9 +193,6 @@ class CheckPolicyAnchorTableMutationTests(unittest.TestCase):
         )
 
     def test_duplicate_anchor_section_fails(self) -> None:
-        # Codex round-3 P2 #2 closure: a second `## Anchor: ieee` heading
-        # silently overwrote the first in the dict-based section split,
-        # passing slug coverage. The validator now flags duplicates.
         bad = _GOOD_TABLE + "\n\n## Anchor: ieee\n\nduplicate section\n"
         violations = cpat.lint_text(bad)
         self.assertTrue(
@@ -220,10 +202,6 @@ class CheckPolicyAnchorTableMutationTests(unittest.TestCase):
 
 
 class CheckPolicyAnchorTableNatureSourceOfTruthTest(unittest.TestCase):
-    """De-dup guard: Nature anchor verbatim quotes and the v3.2 venue
-    policies file both cross-reference the canonical
-    shared/policy_data/nature_policy.md source pointer.
-    """
 
     def test_nature_dedup_helper_exists(self) -> None:
         self.assertTrue(
@@ -238,9 +216,6 @@ class CheckPolicyAnchorTableNatureSourceOfTruthTest(unittest.TestCase):
         self.assertEqual(violations, [], msg=f"dedup integration failed: {violations}")
 
     def test_canonical_nature_source_file_exists(self) -> None:
-        # Codex round-4 P2 #4 closure: the dedup helper now confirms the
-        # shared source file actually exists, not just that the path
-        # string appears in both consumers.
         canonical = REPO_ROOT / "shared/policy_data/nature_policy.md"
         self.assertTrue(
             canonical.exists(),
@@ -249,20 +224,15 @@ class CheckPolicyAnchorTableNatureSourceOfTruthTest(unittest.TestCase):
         )
 
     def test_main_command_invokes_dedup_helper(self) -> None:
-        # Codex round-7 P3 #1 closure: removing the canonical Nature source
-        # file should fail the main lint command (not just the unit test).
         import shutil, tempfile
         with tempfile.TemporaryDirectory() as td:
             tdir = Path(td)
             anchor = REPO_ROOT / "academic-paper/references/policy_anchor_table.md"
             venue = REPO_ROOT / "academic-paper/references/venue_disclosure_policies.md"
-            # Build a working subtree mirror without the canonical Nature source
-            # to confirm main() surfaces the dedup violation.
             (tdir / "academic-paper/references").mkdir(parents=True)
             (tdir / "shared/policy_data").mkdir(parents=True)
             shutil.copy(anchor, tdir / "academic-paper/references/policy_anchor_table.md")
             shutil.copy(venue, tdir / "academic-paper/references/venue_disclosure_policies.md")
-            # Deliberately do NOT copy shared/policy_data/nature_policy.md
             exit_code = cpat.main(
                 argv=[
                     str(tdir / "academic-paper/references/policy_anchor_table.md"),
@@ -276,10 +246,6 @@ class CheckPolicyAnchorTableNatureSourceOfTruthTest(unittest.TestCase):
 
 
 class CheckPolicyAnchorTableInvariantTest(unittest.TestCase):
-    """The table must reference 16 canonical disclosure fields per anchor and
-    4 canonical anchor slugs, matching the discovery doc §4.2 field list and
-    §4.3-4.6 anchor inventory.
-    """
 
     def test_canonical_anchor_slugs(self) -> None:
         self.assertEqual(

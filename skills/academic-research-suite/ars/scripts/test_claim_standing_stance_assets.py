@@ -32,7 +32,6 @@ def shipped_set() -> dict:
 
 
 def _adjudicated_from_design(set_value: dict) -> dict:
-    """Stand-in gold for scorer tests ONLY (real gold requires human experts)."""
     rows = []
     for item in set_value["items"]:
         target = item["design_target"]
@@ -87,7 +86,6 @@ def _subject_from_adjudicated(adjudicated: dict, replicates: int = 2) -> dict:
     }
 
 
-# --- validator ---
 
 
 def test_shipped_seed_set_passes_all_invariants(shipped_set):
@@ -145,7 +143,6 @@ def test_validator_fails_closed_on_mutations(shipped_set, mutate, message):
         validator.validate_set(mutated)
 
 
-# --- scorer ---
 
 
 def test_perfect_subject_scores_clean(shipped_set):
@@ -389,7 +386,6 @@ def test_closed_enums_stay_synchronized_across_schemas():
 
 
 def test_report_validates_against_its_schema(shipped_set):
-    # Sole job: fail if the scorer's internal report validation is removed.
     from jsonschema import Draft202012Validator
 
     adjudicated = _adjudicated_from_design(shipped_set)

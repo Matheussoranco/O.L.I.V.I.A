@@ -1,11 +1,3 @@
-"""Parity: sequential run_cycle vs compiled LangGraph agree on mode routing.
-
-The sequential pipeline in olivia.core.graph is authoritative (see module
-docstring); the LangGraph build must compile the SAME node functions without
-changing behaviour.  This test asserts the compiled graph (when langgraph is
-installed) routes ask/study/research to the same terminal phases as run_cycle
-with a stubbed client — it is skipped, not failed, without langgraph.
-"""
 
 from __future__ import annotations
 
@@ -45,7 +37,6 @@ def test_langgraph_parity_or_skip():
 
     graph = build_graph(client=_stub_client())
     assert graph is not None
-    # Ask mode must terminate with an answered phase through either path.
     from olivia.core.graph import run_cycle
 
     state = run_cycle("2+2?", mode="ask", client=_stub_client())

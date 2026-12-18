@@ -1,7 +1,3 @@
-"""Central configuration — pydantic-settings, ``OLIVIA_`` environment prefix.
-
-Nested keys use ``__`` as the delimiter, e.g. ``OLIVIA_LLM__PROVIDER=ollama``.
-"""
 
 from __future__ import annotations
 
@@ -13,15 +9,6 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class LLMSettings(BaseModel):
-    """Which model backend to use, per tier.
-
-    ``provider``:
-        * ``auto``      — Anthropic if credentials are visible, else none.
-        * ``anthropic`` — force the Anthropic SDK (works with ``ant auth login``
-          profiles even when ``ANTHROPIC_API_KEY`` is unset).
-        * ``ollama``    — local OpenAI-compatible/Ollama server over httpx.
-        * ``none``      — deterministic offline mode (NullClient).
-    """
 
     provider: str = "auto"
     model: str = "claude-opus-4-8"
@@ -69,7 +56,6 @@ class Settings(BaseSettings):
     """Optional explicit key; falls back to ANTHROPIC_API_KEY / ant profiles."""
 
     def data_dir(self) -> Path:
-        """Return ``~/.olivia`` (or the override), creating it if needed."""
         self.home_dir.mkdir(parents=True, exist_ok=True)
         return self.home_dir
 

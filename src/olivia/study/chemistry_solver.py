@@ -1,11 +1,3 @@
-"""Deterministic chemistry word-problem solver.
-
-Covers stoichiometry, moles, percent composition, and oxidation states.
-
-Uses IUPAC atomic weights, exact rational equation balancing, and SI unit conversion
-from ``olivia.tools.chemistry`` and ``olivia.tools.units``. Abstains cleanly (returns
-``None``) whenever a problem is ambiguous or outside supported rules.
-"""
 
 from __future__ import annotations
 
@@ -28,25 +20,17 @@ _NUM = r"(\d+(?:\.\d+)?)"
 _MASS_UNIT = r"(kg|mg|ug|µg|g|grams?|kilograms?|milligrams?|lb|lbs|pounds?|oz|ounces?)"
 _SPECIES = r"([A-Za-z][A-Za-z0-9()\[\]{}·.\s-]{0,30}?)"
 
-# Percent composition by mass:
-# "What is the percent composition by mass of oxygen in H2O?"
-# "Mass percent of carbon in C6H12O6"
 _PERCENT_COMP_RE = re.compile(
     r"(?:percent(?:age)?\s+composition(?:\s+by\s+mass)?|mass\s+percent(?:age)?|percent(?:age)?(?:\s+by\s+mass)?)"
     r"\s+of\s+([A-Za-z]+)\s+in\s+([A-Za-z0-9()\[\]{}·.\s-]+?)\s*[.?]?\s*$",
     re.IGNORECASE,
 )
 
-# Oxidation state / oxidation number:
-# "What is the oxidation state of sulfur in H2SO4?"
 _OX_STATE_RE = re.compile(
     r"oxidation\s+(?:state|number)\s+of\s+([A-Za-z]+)\s+in\s+([A-Za-z0-9()\[\]{}·.\s-]+?)\s*[.?]?\s*$",
     re.IGNORECASE,
 )
 
-# Mass -> moles:
-# "How many moles are in 36 g of water?"
-# "Convert 58.44 g of NaCl to moles"
 _MASS_TO_MOLES_RE = re.compile(
     rf"(?:how\s+many\s+moles?\s+(?:are\s+)?(?:there\s+)?in|moles?\s+(?:are\s+)?in|convert)\s+"
     rf"{_NUM}\s*{_MASS_UNIT}\s+of\s+{_SPECIES}"
@@ -54,9 +38,6 @@ _MASS_TO_MOLES_RE = re.compile(
     re.IGNORECASE,
 )
 
-# Moles -> mass:
-# "What mass of NaCl contains 0.5 mol?"
-# "How many grams are in 2 mol of H2O?"
 _MOLES_TO_MASS_1_RE = re.compile(
     rf"(?:what\s+(?:is\s+the\s+)?mass(?:\s+in\s+{_MASS_UNIT})?\s+of|mass\s+of)\s+"
     rf"{_SPECIES}\s+(?:contains?|is\s+in|in|for|corresponds\s+to)\s+"
@@ -70,9 +51,6 @@ _MOLES_TO_MASS_2_RE = re.compile(
     re.IGNORECASE,
 )
 
-# Complete combustion mass-to-mass stoichiometry:
-# "How many grams of CO2 are produced by completely burning 10 g of CH4?"
-# "What mass of H2O is formed from burning 5 g of C3H8?"
 _COMBUSTION_RE = re.compile(
     rf"(?:how\s+many\s+{_MASS_UNIT}|what\s+mass(?:\s+in\s+{_MASS_UNIT})?)\s+of\s+"
     rf"([A-Za-z0-9()\[\]{{}}]+)\s+(?:are|is)\s+(?:produced|formed|generated)\s+"
@@ -317,7 +295,6 @@ def _solve_combustion_stoichiometry(problem: str) -> WorkedSolution | None:
 
 
 def solve_chemistry_problem(problem: str) -> WorkedSolution | None:
-    """Try deterministic chemistry problem solvers; return ``None`` if no rule applies."""
     for fn in (
         _solve_percent_composition,
         _solve_oxidation_state,

@@ -1,22 +1,3 @@
-"""CI lint: every commands/*.md declares an explicit frontmatter `name`
-equal to its filename stem (#633).
-
-Since Claude Code v2.1.216, a plugin command's frontmatter `name` keeps the
-namespaced form (`/academic-research-skills:ars-<mode>`) canonical while also
-exposing the bare alias (`/ars-<mode>`) when no other command claims it. The
-SessionStart announce script already advertises the bare form, so this lint
-pins the invariant that makes that advertisement true on plugin installs:
-
-  1. every command file carries a frontmatter block;
-  2. the block declares `name:` exactly once (a duplicate key would let a
-     second value silently win, re-opening the drift this lint closes);
-  3. the declared value is byte-identical to the filename stem — no
-     re-spelling, no Unicode confusables, no case drift. Equality against
-     the ASCII stem fails closed on any non-ASCII homoglyph.
-
-Pure stdlib; deterministic; read-only. Run from repo root:
-    python3 scripts/check_command_frontmatter_name.py
-"""
 from __future__ import annotations
 
 import argparse
@@ -26,20 +7,11 @@ from pathlib import Path
 
 COMMANDS_GLOB = "commands/*.md"
 
-# Any frontmatter line whose KEY a YAML loader could resolve to `name`:
-# optional indentation, optional single/double quoting, optional whitespace
-# before the colon. A bare `name:` line scan would miss `"name": other` or
-# `name : other` re-spellings, letting a later YAML-equivalent duplicate
-# override the value while CI stays green (codex P2, PR #635). Instead of
-# parsing YAML (this workflow is dependency-free), the lint requires the ONE
-# canonical spelling below and rejects every other name-like variant, so no
-# semantic override can ride in through a re-spelled key.
 NAME_LIKE = re.compile(r"""^\s*(?:name|"name"|'name')\s*:""")
 CANONICAL = re.compile(r"^name: (?P<value>.*)$")
 
 
 def check_file(path: Path) -> list[str]:
-    """Return a list of violation strings for one command file (empty = ok)."""
     rel = path.as_posix()
     text = path.read_text(encoding="utf-8")
     lines = text.split("\n")

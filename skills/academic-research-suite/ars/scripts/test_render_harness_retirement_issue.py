@@ -1,4 +1,3 @@
-"""Tests for the manifest-backed harness-retirement issue renderer (#617)."""
 from __future__ import annotations
 
 import copy

@@ -1,4 +1,3 @@
-"""Study package — SM-2 scheduling, decks, cards, quizzes, plans, tutor."""
 
 from __future__ import annotations
 
@@ -42,7 +41,7 @@ def test_sm2_first_three_perfect_reviews():
 
     card = review_card(card, 5, today=_TODAY)
     assert card.repetitions == 3
-    assert card.interval_days == round(6.0 * 2.6)  # ease grew to 2.6 after two q=5 reviews
+    assert card.interval_days == round(6.0 * 2.6)
 
 
 def test_sm2_interval_rounds_half_up_not_half_to_even():
@@ -52,20 +51,15 @@ def test_sm2_interval_rounds_half_up_not_half_to_even():
 
 
 def test_sm2_lapse_resets_schedule_and_updates_ease():
-    # Canonical SM-2 (Wikipedia / SuperMemo reference pseudocode): the
-    # EF'=EF+(0.1-(5-q)*(0.08+(5-q)*0.02)) update is unconditional, applied
-    # on every review including lapses. Only repetitions/interval reset on
-    # q < 3 — EF is not *reset* to a default, but it does move, and a q=1
-    # lapse is a hefty penalty (-0.54 here), unlike a no-op.
     card = Flashcard(front="f", back="b", repetitions=3, interval_days=15.0, ease=2.5)
     lapsed = review_card(card, 1, today=_TODAY)
     assert (lapsed.repetitions, lapsed.interval_days) == (0, 1.0)
-    assert lapsed.ease == pytest.approx(2.5 + 0.1 - 4 * (0.08 + 4 * 0.02))  # == 1.96
+    assert lapsed.ease == pytest.approx(2.5 + 0.1 - 4 * (0.08 + 4 * 0.02))
     assert lapsed.ease == pytest.approx(1.96)
 
 
 def test_sm2_known_review_sequence_matches_hand_computation():
-    card = Flashcard(front="f", back="b")  # ease=2.5, repetitions=0, interval=0
+    card = Flashcard(front="f", back="b")
 
     card = review_card(card, 5, today=_TODAY)
     assert (card.repetitions, card.interval_days) == (1, 1.0)
@@ -76,15 +70,13 @@ def test_sm2_known_review_sequence_matches_hand_computation():
     assert card.ease == pytest.approx(2.7)
 
     card = review_card(card, 5, today=_TODAY)
-    assert (card.repetitions, card.interval_days) == (3, 16.0)  # round(6.0 * 2.7)
+    assert (card.repetitions, card.interval_days) == (3, 16.0)
     assert card.ease == pytest.approx(2.8)
 
-    # Lapse: repetitions/interval reset to (0, 1), EF takes the full penalty.
     card = review_card(card, 1, today=_TODAY)
     assert (card.repetitions, card.interval_days) == (0, 1.0)
     assert card.ease == pytest.approx(2.26)
 
-    # Recovery starts the interval ladder over at 1 day, from the lapsed EF.
     card = review_card(card, 5, today=_TODAY)
     assert (card.repetitions, card.interval_days) == (1, 1.0)
     assert card.ease == pytest.approx(2.36)
@@ -93,13 +85,13 @@ def test_sm2_known_review_sequence_matches_hand_computation():
 def test_sm2_ease_never_drops_below_floor():
     card = Flashcard(front="f", back="b", ease=1.3)
     for _ in range(5):
-        card = review_card(card, 3, today=_TODAY)  # q=3 pushes ease down each time
+        card = review_card(card, 3, today=_TODAY)
     assert card.ease == 1.3
 
 
 def test_sm2_quality_is_clamped():
     card = review_card(Flashcard(front="f", back="b"), 99, today=_TODAY)
-    assert card.repetitions == 1  # treated as q=5, not an error
+    assert card.repetitions == 1
 
 
 def test_slugify():
@@ -126,12 +118,12 @@ def test_deck_due_and_review_roundtrip():
     deck = Deck("topic")
     deck.add([Flashcard(front="q1", back="a1")])
     due = deck.due(today=_TODAY)
-    assert len(due) == 1  # never-reviewed cards are due immediately
+    assert len(due) == 1
 
     updated = deck.review(due[0].id, 5)
     assert updated is not None and updated.repetitions == 1
-    assert deck.due(today=_TODAY) == []  # now scheduled in the future
-    assert Deck("topic").cards[0].repetitions == 1  # persisted
+    assert deck.due(today=_TODAY) == []
+    assert Deck("topic").cards[0].repetitions == 1
 
     assert deck.review("card_missing", 5) is None
 
@@ -148,7 +140,7 @@ def test_flashcards_offline_cloze_from_content():
     assert len(cards) == 2
     for card in cards:
         assert "____" in card.front
-        assert card.back  # the blanked word
+        assert card.back
         assert card.back not in card.front.replace("____", "")
 
 
@@ -198,7 +190,7 @@ def test_quiz_llm_mcq_validation(fake_client):
         {"prompt": "Bool index.", "options": ["a", "b"], "answer_index": True},
     ]
     questions = generate_quiz("t", client=fake_client(json.dumps(payload)))
-    assert len(questions) == 1  # invalid answer_index values are rejected
+    assert len(questions) == 1
 
 
 def test_quiz_llm_malformed_options_fall_back_to_content(fake_client):
@@ -246,7 +238,7 @@ def test_study_plan_from_llm_json(fake_client):
         "resources": ["book"],
     }
     plan = make_study_plan("stats", weeks=5, client=fake_client(json.dumps(payload)))
-    assert plan.weeks == 2  # trusts the milestones actually returned
+    assert plan.weeks == 2
     assert plan.prerequisites == ["algebra"]
 
 
@@ -269,7 +261,7 @@ def test_tutor_offline_is_honest():
     reply = session.respond("I think recursion is a loop?")
     assert "No LLM backend is configured" in reply
     assert "recursion" in session.suggest_question()
-    assert len(session.messages) == 2  # user + assistant recorded
+    assert len(session.messages) == 2
 
 
 def test_tutor_with_llm_keeps_history(fake_client):
@@ -278,7 +270,7 @@ def test_tutor_with_llm_keeps_history(fake_client):
     assert session.respond("hello") == "What happens at the base case?"
     assert session.respond("it stops") == "Good — and without one?"
     assert len(session.messages) == 4
-    assert len(client.calls[1]) == 3  # second call saw the running history
+    assert len(client.calls[1]) == 3
 
 
 def test_tutor_history_window_never_starts_with_an_assistant_turn(fake_client):

@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Focused mutation coverage for the #619 disclosure closeout."""
 from __future__ import annotations
 
 import shutil

@@ -1,17 +1,4 @@
 #!/usr/bin/env python3
-"""Create and verify sealed Promotion Bakeoff preregistrations (#789).
-
-The public pre-fleet artifact is a closed commitment containing only a probe
-fixture digest and the fixed 30-row composition.  The labeled fixture stays
-local until the fleet is complete.  At reveal time this checker verifies the
-digest, composition, immutable Git ordering, and non-reuse of every synthetic
-reference whose label has appeared in any earlier ``probe_set.json`` version.
-
-This is deliberately stdlib-only.  It proves facts present in repository
-bytes and Git history; it cannot prove when a commit reached a remote.  The
-canonical protocol therefore separately requires a public commitment
-permalink and fleet-time bounds in the run report.
-"""
 
 from __future__ import annotations
 
@@ -84,7 +71,6 @@ _PROBE_ROW_KEYS = {
 
 
 class PreregistrationError(RuntimeError):
-    """A closed, user-facing contract failure."""
 
     def __init__(self, code: str, message: str):
         super().__init__(message)
@@ -150,7 +136,6 @@ def _fail(code: str, message: str) -> None:
 
 
 def normalized_bytes(raw: bytes) -> bytes:
-    """The line-ending convention used by the recorded 2026-08-19 scorer."""
     return raw.replace(b"\r\n", b"\n")
 
 
@@ -259,9 +244,6 @@ def _nonempty_string(value: Any) -> bool:
 
 
 def _reference_fingerprint(reference_text: str) -> str:
-    # Catch reuse hidden by case, spacing, Unicode-width, or punctuation-only
-    # edits.  This is an accidental/structural reuse gate, not a semantic
-    # plagiarism detector.
     folded = unicodedata.normalize("NFKC", reference_text).casefold()
     stable = "".join(
         char for char in folded if unicodedata.category(char)[0] in {"L", "N"}
@@ -851,7 +833,6 @@ def verify_freshness(
     *,
     exclude_version: FreshnessExemption | None = None,
 ) -> FreshnessResult:
-    """Compare against every committed version of every published probe set."""
     versions: dict[tuple[str, str], tuple[frozenset[str], set[str]]] = {}
     for path in sorted(_published_probe_paths(repo)):
         for commit in _log_commits(

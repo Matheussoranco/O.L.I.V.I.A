@@ -1,4 +1,3 @@
-"""LLM factory: per-config cache, documented refresh, honest availability."""
 
 from __future__ import annotations
 
@@ -20,7 +19,7 @@ _HAS_ANTHROPIC = importlib.util.find_spec("anthropic") is not None
 
 
 def test_get_client_cache_clear_alias_still_works():
-    get_client.cache_clear()  # conftest contract: must not raise
+    get_client.cache_clear()
 
 
 def test_factory_keys_by_provider_and_base_url(monkeypatch):
@@ -32,7 +31,7 @@ def test_factory_keys_by_provider_and_base_url(monkeypatch):
     monkeypatch.setattr(settings.llm, "ollama_base_url", "http://example.invalid:11434")
     second = get_client()
     assert isinstance(second, OllamaClient)
-    assert second is not first  # a tier-only cache would return the stale client here
+    assert second is not first
     assert second.base_url == "http://example.invalid:11434"
 
 
@@ -82,11 +81,11 @@ def test_ollama_probe_has_ttl_not_permanent_memo(monkeypatch):
     client = OllamaClient(base_url="http://localhost:11434")
     assert client.available is False
     assert client.available is False
-    assert len(calls) == 1  # second read served from the TTL window
+    assert len(calls) == 1
 
-    client._reachable_at -= 61.0  # expire the TTL window
+    client._reachable_at -= 61.0
     assert client.available is False
-    assert len(calls) == 2  # re-probed instead of memoised forever
+    assert len(calls) == 2
 
 
 def test_ollama_available_requires_http_200(monkeypatch):
@@ -128,7 +127,6 @@ def test_ollama_available_checks_configured_model_installed(monkeypatch):
     monkeypatch.setattr(httpx, "get", lambda *a, **kw: _JsonResp([{"name": "llama3.1:8b"}]))
     assert client.available is True
 
-    # Tagless model name matches "<model>:latest" in Ollama's /api/tags payload
     monkeypatch.setattr(httpx, "get", lambda *a, **kw: _JsonResp([{"name": "llama3.1:latest"}]))
     tagless = OllamaClient(model="llama3.1", base_url="http://localhost:11434")
     assert tagless.available is True

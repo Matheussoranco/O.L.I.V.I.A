@@ -1,4 +1,3 @@
-"""Differential: new extractor vs the previous stdlib one on real HTML files already on disk."""
 
 import itertools
 import os
@@ -11,7 +10,6 @@ SKIP = {"script", "style", "nav", "footer"}
 
 
 class Old(HTMLParser):
-    """Exactly the previous study-loader behaviour."""
 
     def __init__(self):
         super().__init__(convert_charrefs=True)

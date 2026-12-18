@@ -1,9 +1,4 @@
 #!/usr/bin/env python3
-"""Tests for check_439_format_profile.py (#439 Slice A).
-
-Mutation discipline: every invariant has a passing case against the real schema
-and a failing case proving the check fires when the guarded property is broken.
-"""
 from __future__ import annotations
 
 import copy
@@ -33,7 +28,6 @@ def schema():
     return json.loads(SCHEMA.read_text(encoding="utf-8"))
 
 
-# --- invariant 1: valid standalone schema, locked root ----------------------
 
 def test_schema_real_tree_passes(schema):
     assert check_schema_valid(schema) == []
@@ -45,27 +39,23 @@ def test_schema_open_root_fails(schema):
     assert check_schema_valid(mutated), "open root (additionalProperties:true) must fire"
 
 
-# --- invariant 2: fixed_pt conditional --------------------------------------
 
 def test_fixed_pt_conditional_real_tree_passes(schema):
     assert check_fixed_pt_conditional(schema) == []
 
 
 def test_fixed_pt_conditional_removed_fails(schema):
-    """Drop the allOf conditional → fixed_pt no longer gated → check must fire."""
     mutated = copy.deepcopy(schema)
     mutated["properties"]["line_spacing"].pop("allOf", None)
     assert check_fixed_pt_conditional(mutated), "removing the fixed_pt conditional must fire"
 
 
 def test_fixed_pt_conditional_mode_not_required_fails(schema):
-    """Drop required:[mode] → {fixed_pt:20} with no mode becomes valid → check must fire (codex P2-1)."""
     mutated = copy.deepcopy(schema)
     mutated["properties"]["line_spacing"].pop("required", None)
     assert check_fixed_pt_conditional(mutated), "dropping required:[mode] must fire"
 
 
-# --- invariant 3: no provenance machinery -----------------------------------
 
 def test_no_provenance_real_tree_passes(schema):
     assert check_no_provenance(schema) == []
@@ -83,7 +73,6 @@ def test_inferred_marker_leak_fails(schema):
     assert check_no_provenance(mutated), "a leaked *_provenance field must fire"
 
 
-# --- invariant 4: cut fields stay cut ---------------------------------------
 
 def test_cut_fields_real_tree_passes(schema):
     assert check_cut_fields_stay_cut(schema) == []
@@ -101,21 +90,17 @@ def test_caption_bold_reappears_fails(schema):
     assert check_cut_fields_stay_cut(mutated), "reappearing caption.bold must fire"
 
 
-# --- invariant 5: synthetic example fixture validates -----------------------
 
 def test_example_fixture_real_tree_passes(schema):
     assert check_example_fixture(schema) == []
 
 
 def test_example_fixture_violation_fails(schema):
-    """A schema that rejects the committed example must make the check fire."""
     mutated = copy.deepcopy(schema)
-    # forbid table_border_style 'three_line' (the example declares it) → example invalid
     mutated["properties"]["table_border_style"]["enum"] = ["full_grid", "none"]
     assert check_example_fixture(mutated), "an example that violates the schema must fire"
 
 
-# --- invariant 6: formatter wiring ------------------------------------------
 
 @pytest.fixture(scope="module")
 def formatter_text():
@@ -137,7 +122,6 @@ def test_formatter_wiring_missing_section_fails():
 
 
 def test_formatter_wiring_dropped_guard_fails(formatter_text):
-    """Remove the byte-equivalence guard literal → check must fire."""
     mutated = formatter_text.replace("skip this entire section", "skip it")
     assert check_formatter_wiring(mutated), "dropping the byte-equivalence guard must fire"
 
@@ -162,7 +146,6 @@ def test_formatter_wiring_dropped_best_effort_fails(formatter_text):
     assert check_formatter_wiring(mutated), "dropping the best-effort rule must fire"
 
 
-# --- invariant 7: intake wiring ---------------------------------------------
 
 def test_intake_wiring_real_tree_passes(intake_text):
     assert check_intake_wiring(intake_text) == []
@@ -178,12 +161,10 @@ def test_intake_wiring_dropped_byte_equiv_rule_fails(intake_text):
 
 
 def test_intake_wiring_dropped_pcr_row_fails(intake_text):
-    """Remove the structural PCR table row → check must fire (not just the prose mention)."""
     mutated = intake_text.replace("| **Format Profile** |", "| Format Profile |")
     assert check_intake_wiring(mutated), "losing the structural PCR Format Profile row must fire"
 
 
-# --- invariant 8: POSITIONING boundary --------------------------------------
 
 @pytest.fixture(scope="module")
 def positioning_text():
@@ -204,10 +185,6 @@ def test_positioning_boundary_dropped_review_criterion_fails(positioning_text):
     assert check_positioning_boundary(mutated), "dropping the Review criterion must fire"
 
 
-# --- schema behavior: the contract a real profile must satisfy --------------
-# These assert the SCHEMA itself (not the lint) accepts/rejects the right shapes,
-# so the example profiles in the design doc stay valid and the cut/conditional
-# rules hold at the data layer.
 
 @pytest.fixture(scope="module")
 def validator(schema):
@@ -237,15 +214,15 @@ def test_schema_accepts_valid_profiles(validator, inst):
 @pytest.mark.parametrize(
     "inst",
     [
-        {"line_spacing": {"mode": "double", "fixed_pt": 20}},   # fixed_pt with wrong mode
-        {"line_spacing": {"mode": "fixed_pt"}},                  # fixed_pt mode missing value
-        {"profile_name": "Guangxi undergrad"},                   # cut field
-        {"caption": {"bold": True}},                             # cut field
-        {"heading_font": {"family": "x"}},                       # cut field
-        {"body_font": {"size_pt": 0}},                           # non-positive size
-        {"table_border_style": "dashed"},                        # not in enum
-        {"caption": {"placement": "middle"}},                    # not in enum
-        {"unknown_top_level": 1},                                # locked root
+        {"line_spacing": {"mode": "double", "fixed_pt": 20}},
+        {"line_spacing": {"mode": "fixed_pt"}},
+        {"profile_name": "Guangxi undergrad"},
+        {"caption": {"bold": True}},
+        {"heading_font": {"family": "x"}},
+        {"body_font": {"size_pt": 0}},
+        {"table_border_style": "dashed"},
+        {"caption": {"placement": "middle"}},
+        {"unknown_top_level": 1},
     ],
 )
 def test_schema_rejects_invalid_profiles(validator, inst):

@@ -1,73 +1,4 @@
 #!/usr/bin/env python3
-"""Recompute the #576 Spec B three-gate re-review contract from its artifacts.
-
-Stdlib-only, same architecture class as ``check_panel_synthesis.py`` (#510:
-recompute every layer from the primary artifacts; any mismatch voids the
-synthesis). Normative source:
-``docs/design/2026-07-27-576-spec-b-re-review-precommitment-contract-spec.md``
-§5 (artifact shapes), §6 (decision derivation), §10 (reviewer-label
-normalization grammar), §11 (input manifest + apply-chain witness), §13
-(checker responsibilities).
-
-Responsibilities (spec §13):
-
-1. Schema-validate the three phase artifacts + manifest (self-contained
-   validators), and replay the hash-bound #670 Revision-Evidence Bundle.
-2. Hash-chain: ``input_manifest_hash`` -> ``precommitment_hash`` ->
-   ``verdict_record_hash`` verbatim binding; criterion inheritance binding
-   (roadmap_text / letter_text byte comparison + R<n> ordinal recomputation
-   with the §5.1 contiguity degradation).
-3. Consumer-side apply-chain witness (§11), including mandatory report-1.3
-   ``patch_digest`` content-bound positional pairing. Older reports are
-   accepted only by the isolated archived loader.
-4. Recompute invariants: coverage cardinalities, applied_criterion rules,
-   adjustment-chain grammar, deferral-loop referential integrity
-   (reapplications / resolutions / adjudications / acceptances / pending
-   rebuttal upgrades), the G2 deferral biconditional, DecisionInputs
-   operand equality, and the §6 Step 1-3 derivation (Steps 2-3 recomputed
-   BOTH from DecisionInputs AND independently from the raw records).
-5. Goalpost witness: the frozen new-issue set is byte-identical across
-   §5.2/§5.3 and only ``regression`` attribution enters the decision path.
-
-Exit codes (graded, spec §13):
-
-  0  pass
-  1  recomputation mismatch -> ``[RE-REVIEW-ABORT: synthesis_mismatch]``
-     (referential-integrity failures are recomputation mismatches and
-     always exit 1)
-  2  schema or manifest invalid -> the matching §3.5 abort reason
-     (``manifest_incomplete`` / ``manifest_hash_mismatch`` for the
-     manifest layer; ``phase1_lint_failed`` / ``phase2a_lint_failed`` /
-     ``phase2b_lint_failed`` for a phase artifact that fails its schema)
-
-Classification note (documented design decision): the three hash-chain
-links and the manifest-side §11 rules (artifact byte hashes, freshness,
-patch_digest pairing, apply-chain witness ``fail``) are the same-inputs
-proof — their violation is graded exit 2 with ``manifest_hash_mismatch``,
-mirroring §11's "-> manifest_hash_mismatch, G0". Content recomputation on
-top of a sound binding (criterion quotes, letter ordinals, chains,
-decision) is graded exit 1.
-
-Hashing convention: sha256 hex over JSON Canonical Form (RFC 8785 / JCS,
-the v3.6.3 passport convention). For this contract's value domain
-(objects/arrays/strings/integers/booleans/null) Python's
-``json.dumps(obj, sort_keys=True, separators=(",", ":"),
-ensure_ascii=False)`` produces the JCS byte stream.
-
-Usage:
-    python scripts/check_re_review_synthesis.py \
-        --manifest M.json --precommitment P.json \
-        --verdict-record V.json --traceability T.json \
-        --roadmap roadmap.json --author-adjudication author.json \
-        --revision-evidence-bundle bundle.json \
-        [--revision-evidence-root bundle-root] \
-        [--letter letter.md] \
-        [--apply-report R1.json ...]
-
-The roadmap, author sidecar, Revision-Evidence Bundle, optional letter, and
-ordered apply reports are exact §11 files the checker reads. Bundle replay
-uses only its explicitly declared local artifacts under the supplied root.
-"""
 from __future__ import annotations
 
 import argparse
@@ -117,8 +48,6 @@ ABORT_REASONS = (
 )
 WITNESS_STATES = ("pass", "fail", "not_run_no_reports")
 DECISION_ORDER = {"Accept": 0, "Minor Revision": 1, "Major Revision": 2}
-# §5.3 mechanical 5->4 map (MADE_WORSE -> NO: the concern stands unresolved —
-# verification happened, outcome negative).
 VERIFIED_MAP = {
     "FULLY_ADDRESSED": "YES",
     "PARTIALLY_ADDRESSED": "PARTIAL",
@@ -164,7 +93,6 @@ _ID_RES = {
 
 
 class ManifestError(Exception):
-    """Manifest-layer failure -> exit 2 with a §3.5 G0 reason."""
 
     def __init__(self, reason: str, message: str):
         self.reason = reason
@@ -172,7 +100,6 @@ class ManifestError(Exception):
 
 
 class ArtifactSchemaError(Exception):
-    """Phase-artifact schema failure -> exit 2 with the phase lint reason."""
 
     def __init__(self, reason: str, message: str):
         self.reason = reason
@@ -180,13 +107,11 @@ class ArtifactSchemaError(Exception):
 
 
 def canonical_hash(obj) -> str:
-    """sha256 hex over the object's JSON Canonical Form (RFC 8785 / JCS)."""
     payload = json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
 def _strict_json_bytes(raw: bytes, label: str):
-    """Parse interoperable JSON: UTF-8, unique keys, no NaN/Infinity."""
     def unique_object(pairs):
         value = {}
         for key, child in pairs:
@@ -208,7 +133,6 @@ def _strict_json_bytes(raw: bytes, label: str):
         raise ValueError(f"{label}: invalid interoperable JSON ({exc})") from exc
 
 
-# --- §10 normalization grammar -------------------------------------------------
 
 _PAREN_RE = re.compile(r"\([^()]*\)")
 _SEPARATOR_RE = re.compile(r",|/|;| and |&")
@@ -220,22 +144,9 @@ _R_TOKEN_RES = (
 
 
 def normalize_reviewer_labels(raw: str):
-    """§10 emitter-side normalization grammar, in declared order.
-
-    (1a) strip every parenthetical group FIRST; (1b) THEN strip any
-    " — <suffix>" tail from the residual (order normative and
-    non-commutative); (2) split on {",", "/", ";", " and ", "&"};
-    (3) trim whitespace; case-fold. A stripped token normalizes by
-    WHOLE-TOKEN EXACT MATCH (no substring extraction); unrecognized
-    tokens are DROPPED, never guessed. Returns ``(labels, parse_failure)``
-    where labels is the deduplicated, original-order result and
-    ``parse_failure`` is True when a non-empty input produced zero
-    recognized tokens (§10: routes to EIC but counts as unmapped — a
-    distinct state from a genuinely empty list).
-    """
     text = unicodedata.normalize("NFC", raw)
     prev = None
-    while prev != text:  # nested groups collapse outside-in
+    while prev != text:
         prev = text
         text = _PAREN_RE.sub("", text)
     dash_idx = text.find(" — ")
@@ -263,7 +174,6 @@ def normalize_reviewer_labels(raw: str):
     return labels, parse_failure
 
 
-# --- validation helpers --------------------------------------------------------
 
 
 def _is_str(value, nonempty=True) -> bool:
@@ -271,7 +181,6 @@ def _is_str(value, nonempty=True) -> bool:
 
 
 class _V:
-    """Accumulating validator for one artifact; raises on first failure."""
 
     def __init__(self, reason: str, artifact_name: str):
         self.reason = reason
@@ -571,7 +480,7 @@ def _validate_adjustment_body(v: _V, rec, path, *, drafted: bool):
     required = ["item_id", "from_verdict", "to_verdict", "basis", "rationale"]
     optional = ["evidence_anchor", "cannot_verify_reason", "residual_gap"]
     if drafted:
-        pass  # drafted bodies carry no booking-assigned fields
+        pass
     else:
         required.insert(0, "adjustment_id")
         optional += ["critical_rebuttal_check", "source_ref", "supersedes_adjustment_id"]
@@ -609,13 +518,6 @@ def _validate_adjustment_body(v: _V, rec, path, *, drafted: bool):
         _validate_residual_gap(v, rec["residual_gap"], f"{path}.residual_gap")
     elif "residual_gap" in rec:
         v.fail(path, "residual_gap is required iff to_verdict = PARTIALLY_ADDRESSED")
-    # §3.4 Direction column. valid_rebuttal — the only basis allowing
-    # letter-side anchors — is "upgrade to FULLY_ADDRESSED"; anything else
-    # would let a persuasive letter move a verdict sideways/downward, the
-    # exact channel §1 exists to close. author_pointer_located_evidence is
-    # an UPGRADE: located evidence satisfies the Phase-1 operationalization
-    # (fully or partially), so the target is PARTIALLY/FULLY and strictly
-    # better than the source (MADE_WORSE/CANNOT_VERIFY rank lowest).
     if rec["basis"] == "valid_rebuttal":
         if rec["to_verdict"] != "FULLY_ADDRESSED" or rec["from_verdict"] == "FULLY_ADDRESSED":
             v.fail(path, "valid_rebuttal adjustments upgrade to FULLY_ADDRESSED (§3.4 Direction)")
@@ -906,11 +808,9 @@ def validate_traceability(art: dict):
     v.enum(di["apply_chain_witness"], "$.decision_inputs.apply_chain_witness", WITNESS_STATES)
 
 
-# --- manifest ------------------------------------------------------------------
 
 
 def validate_manifest(manifest: dict):
-    """Structural manifest validation (§11). Failures -> manifest_incomplete."""
 
     def fail(message: str):
         raise ManifestError("manifest_incomplete", f"manifest: {message}")
@@ -990,7 +890,6 @@ def validate_manifest(manifest: dict):
         elif set(entry) != {"present"}:
             fail(f"artifacts.{key}: an absent artifact carries NO ref, hash, or freshness fields (§11)")
 
-    # Required set + array pairing (G0).
     for key in (
         "original_manuscript",
         "revised_manuscript",
@@ -1011,8 +910,6 @@ def validate_manifest(manifest: dict):
         if len(reports["items"]) != len(patches["items"]):
             raise ManifestError("manifest_incomplete", "manifest: apply_reports / revision_patches length mismatch (§11)")
 
-    # Freshness: a roadmap older than the letter it should pair with fails
-    # closed (§11). Comparable only when both origin_dates are non-null.
     roadmap_entry = artifacts["revision_roadmap"]
     letter_entry = artifacts["editorial_decision_letter"]
     if letter_entry["present"] and roadmap_entry["origin_date"] is not None and letter_entry["origin_date"] is not None:
@@ -1024,18 +921,10 @@ def validate_manifest(manifest: dict):
 
 
 def _hash_prefix(sha256_hex: str) -> str:
-    """§11: apply reports use the 12-hex base_draft_hash format."""
     return sha256_hex[:12]
 
 
 def compute_apply_chain_witness(manifest: dict, report_payloads):
-    """§11 apply-chain witness over the ordered report payloads.
-
-    Returns (witness, notes). A broken checked link raises ManifestError
-    (manifest_hash_mismatch, G0) — positive breakage evidence outranks the
-    absence markers, matching the declared precedence
-    fail > not_run_no_reports > pass.
-    """
     artifacts = manifest["artifacts"]
     notes = []
     if not report_payloads:
@@ -1114,7 +1003,6 @@ def compute_apply_chain_witness(manifest: dict, report_payloads):
 
 
 def validate_revision_bundle_binding(bundle: dict, manifest: dict) -> None:
-    """Bind the replayed bundle to the exact §11 current-round artifacts."""
     artifacts = manifest["artifacts"]
     revised_sha = artifacts["revised_manuscript"]["sha256"]
     if bundle["final_draft"]["sha256"] != revised_sha:
@@ -1179,7 +1067,6 @@ def validate_revision_bundle_binding(bundle: dict, manifest: dict) -> None:
         )
 
 
-# --- letter + roadmap parsing --------------------------------------------------
 
 _LETTER_SECTION_RE = re.compile(r"^### Required Item Details\s*$")
 _LETTER_BLOCK_RE = re.compile(r"^\*\*(R[1-9][0-9]*): .*\*\*\s*$")
@@ -1187,15 +1074,6 @@ _LETTER_CRITERIA_RE = re.compile(r"^- \*\*Acceptance criteria\*\*: (.*)$")
 
 
 def parse_letter_blocks(text: str):
-    """Extract the letter's Required Item Details blocks in document order.
-
-    Returns an ordered list of (rid, acceptance_text) where acceptance_text
-    is the single-line payload after the ``- **Acceptance criteria**:``
-    bullet, or None when the block carries no such bullet (a block without
-    an Acceptance-criteria field offers nothing to inherit — treated as
-    no-block-at-ordinal for the §5.1 letter-fields rule; its id still
-    participates in the contiguity check).
-    """
     lines = text.splitlines()
     blocks = []
     in_section = False
@@ -1221,12 +1099,6 @@ def parse_letter_blocks(text: str):
 
 
 def letter_ordinals_sound(blocks, must_fix_count: int) -> bool:
-    """§5.1 contiguity: ids EXACTLY the contiguous sequence R1..Rk, k <= n.
-
-    A gap, duplicate, or extra id (beyond the must_fix count) makes the
-    ordinal derivation unsound and degrades the WHOLE letter layer to
-    absent; a mere count shortfall (contiguous prefix) does not.
-    """
     for i, (rid, _text) in enumerate(blocks):
         if rid != f"R{i + 1}":
             return False
@@ -1234,7 +1106,6 @@ def letter_ordinals_sound(blocks, must_fix_count: int) -> bool:
 
 
 def load_roadmap(payload: dict):
-    """Minimal Schema 7 machine-form validation for checker consumption."""
 
     def fail(message: str):
         raise ManifestError("manifest_incomplete", f"revision_roadmap: {message}")
@@ -1288,13 +1159,6 @@ def load_author_adjudication(
     roadmap_sha256: str,
     original_manuscript_sha256: str | None,
 ):
-    """Validate the #670 sidecar projection this consumer copies.
-
-    Full target/claim-surface replay already occurs at patch apply and bundle
-    validation. This consumer independently validates the closed sidecar shape,
-    exact roadmap/base bindings, explicit user-event references, full item
-    cardinality, and the author-owned fields Schema 11 must copy unchanged.
-    """
 
     def fail(message: str):
         raise ManifestError("manifest_incomplete", f"author_adjudication: {message}")
@@ -1456,7 +1320,6 @@ def load_author_adjudication(
     return by_item
 
 
-# --- synthesis recomputation ---------------------------------------------------
 
 
 class Failures:
@@ -1472,12 +1335,8 @@ def _decision_max(*decisions):
 
 
 def derive_decision(p1_items, p2_partial_magnitudes, p2_made_worse, rate_num, rate_den, regression_severities, escalations):
-    """§6 Steps 2-3. ``p1_items`` = [(final_verdict, driving_severity, residual_obligation_class)].
-
-    Returns (decision, reject_recommended, base_rule).
-    """
     p1_count = len(p1_items)
-    rate_below_80 = rate_den > 0 and rate_num * 5 < rate_den * 4  # < 80%, integer-exact
+    rate_below_80 = rate_den > 0 and rate_num * 5 < rate_den * 4
     base = None
     rule = None
     if any(v == "MADE_WORSE" and sev == "critical" for v, sev, _m in p1_items) or ("critical" in regression_severities):
@@ -1508,11 +1367,6 @@ def derive_decision(p1_items, p2_partial_magnitudes, p2_made_worse, rate_num, ra
 
 
 def _adjustment_chains(traceability, fails: Failures):
-    """Build per-item ordered adjustment chains (§5.3 grammar).
-
-    Returns {item_id: [records head..tail]} (empty dict entries omitted);
-    reports every grammar violation into ``fails``.
-    """
     by_id = {}
     for rec in traceability["adjustments"]:
         if rec["adjustment_id"] in by_id:
@@ -1569,11 +1423,6 @@ def check(
     witness,
     witness_notes,
 ):
-    """All §13 recomputation on schema-valid, hash-bound inputs.
-
-    Returns (failures, warnings, recomputed_outcome) where
-    recomputed_outcome is the Step 1-3 emission expectation.
-    """
     fails = Failures()
     warnings = list(witness_notes)
 
@@ -1582,14 +1431,12 @@ def check(
     p12_ids = {item["id"] for item in roadmap_items if item["obligation_class"] in ("must_fix", "should_fix")}
     cross_model_active = manifest["cross_model_active"]
 
-    # round_id equality across all artifacts.
     for name, art in (("precommitment", precommitment), ("verdict_record", verdict_record), ("traceability", traceability)):
         if art["round_id"] != manifest["round_id"]:
             fails.add(f"{name}.round_id != manifest.round_id")
         if art["contract_version"] != manifest["contract_version"]:
             fails.add(f"{name}.contract_version != manifest.contract_version")
 
-    # --- Phase 1 coverage + criterion binding (§4/§5.1) ---
     pre_by_item = {}
     for rec in precommitment["items"]:
         if rec["item_id"] in pre_by_item:
@@ -1652,7 +1499,6 @@ def check(
         elif has_letter_fields:
             fails.add(f"precommitment {item_id}: letter fields on a non-must_fix item (§5.1)")
 
-    # --- Phase 2A coverage + applied_criterion (§5.2) ---
     verdict_by_item = {}
     for rec in verdict_record["items"]:
         if rec["item_id"] in verdict_by_item:
@@ -1673,20 +1519,12 @@ def check(
             fails.add(f"dissent {rec['dissent_id']}: item {rec['item_id']} has no pre-commitment record")
         elif rec["criterion_hash"] != canonical_hash(pre):
             fails.add(f"dissent {rec['dissent_id']}: criterion_hash does not recompute from the Phase-1 record (§7)")
-        # Reverse witness (§7): a dissent swaps the criterion BEFORE the
-        # verdict — "The item's verdict record then carries
-        # applied_criterion: dissented:<dissent_id>". A ghost dissent that
-        # was never applied cannot exist, trip the §7 bound, or authorize
-        # an original_upheld re-application of a criterion that was in
-        # fact applied at 2A.
         applied = verdict_by_item.get(rec["item_id"], {}).get("applied_criterion")
         if applied != f"dissented:{rec['dissent_id']}":
             fails.add(
                 f"dissent {rec['dissent_id']}: the item's verdict record must carry "
                 f"applied_criterion dissented:{rec['dissent_id']} — a dissent that was never applied is a ghost (§7)"
             )
-    # §7 bounds (SD-5): dissent on a must_fix item, or dissents on > ceil(N/3) of
-    # all items, trips independent adjudication of EVERY dissent record.
     total_items = len(roadmap_items)
     bound_tripped = any(
         roadmap_by_id.get(dissent["item_id"], {}).get("obligation_class") == "must_fix"
@@ -1722,7 +1560,6 @@ def check(
             elif target["classification"] != "escalation_requested":
                 fails.add(f"escalation exception {rec['exception_id']}: new_standard_ref target is not escalation_requested (§5.1)")
 
-    # --- new-issue freeze witness (§13.5) ---
     if traceability["new_issues"] != verdict_record["new_issues"]:
         fails.add("new_issues: §5.3 set is not WHOLE-RECORD byte-identical to the frozen §5.2 set (§3.3 freeze witness)")
     new_issue_by_id = {}
@@ -1738,7 +1575,6 @@ def check(
                 f"ADVISORY: regression {rec['new_issue_id']} names nearest_roadmap_item {nearest} — "
                 "review for roadmap-item overlap (§8)"
             )
-    # --- rows (§5.3) ---
     row_by_item = {}
     for row in traceability["rows"]:
         if row["item_id"] in row_by_item:
@@ -1791,7 +1627,6 @@ def check(
             if row["cross_model_status"] != derived:
                 fails.add(f"row {item_id}: cross_model_status {row['cross_model_status']!r} != per-emission derivation {derived!r} (§5.3)")
 
-    # --- adjustment chains (§5.3) ---
     chains = _adjustment_chains(traceability, fails)
     for item_id, row in row_by_item.items():
         chain = chains.get(item_id)
@@ -1812,16 +1647,12 @@ def check(
         if item_id not in row_by_item:
             fails.add(f"adjustment chain on {item_id}: no matrix row exists")
 
-    # --- deferral-loop referential integrity (§5.3/§6) ---
     intents_by_id = {}
     for rec in traceability["resolution_intents"]:
         if rec["intent_id"] in intents_by_id:
             fails.add(f"duplicate intent_id {rec['intent_id']}")
         intents_by_id[rec["intent_id"]] = rec
         if rec["answered_by"] == "system":
-            # §5.3: system intents are emitted for every must_fix diverges row —
-            # the row must be an evaluated must_fix row (cross_model_verdict
-            # present implies an active configuration).
             intent_row = row_by_item.get(rec["item_id"])
             if intent_row is None or intent_row["obligation_class"] != "MUST_FIX" or "cross_model_verdict" not in intent_row:
                 fails.add(
@@ -1851,12 +1682,6 @@ def check(
                     "must_fix coverage — dissents on non-must_fix items always take the G2(a) user path, even on an active "
                     "setup (§7)"
                 )
-        # A `user` adjudication on an active-setup must_fix dissent stays legal:
-        # the §6 deferral loop records "a user-adjudicated DissentAdjudication
-        # ... DIRECTLY" without an activity qualifier, and the §9 pass can be
-        # per-row unavailable — rejecting the user path would make a
-        # judge-transport failure unrecoverable (adjudicated against the
-        # stricter one-way reading; see PR #605 round-4/5 record).
     reapp_by_id = {}
     for rec in traceability["reapplications"]:
         if rec["reapplication_id"] in reapp_by_id:
@@ -1873,7 +1698,6 @@ def check(
                 fails.add(f"reapplication supersession: {prev} superseded twice")
             else:
                 superseded_reapps[prev] = rec["reapplication_id"]
-    # acyclicity of supersession
     for rec in traceability["reapplications"]:
         seen_ids = set()
         cursor = rec
@@ -1918,7 +1742,6 @@ def check(
                     fails.add(f"reapplication {rec['reapplication_id']}: answer ref {ref!r} does not resolve")
                 elif intent["item_id"] != item_id:
                     fails.add(f"reapplication {rec['reapplication_id']}: intent ref {ref!r} is on a different item")
-        # effective-criterion rule (§6)
         replacement_dissents = [
             dissent_id for dissent_id, adjudication in adjudications_by_dissent.items()
             if adjudication["outcome"] == "replacement_approved"
@@ -1935,18 +1758,10 @@ def check(
                 f"reapplication {rec['reapplication_id']}: criterion_ref {rec['criterion_ref']!r} "
                 f"violates the §6 effective-criterion rule (expected {expected_ref!r})"
             )
-        # derived adjustment (§6 loop step 2)
         derived = [
             adj for adj in traceability["adjustments"]
             if adj.get("source_ref") == f"reapplication:{rec['reapplication_id']}"
         ]
-        # §6 trigger binding: a reapplication whose answer_refs carry ONLY
-        # intent refs is a DIVERGENCE re-verification — it exists only for
-        # an evaluated must_fix row (one carrying cross_model_verdict, which
-        # itself implies an active configuration): "diverges rows exist
-        # only under ACTIVE cross-model (a not_configured run has none)".
-        # A G2(d) retry is unaffected — its refs are CUMULATIVE and always
-        # include the mandating adjudication.
         if has_intent_ref and not has_adjudication_ref:
             row = row_by_item.get(item_id)
             if row is None or row["obligation_class"] != "MUST_FIX" or "cross_model_verdict" not in row:
@@ -1956,12 +1771,6 @@ def check(
                     "triggering divergence"
                 )
             elif row["cross_model_verdict"] == rec["pre_reapplication_verdict"]:
-                # §6 dispatch order is normative: diverges is identified
-                # FIRST (judge verdict vs the row's verdict), THEN the
-                # system intent is emitted and the 2B' call dispatched. A
-                # judge verdict equal to the dispatch-time pre-value means
-                # no divergence existed to resolve — the chain manufactures
-                # its own diverges status after the fact.
                 fails.add(
                     f"reapplication {rec['reapplication_id']}: no divergence existed at dispatch — the judge's "
                     "verdict equals the dispatch-time pre_reapplication_verdict (§6)"
@@ -1976,14 +1785,6 @@ def check(
                     "ORIGINAL mandating system intent (§6 — divergence resolution is MECHANICAL by default; user "
                     "intents exist only on the retry paths, cumulatively alongside it)"
                 )
-        # §5.3 letter-tag condition: a letter-tagged anchor on a
-        # reapplication (and hence on its mechanically-copied
-        # cross_model_adjudication adjustment) is valid EXACTLY when the
-        # re-examined chain projection carried a booked valid_rebuttal
-        # record — the §3.4 machine witness that an assertion in the letter
-        # with no locatable manuscript evidence changes nothing. The 2B'
-        # input set withholds the Response Letter itself, so a booked
-        # rebuttal anchor is the only legal letter-side source.
         if rec["reapplied_verdict"] != "CANNOT_VERIFY" and any(
             anchor["anchor_artifact"] == "letter" for anchor in rec["evidence_anchor"]
         ):
@@ -2022,7 +1823,6 @@ def check(
             if derived:
                 fails.add(f"reapplication {rec['reapplication_id']}: no verdict change, so no derived adjustment may exist (§6)")
 
-    # every original_upheld adjudication + every intent appears in exactly one CURRENT record's answer_refs
     def _answers_in_current(ref: str):
         return [rec for rec in current_reapps if ref in rec["answer_refs"]]
 
@@ -2042,15 +1842,11 @@ def check(
                 f"(found {len(holders)}) (§6)"
             )
 
-    # --- cross-model resolutions (§5.3/§9) ---
     resolutions_by_reapp = {}
     for rec in traceability["cross_model_resolutions"]:
         if rec["reapplication_id"] in resolutions_by_reapp:
             fails.add(f"reapplication {rec['reapplication_id']}: referenced by more than one CrossModelResolution")
         resolutions_by_reapp[rec["reapplication_id"]] = rec
-    # §6 loop step 2: when an intent-mandated re-application derives a state
-    # (reapplied_verdict != CANNOT_VERIFY) the resolution is created
-    # MECHANICALLY — its absence means the pipeline skipped a mechanical step.
     for rec in current_reapps:
         has_intent_ref = any(ref.startswith("intent:") for ref in rec["answer_refs"])
         if has_intent_ref and rec["reapplied_verdict"] != "CANNOT_VERIFY":
@@ -2085,7 +1881,6 @@ def check(
             if reapp["reapplied_verdict"] != "CANNOT_VERIFY":
                 fails.add(f"resolution {rec['resolution_id']}: the user acceptance form requires a CANNOT_VERIFY reapplication (§5.3)")
 
-    # --- G2(d) acceptances ---
     acceptances_by_id = {}
     for rec in traceability["g2d_acceptances"]:
         if rec["acceptance_id"] in acceptances_by_id:
@@ -2132,25 +1927,12 @@ def check(
             if rap_id not in reapp_by_id:
                 fails.add(f"adjustment {adj['adjustment_id']}: reapplication ref does not resolve")
 
-    # pre_reapplication_verdict consistency (§13): the recorded pre-value is
-    # the TIME ANCHOR — it equals this reapplication's own derived
-    # adjustment's from_verdict when one exists; on the G2(d) path it equals
-    # the acceptance-backed adjustment's from_verdict (that adjustment
-    # consumed this reapplication, so the tail moved AFTER dispatch); else
-    # the current chain tail; else phase2a_verdict when the item has no chain.
     for rec in traceability["reapplications"]:
         derived = [
             adj for adj in traceability["adjustments"]
             if adj.get("source_ref") == f"reapplication:{rec['reapplication_id']}"
         ]
         if rec["reapplication_id"] in superseded_reapps:
-            # UNCONDITIONAL for every superseded record — a derived
-            # adjustment must not bypass this branch. Supersession is
-            # defined for FAILED attempts only (§6 — "a retry names the
-            # failed attempt it supersedes"), and a failed attempt appends
-            # nothing, so its dispatch tail equals its direct retry's
-            # recorded pre-value. The current-tail fallback never applies
-            # to a historical record (the tail may have moved since).
             successor = reapp_by_id[superseded_reapps[rec["reapplication_id"]]]
             if rec["reapplied_verdict"] != "CANNOT_VERIFY":
                 fails.add(
@@ -2176,7 +1958,6 @@ def check(
                 f"!= the chain tail as it stood at dispatch ({expected_pre!r}, §13)"
             )
 
-    # --- critical-rebuttal machinery (§3.4/§5.3) ---
     radj_by_id = {}
     for rec in traceability["rebuttal_adjudications"]:
         if rec["rebuttal_adjudication_id"] in radj_by_id:
@@ -2285,7 +2066,6 @@ def check(
                         "drafted body — a challenged upgrade is NEVER booked (§3.4)"
                     )
 
-    # --- escalation approvals ---
     approvals_by_exception = {}
     for rec in traceability["escalation_approvals"]:
         if rec["exception_id"] in approvals_by_exception:
@@ -2294,13 +2074,11 @@ def check(
         if rec["exception_id"] not in exceptions_by_id:
             fails.add(f"escalation approval {rec['exception_id']}: no such exception record")
 
-    # --- cross-model activity consistency (§11) ---
     if not cross_model_active:
         for item_id, row in row_by_item.items():
             if row.get("cross_model_status") in ("agree", "diverges", "unavailable"):
                 fails.add(f"row {item_id}: cross_model_status {row['cross_model_status']!r} implies an active configuration (§11)")
 
-    # --- DecisionInputs recomputation (§13) ---
     di = traceability["decision_inputs"]
 
     def _final_residual_obligation_class(item_id):
@@ -2321,11 +2099,6 @@ def check(
             continue
         item = roadmap_by_id[item_id]
         severity = item.get("severity")
-        # §5.3: a null driving_severity is legal ONLY for source_kind items
-        # and legacy roadmaps. A must_fix item carrying other transported markers
-        # (#574 A2/A3) but no severity is a half-transported finding-driven
-        # item, not a legacy one — B1's critical join would be silently
-        # suppressed, so it fails here.
         if (
             severity is None
             and item.get("source_kind") is None
@@ -2398,13 +2171,11 @@ def check(
     if di["apply_chain_witness"] != witness:
         fails.add(f"decision_inputs.apply_chain_witness {di['apply_chain_witness']!r} != recomputed witness {witness!r} (§11)")
 
-    # --- §6 Step 1 recomputation (gates) ---
     g1 = any(
         row["final_verdict"] != row["phase2a_verdict"] and row["item_id"] not in chains
         for row in traceability["rows"]
     )
     pending = []
-    # bound_tripped computed once, next to dissent_by_id (§7 SD-5).
     if bound_tripped:
         for dissent_id in dissent_by_id:
             if dissent_id not in adjudications_by_dissent:
@@ -2435,21 +2206,14 @@ def check(
             continue
         holders = _answers_in_current(f"adjudication:{dissent_id}")
         if len(holders) != 1:
-            continue  # already a synthesis failure above
+            continue
         current = holders[0]
         if current["reapplied_verdict"] == "CANNOT_VERIFY" and current["reapplication_id"] not in accepted_reapps:
             pending.append(f"G2(d): original_upheld dissent {dissent_id} fail-closed reapplication awaits user resolution")
 
-    # --- emission-kind-scoped equality set (§13) ---
     recomputed = {"pending": pending, "g1": g1}
     emitted_state = traceability["decision_state"]
     if emitted_state == "aborted":
-        # §13: an aborted emission carries its true root-cause abort_reason
-        # and is EXEMPT from the deferral biconditional and Steps 2-3 (abort
-        # precedence over deferral). The only checker-recomputable reason is
-        # criteria_drift; the phase-lint reasons are fenced-call facts the
-        # checker cannot re-derive and are accepted as recorded (the
-        # manifest-class reasons would already have exited 2 above).
         reason = traceability.get("abort_reason")
         recomputed["expect"] = ("aborted", reason)
         if "reject_recommended" in di:
@@ -2483,7 +2247,6 @@ def check(
                 "(the G2 biconditional runs both directions)"
             )
         else:
-            # Steps 2-3, recomputed independently from the raw records...
             p1_operands = []
             for item_id in must_fix_order:
                 row = row_by_item.get(item_id)
@@ -2504,7 +2267,6 @@ def check(
                 p1_operands, p2_partial_magnitudes, p2_made_worse,
                 expected_num, len(p2_ids), regression_severities, expected_escalations,
             )
-            # ...AND from the emitted DecisionInputs copies.
             di_p1 = [
                 (entry["final_verdict"], entry["driving_severity"], entry.get("residual_obligation_class"))
                 for entry in di["per_item"]
@@ -2539,7 +2301,6 @@ def check(
     return fails, warnings, recomputed
 
 
-# --- CLI -----------------------------------------------------------------------
 
 
 def _load_json(path: Path, reason: str, label: str):
@@ -2679,7 +2440,6 @@ def run(argv=None) -> int:
         traceability = _load_json(args.traceability, "phase2b_lint_failed", "traceability")
         validate_traceability(traceability)
 
-        # Hash chain (§11): the same-inputs proof.
         if precommitment["input_manifest_hash"] != canonical_hash(manifest):
             raise ManifestError("manifest_hash_mismatch", "precommitment.input_manifest_hash does not recompute from the manifest (§11 chain)")
         if verdict_record["precommitment_hash"] != canonical_hash(precommitment):

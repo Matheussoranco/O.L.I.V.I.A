@@ -1,9 +1,3 @@
-"""Lab notebook — an append-only JSON log of findings, notes, and progress.
-
-Deliberately boring: plain JSON, keyword search, no embeddings.  The notebook
-is the agent's provenance trail (what was found, when, in which cycle), so it
-must stay readable by a human with a text editor.
-"""
 
 from __future__ import annotations
 
@@ -22,7 +16,6 @@ _WORD_RE = re.compile(r"\w+")
 
 
 class Notebook:
-    """Append-only entries: ``{id, ts, kind, content, tags, meta}``."""
 
     def __init__(self, path: Path | None = None) -> None:
         from olivia.config import settings
@@ -30,9 +23,6 @@ class Notebook:
         self.path = path or settings.data_dir() / "notebook.json"
         self._entries: list[dict] = []
         self._load_failed = False
-        #: Inverted index term -> set(entry index).  Built lazily on first
-        #: search and incrementally on add(); keeps search O(terms) instead
-        #: of O(entries) per query.
         self._index: dict[str, set[int]] = {}
         self._indexed_upto: int = 0
         if self.path.exists():
@@ -54,7 +44,6 @@ class Notebook:
         tags: list[str] | None = None,
         meta: dict | None = None,
     ) -> dict:
-        """Append one entry and persist immediately."""
         entry = {
             "id": new_id("note"),
             "ts": datetime.now().isoformat(timespec="seconds"),
@@ -82,8 +71,6 @@ class Notebook:
             self._index.setdefault(term, set()).add(idx)
 
     def _ensure_index(self) -> None:
-        # Index entries added before the index existed (load from disk) plus
-        # any appended since the last search.
         for idx in range(self._indexed_upto, len(self._entries)):
             self._index_entry(idx, self._entries[idx])
         self._indexed_upto = len(self._entries)
@@ -98,14 +85,11 @@ class Notebook:
         tags: list[str] | None = None,
         limit: int = 10,
     ) -> list[dict]:
-        """Keyword-scored search; empty query ranks by recency alone."""
         wanted_tags = {t.casefold() for t in (tags or [])}
         terms = _WORD_RE.findall(query.casefold())
         self._ensure_index()
 
         if terms:
-            # Inverted-index prefilter: only entries containing at least one
-            # term are scored (O(terms + candidates), not O(entries)).
             hit_idx: set[int] = set()
             for term in terms:
                 hit_idx |= self._index.get(term, set())

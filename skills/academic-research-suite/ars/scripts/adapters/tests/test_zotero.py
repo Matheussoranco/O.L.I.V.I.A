@@ -1,4 +1,3 @@
-"""Tests for scripts/adapters/zotero.py."""
 from pathlib import Path
 import subprocess
 import sys
@@ -120,12 +119,8 @@ def test_unparseable_date_rejected(tmp_path, load_yaml):
     assert rr["rejected"][0]["reason"] == "year_unparseable"
 
 
-# ---------------------------------------------------------------------------
-# P1 — schema-violating empty values
-# ---------------------------------------------------------------------------
 
 def test_blank_corporate_author_rejected(tmp_path, load_yaml):
-    """Blank literal author (name='') must be rejected, not emit literal: ''."""
     data = [
         {
             "citationKey": "blank_corp2024",
@@ -151,7 +146,6 @@ def test_blank_corporate_author_rejected(tmp_path, load_yaml):
 
 
 def test_missing_title_rejected(tmp_path, load_yaml):
-    """Item without a title must be rejected with missing_required_field."""
     data = [
         {
             "citationKey": "notitle2024",
@@ -176,7 +170,6 @@ def test_missing_title_rejected(tmp_path, load_yaml):
 
 
 def test_missing_citation_key_rejected(tmp_path, load_yaml):
-    """Item without citationKey and without key must be rejected."""
     data = [
         {
             "itemType": "journalArticle",
@@ -200,12 +193,8 @@ def test_missing_citation_key_rejected(tmp_path, load_yaml):
     assert "citation_key" in rr["rejected"][0]["missing_fields"]
 
 
-# ---------------------------------------------------------------------------
-# P2-A — duplicate citekey handling
-# ---------------------------------------------------------------------------
 
 def test_duplicate_citekey_disambiguated(tmp_path, load_yaml):
-    """Two items with the same citationKey must both be accepted with suffixed keys."""
     data = [
         {
             "citationKey": "smith2024",
@@ -235,17 +224,12 @@ def test_duplicate_citekey_disambiguated(tmp_path, load_yaml):
     assert len(entries) == 2, "both items must be accepted"
     keys = {e["citation_key"] for e in entries}
     assert len(keys) == 2, f"citation keys must be unique, got: {keys}"
-    # first item keeps original key, second gets a suffix
     assert "smith2024" in keys
     assert any(k.startswith("smith2024") and k != "smith2024" for k in keys)
 
 
-# ---------------------------------------------------------------------------
-# P2-B — issued fallback + seasonal date rejection + source_pointer contract
-# ---------------------------------------------------------------------------
 
 def test_issued_fallback_no_date_field(tmp_path, load_yaml):
-    """Item with only `issued` (no `date`) must resolve year from issued."""
     data = [
         {
             "citationKey": "issued2023",
@@ -269,7 +253,6 @@ def test_issued_fallback_no_date_field(tmp_path, load_yaml):
 
 
 def test_issued_as_string_fallback(tmp_path, load_yaml):
-    """Item with `issued` as string (no `date`) must resolve year from issued string."""
     data = [
         {
             "citationKey": "issued2022",
@@ -293,7 +276,6 @@ def test_issued_as_string_fallback(tmp_path, load_yaml):
 
 
 def test_seasonal_date_rejected(tmp_path, load_yaml):
-    """'Spring 2024' must be rejected — seasonal strings are not valid dates."""
     data = [
         {
             "citationKey": "spring2024",
@@ -318,7 +300,6 @@ def test_seasonal_date_rejected(tmp_path, load_yaml):
 
 
 def test_nd_date_rejected(tmp_path, load_yaml):
-    """'n.d.' (no date) must be rejected."""
     data = [
         {
             "citationKey": "nodate2024",
@@ -343,7 +324,6 @@ def test_nd_date_rejected(tmp_path, load_yaml):
 
 
 def test_missing_source_pointer_rejected(tmp_path, load_yaml):
-    """Item with neither itemID nor key must be rejected (no valid source_pointer)."""
     data = [
         {
             "citationKey": "noptr2024",
@@ -368,7 +348,6 @@ def test_missing_source_pointer_rejected(tmp_path, load_yaml):
 
 
 def test_zotero_key_used_as_source_pointer(tmp_path, load_yaml):
-    """Item with Zotero `key` (8-char) but no itemID uses key as source_pointer."""
     data = [
         {
             "citationKey": "keyonly2024",
@@ -388,17 +367,12 @@ def test_zotero_key_used_as_source_pointer(tmp_path, load_yaml):
     pp = load_yaml(p)
     entries = pp["literature_corpus"]
     assert len(entries) == 1
-    # source_pointer must use the Zotero key, not @citekey
     assert entries[0]["source_pointer"] == "zotero://select/items/ABCD1234"
     assert "@" not in entries[0]["source_pointer"]
 
 
-# ---------------------------------------------------------------------------
-# P3 — all-rejected corpus
-# ---------------------------------------------------------------------------
 
 def test_all_rejected_corpus(tmp_path, load_yaml):
-    """When every item is rejected, passport must be empty and rejection_log populated."""
     data = [
         {
             "citationKey": "noauth2024",
@@ -429,7 +403,6 @@ def test_all_rejected_corpus(tmp_path, load_yaml):
     assert rr["summary"]["total_rejected"] == 2
 
 
-# --- v3.10 venue_type mapping (spec §3 PR-B item 13) ---
 
 def _import_zotero():
     import importlib.util
@@ -449,7 +422,6 @@ def test_zotero_map_venue_type_known_types():
 
 def test_zotero_map_venue_type_unknown_and_absent():
     z = _import_zotero()
-    # Unknown item type → unknown/unknown (honors pair invariant; never guessed).
     assert z.map_venue_type("blogPost") == ("unknown", "unknown")
     assert z.map_venue_type(None) == ("unknown", "unknown")
     assert z.map_venue_type("") == ("unknown", "unknown")

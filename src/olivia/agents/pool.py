@@ -1,9 +1,3 @@
-"""AgentPool — run independent role/task pairs concurrently.
-
-Thread-based because agent turns are I/O-bound (LLM and HTTP round-trips).
-Results come back in submission order; a bad role yields an error result in
-its slot instead of poisoning the batch.
-"""
 
 from __future__ import annotations
 
@@ -18,7 +12,6 @@ logger = logging.getLogger(__name__)
 
 
 class AgentPool:
-    """Fan out (role, task) pairs to parallel SubAgents."""
 
     def __init__(self, client: LLMClient | None = None, max_workers: int = 4) -> None:
         self.client = client or get_client()
@@ -34,7 +27,6 @@ class AgentPool:
             return AgentResult(error=str(exc))
 
     def run_parallel(self, tasks: list[tuple[str, str]]) -> list[AgentResult]:
-        """Execute ``[(role, task), ...]``; results keep submission order."""
         if not tasks:
             return []
         with ThreadPoolExecutor(max_workers=min(self.max_workers, len(tasks))) as pool:

@@ -1,12 +1,3 @@
-"""LLM client abstraction — Anthropic, Ollama, or deterministic offline Null.
-
-Design rule (Hermes-inspired): every consumer takes ``client: LLMClient | None``
-and must degrade gracefully when ``client.available`` is ``False``, so the whole
-system imports, runs, and tests **offline** with no keys and no network.
-
-Tiers mirror I.S.A.A.C.: ``get_client()`` default, ``get_client("fast")`` for
-routing/extraction, ``get_client("strong")`` for synthesis and critique.
-"""
 
 from __future__ import annotations
 
@@ -24,7 +15,6 @@ Tier = Literal["default", "fast", "strong"]
 
 @dataclass
 class LLMResponse:
-    """A single completion."""
 
     text: str = ""
     model: str = ""
@@ -37,14 +27,13 @@ class LLMResponse:
 
 
 class LLMClient(abc.ABC):
-    """Minimal chat-completion interface shared by every backend."""
 
     name: str = "base"
 
     @property
     @abc.abstractmethod
     def available(self) -> bool:
-        """Cheap check — no network round-trip unless unavoidable."""
+        pass
 
     @abc.abstractmethod
     def complete(
@@ -53,16 +42,14 @@ class LLMClient(abc.ABC):
         system: str = "",
         max_tokens: int | None = None,
     ) -> LLMResponse:
-        """Run one completion over ``[{'role': ..., 'content': ...}, ...]``."""
+        pass
 
     def ask(self, prompt: str, system: str = "", max_tokens: int | None = None) -> str:
-        """Convenience one-shot: returns the text (empty string on failure)."""
         resp = self.complete([{"role": "user", "content": prompt}], system, max_tokens)
         return resp.text
 
 
 class NullClient(LLMClient):
-    """No LLM configured; consumers must fall back to symbolic paths."""
 
     name = "null"
 
@@ -79,7 +66,6 @@ class NullClient(LLMClient):
         return LLMResponse(text="", model="null", error="no LLM backend configured")
 
 
-# Anthropic — official SDK (credentials via env key or `ant auth login`)
 
 
 class AnthropicClient(LLMClient):
@@ -96,8 +82,6 @@ class AnthropicClient(LLMClient):
         if self._client is None:
             import anthropic
 
-            # Zero-arg constructor: resolves ANTHROPIC_API_KEY, auth tokens,
-            # or an `ant auth login` profile — do not require an explicit key.
             from olivia.config import settings
 
             key = settings.resolved_anthropic_key()
@@ -142,13 +126,11 @@ class AnthropicClient(LLMClient):
             return LLMResponse(model=self.model, error=str(exc))
 
 
-# Ollama — local models over the native /api/chat endpoint (httpx)
 
 
 class OllamaClient(LLMClient):
     name = "ollama"
 
-    #: How long a reachability probe stays valid before re-probing.
     probe_ttl_s: float = 60.0
     probe_timeout_s: float = 1.0
 
@@ -242,13 +224,6 @@ def _build_client(tier: Tier, provider: str, model: str, base_url: str) -> LLMCl
 
 
 def get_client(tier: Tier = "default") -> LLMClient:
-    """Return the configured client for a tier.
-
-    Results are cached per ``(tier, provider, model, base_url)`` so a settings
-    change yields a fresh client instead of a stale one. Call
-    :func:`refresh_clients` (or ``get_client.cache_clear()``) after changing
-    the configuration to drop cached instances eagerly.
-    """
     from olivia.config import settings
 
     cfg = settings.llm
@@ -257,8 +232,6 @@ def get_client(tier: Tier = "default") -> LLMClient:
     base_url = cfg.ollama_base_url
 
     if provider == "auto":
-        # Anthropic only when credentials are explicitly visible, so a bare
-        # offline checkout never fires network calls by surprise.
         provider = "anthropic" if settings.resolved_anthropic_key() else "none"
     if provider not in ("none", "ollama", "anthropic"):
         provider = "none"
@@ -266,7 +239,6 @@ def get_client(tier: Tier = "default") -> LLMClient:
 
 
 def backend_availability() -> dict[str, bool]:
-    """Probe availability of each supported LLM backend without exposing secrets."""
     return {
         "anthropic": AnthropicClient().available,
         "ollama": OllamaClient().available,
@@ -274,11 +246,8 @@ def backend_availability() -> dict[str, bool]:
 
 
 def refresh_clients() -> None:
-    """Drop all cached LLM clients; the next :func:`get_client` rebuilds them."""
     _build_client.cache_clear()
 
 
-# Backwards compatibility: ``get_client.cache_clear()`` (lru_cache API) keeps
-# working — it now clears the underlying per-config client cache.
 get_client.cache_clear = refresh_clients  # type: ignore[attr-defined]
 get_client.cache_info = _build_client.cache_info  # type: ignore[attr-defined]

@@ -1,17 +1,4 @@
 #!/usr/bin/env python3
-"""Tests for the Chinese-literature resolver client (#595).
-
-Per `deep-research/references/chinese_literature_api_protocol.md`. Structure
-mirrors `test_arxiv_client.py` (per-client unit suite) but uses the
-transport-fixture discipline of `test_transport_fixture_citation_gate.py`: the
-REAL `ChineseLiteratureClient` builds the URLs and parses the bodies, and a
-URL-dispatch fake stands in for the socket. Every body is checked in under
-`scripts/fixtures/transport_bodies/chinese_literature/` and is fully synthetic
-(see that directory's README).
-
-ZERO live network. The protocol doc's live examples are a record of a manual
-verification; nothing here contacts doi.org, hdl.handle.net, or NCBI.
-"""
 from __future__ import annotations
 
 import http.client
@@ -33,9 +20,6 @@ if str(REPO_ROOT / "scripts") not in sys.path:
 
 FIXTURES = REPO_ROOT / "scripts" / "fixtures" / "transport_bodies" / "chinese_literature"
 
-# Synthetic identifiers pinned to the fixture bodies (see the fixtures README):
-# These suffixes are synthetic fixture namespaces. The 10.5555 prefix itself
-# can contain real Crossref records, so tests make no claim about live minting.
 ISTIC_DOI = "10.5555/ars.cn.istic.2026.0042"
 CNKI_DOI = "10.5555/ars.cn.cnki.2026.0042"
 FABRICATED_DOI = "10.5555/ars.cn.istic.9999.9999"
@@ -43,8 +27,6 @@ FABRICATED_DOI = "10.5555/ars.cn.istic.9999.9999"
 CN_TITLE = "合成引文核验闸的确定性评估方法研究"
 CN_JOURNAL = "合成测试医学杂志"
 
-# Injected through the client's documented extension point, so no test depends
-# on the shipped seed table's contents.
 TEST_JOURNAL_MAP = {
     CN_JOURNAL: {
         "issn": "0000-0000",
@@ -61,8 +43,6 @@ def _body(name: str) -> bytes:
 
 @pytest.fixture(autouse=True)
 def _no_real_sleep(monkeypatch):
-    """Pacing must never burn wall-clock in CI. Patched on the client module so
-    a `time.sleep` that leaks in from elsewhere still fails loudly."""
     monkeypatch.setattr("chinese_literature_client.time.sleep", lambda seconds: None)
 
 
@@ -74,15 +54,6 @@ def _client(**kwargs):
 
 
 class FakeTransport:
-    """urlopen stand-in dispatching on the REAL URL the client built.
-
-    `routes` is an ordered list of `(predicate, action)`; predicates receive
-    `(urlsplit_result, parse_qs_dict)`. An unrouted URL is an immediate test
-    failure — the dispatch table doubles as an assertion that the client
-    contacted exactly the documented endpoints. AssertionError is not in the
-    client's degradation except-list, so it propagates instead of being
-    laundered into ChineseLiteratureUnavailable.
-    """
 
     def __init__(self, routes):
         self.routes = routes
@@ -126,8 +97,6 @@ def _http_error(code: int, body: bytes = b""):
     return action
 
 
-# Route predicates, written against host+path so an accidental endpoint change
-# in the client fails routing rather than silently following along.
 def _is_ra(parsed, query):
     return parsed.netloc == "doi.org" and parsed.path.startswith("/doiRA/")
 
@@ -148,14 +117,9 @@ def _is_esummary(parsed, query):
     return parsed.path.endswith("/esummary.fcgi")
 
 
-# ---------------------------------------------------------------- pure helpers
 
 
 def test_normalize_folds_the_three_measured_chinese_variants():
-    """The shared #431 normalizer rejects three legitimate spellings of one
-    identical Chinese title (measured 2026-07-27: fullwidth 0.577/False, CJK
-    terminal punctuation 0.981/False, interior spaces 0.929/False). The
-    Chinese-aware normalizer must fold all three to one string."""
     from chinese_literature_client import normalize_cn_title
 
     canonical = normalize_cn_title("宫颈腺癌中ProEXC和PRMT5的表达及其临床意义")
@@ -166,10 +130,6 @@ def test_normalize_folds_the_three_measured_chinese_variants():
 
 
 def test_fuzzy_similarity_alone_never_promotes_a_different_paper():
-    """Han-character overlap gives unrelated Chinese papers a high baseline
-    ratio (0.510 measured between two genuinely different papers), so the
-    shared fuzzy ratio is not sufficient — exact equality after Chinese-aware
-    normalization is the rule."""
     from chinese_literature_client import _cn_titles_match
 
     a = "宫颈腺癌中ProEXC和PRMT5的表达及其临床意义"
@@ -179,16 +139,6 @@ def test_fuzzy_similarity_alone_never_promotes_a_different_paper():
 
 
 def _forbid_similarity(patcher):
-    """Install a detonator over `_similarity` so any read of the fuzzy ratio
-    raises instead of quietly returning a passing verdict.
-
-    Patched on BOTH binding paths, because they fail differently: the
-    `_text_similarity` module attribute catches a qualified `ts._similarity(...)`
-    call or a lazy in-function import, while `chinese_literature_client`'s own
-    namespace catches a module-level `from _text_similarity import _similarity`
-    — already bound at import time, so it would never see the first patch.
-    Both styles are verified to trip this.
-    """
     import _text_similarity
     import chinese_literature_client
 
@@ -206,11 +156,6 @@ def _forbid_similarity(patcher):
 
 
 def test_legitimate_variants_match_despite_a_sub_threshold_fuzzy_ratio(monkeypatch):
-    """Regression for a live-smoke near-miss: the shared 0.70 ratio scores a
-    legitimate FULLWIDTH spelling of the identical title at 0.577, so ANDing it
-    in as an extra necessary condition would veto a correct match and file a
-    real paper at P0 next to the word 'fabricated'. On CJK the ratio separates
-    almost nothing (0.510 unrelated vs 0.577 identical), so it is excluded."""
     from difflib import SequenceMatcher
 
     from _text_similarity import (
@@ -224,31 +169,15 @@ def test_legitimate_variants_match_despite_a_sub_threshold_fuzzy_ratio(monkeypat
     fullwidth = "宫颈腺癌中ＰｒｏＥＸＣ和ＰＲＭＴ５的表达及其临床意义。"
     unrelated = "宫颈癌及癌前病变组织hTERC基因表达及其临床意义"
 
-    # The premise, measured on the ASCII-centric BASE normalization that
-    # motivated excluding the ratio: an identical title scores 0.566 while an
-    # unrelated paper scores 0.510 — the floor separates almost nothing, and
-    # ANDing it in would veto a correct match.
     base_ratio = lambda x, y: SequenceMatcher(  # noqa: E731
         None, _normalize_title(x), _normalize_title(y)
     ).ratio()
     assert base_ratio(canonical, fullwidth) < _TITLE_SIMILARITY_THRESHOLD
     assert base_ratio(canonical, fullwidth) - base_ratio(canonical, unrelated) < 0.10
 
-    # Since the CJK repair, the shared helper no longer CONTRADICTS that rule:
-    # the Chinese-aware normalization is folded into `_similarity` as a third
-    # form, so an identical title reaches 1.0 while the unrelated pair stays at
-    # its 0.510 baseline. It simply stopped being a landmine for the four index
-    # resolvers, whose DOI cross-check gates on it alone.
     assert _similarity(canonical, fullwidth) == 1.0
     assert _similarity(canonical, unrelated) < _TITLE_SIMILARITY_THRESHOLD
 
-    # ...and the Chinese-aware rule still matches the pair — proven with the
-    # ratio FORCED to fail, not merely observed while it happened to agree.
-    # That distinction is the whole point here: the repair lifts this pair to
-    # 1.0, so a regression that ANDed the ratio back in as a necessary
-    # condition would sail past an assertion that just called
-    # `_cn_titles_match` and looked at the answer. Scoped to a context so the
-    # measurements above still see the real `_similarity`.
     with monkeypatch.context() as patcher:
         _forbid_similarity(patcher)
         assert _cn_titles_match(fullwidth, canonical) is True
@@ -256,20 +185,6 @@ def test_legitimate_variants_match_despite_a_sub_threshold_fuzzy_ratio(monkeypat
 
 
 def test_cn_titles_match_never_consults_the_fuzzy_ratio(monkeypatch):
-    """The ratio-independence invariant in both directions, on one helper.
-
-    The sibling test above proves the POSITIVE half on the pair that motivated
-    the rule. This one adds the negative half under the same forced conditions,
-    so the invariant cannot be satisfied by a helper that has simply stopped
-    discriminating — `_cn_titles_match` must still reject a genuinely different
-    paper without the ratio existing at all.
-
-    #431 excludes the ratio in both directions: it is not sufficient (two
-    unrelated Chinese papers measure 0.510 on Han overlap alone) and not safe
-    as an extra necessary condition either (a legitimate fullwidth spelling of
-    an identical title measures below the 0.70 floor, so ANDing it in would
-    veto a correct match and file a real paper at P0 next to the word
-    "fabricated")."""
     from chinese_literature_client import _cn_titles_match
 
     _forbid_similarity(monkeypatch)
@@ -278,17 +193,12 @@ def test_cn_titles_match_never_consults_the_fuzzy_ratio(monkeypatch):
     fullwidth = "宫颈腺癌中ＰｒｏＥＸＣ和ＰＲＭＴ５的表达及其临床意义。"
     unrelated = "宫颈癌及癌前病变组织hTERC基因表达及其临床意义"
 
-    # The positive verdict must survive without the ratio existing at all...
     assert _cn_titles_match(fullwidth, canonical) is True
     assert _cn_titles_match(canonical, fullwidth) is True
-    # ...and so must the negative one, so this cannot be satisfied by a helper
-    # that has stopped discriminating.
     assert _cn_titles_match(unrelated, canonical) is False
 
 
 def test_doi_keyed_exact_generic_title_can_match():
-    """The generic-title veto is for identifier-free title searches. A real,
-    DOI-keyed work may legitimately be titled Editorial."""
     from chinese_literature_client import _cn_titles_match
 
     assert _cn_titles_match("Editorial", "Editorial") is True
@@ -329,21 +239,15 @@ def test_normalizer_folds_conventional_terminal_periods_and_outer_quotes(variant
 
 
 def test_applicability_gate_skips_non_chinese_citations():
-    """Mirrors _run_arxiv's skip semantics — an English citation must be
-    `skipped`, never `unmatched`, so English corpora are untouched."""
     client = _client()
     assert client.is_applicable({"title": "Attention Is All You Need"}) is False
     assert client.is_applicable({"title": CN_TITLE}) is True
     assert client.is_applicable({"container_title": CN_JOURNAL}) is True
     assert client.is_applicable({"title": "A Study", "language": "zh"}) is True
-    # A Chinese RA on the DOI is sufficient even with a romanized title.
     assert client.is_applicable({"title": "A Study"}, ra="ISTIC") is True
 
 
 def test_resolve_skips_non_chinese_without_touching_the_network():
-    """An English citation must cost ZERO requests — including when it carries
-    a DOI. Establishing applicability from the registration agency would mean
-    one doi.org round-trip per English reference in every bibliography."""
     client = _client()
     with patch("chinese_literature_client._safe_urlopen", side_effect=AssertionError("no network")):
         result = client.resolve({
@@ -357,7 +261,6 @@ def test_resolve_skips_non_chinese_without_touching_the_network():
     assert result["checklist_item"] is None
 
 
-# ------------------------------------------------------- RA triage (3 branches)
 
 
 @pytest.mark.parametrize(
@@ -376,10 +279,6 @@ def test_ra_lookup_routes_all_three_agencies(fixture, expected):
 
 
 def test_ra_lookup_returns_none_for_an_unknown_prefix():
-    """The endpoint does not error on an unknown prefix: it answers 200 with a
-    `status` field in place of `RA` (verified 2026-07-27: `/doiRA/10.99999` ->
-    `[{"DOI": "10.99999", "status": "DOI does not exist"}]`). The missing RA
-    key must yield None, never a degradation or a fabricated agency name."""
     transport = FakeTransport([(_is_ra, _ok(_body("ra_unknown_prefix.json")))])
     with patch("chinese_literature_client._safe_urlopen", transport):
         assert _client().ra_for("10.99999/ars.cn.unknown.2026.1") is None
@@ -414,13 +313,10 @@ def test_ra_lookup_short_circuits_a_non_doi_without_a_request():
 
 
 def test_crossref_registered_chinese_doi_is_not_claimed():
-    """Division of labour: a Crossref-registered Chinese DOI belongs to the
-    existing crossref resolver. It must stop without discarding the supplied
-    DOI or attempting the DOI-less coordinate branch."""
     transport = FakeTransport([
         (_is_ra, _ok(_body("ra_crossref.json"))),
-        (_is_doi_resolve, _http_error(500)),  # must never be reached
-        (_is_handle, _http_error(500)),       # must never be reached
+        (_is_doi_resolve, _http_error(500)),
+        (_is_handle, _http_error(500)),
     ])
     with patch("chinese_literature_client._safe_urlopen", transport):
         result = _client(journal_map=TEST_JOURNAL_MAP).resolve({
@@ -432,13 +328,13 @@ def test_crossref_registered_chinese_doi_is_not_claimed():
     assert result["reason_code"] == "DOI_RA_OUT_OF_SCOPE"
     assert result["status"] == "skipped"
     assert result["checklist_item"]["priority"] == "P3"
-    assert len(transport.requests) == 1  # RA lookup only
+    assert len(transport.requests) == 1
 
 
 def test_unknown_doi_ra_does_not_fall_through_to_coordinates():
     transport = FakeTransport([
         (_is_ra, _ok(_body("ra_unknown_prefix.json"))),
-        (_is_esearch, _http_error(500)),  # must never be reached
+        (_is_esearch, _http_error(500)),
     ])
     with patch("chinese_literature_client._safe_urlopen", transport):
         result = _client(journal_map=TEST_JOURNAL_MAP).resolve(
@@ -450,7 +346,6 @@ def test_unknown_doi_ra_does_not_fall_through_to_coordinates():
     assert len(transport.requests) == 1
 
 
-# ------------------------------------------------------------ ISTIC DOI branch
 
 
 def _istic_entry(**overrides):
@@ -482,15 +377,10 @@ def test_istic_doi_hit_with_matching_chinese_title_is_matched_by_id():
     assert result["evidence"]["container_title"] == CN_JOURNAL
     assert result["evidence"]["year"] == 2026
     assert result["checklist_item"] is None
-    # Exactly two requests: no Handle probe is needed once the title verifies.
     assert len(transport.requests) == 2
 
 
 def test_istic_doi_hit_matches_a_typeset_variant_of_the_cited_title():
-    """End-to-end companion to the unit regression: a citation whose title
-    differs from the record only by fullwidth forms, CJK punctuation and
-    interior spaces must MATCH, not land at P0. Typesetting differences between
-    a reference list and a metadata record are ordinary, not evidence."""
     variant = "合成 引文核验闸 的确定性评估方法研究。"
     transport = FakeTransport([
         (_is_ra, _ok(_body("ra_istic.json"))),
@@ -505,8 +395,6 @@ def test_istic_doi_hit_matches_a_typeset_variant_of_the_cited_title():
 
 
 def test_istic_doi_resolving_to_a_different_title_is_id_keyed_unmatched():
-    """Chimeric citation (real identifier, someone else's title). ID-keyed
-    unmatched is the C-V6(a) shape that licenses a `false`, and it is a P0 row."""
     transport = FakeTransport([
         (_is_ra, _ok(_body("ra_istic.json"))),
         (_is_doi_resolve, _ok(_body("istic_csl_other_title.json"))),
@@ -525,12 +413,6 @@ def test_istic_doi_resolving_to_a_different_title_is_id_keyed_unmatched():
 
 
 def test_istic_english_shadow_title_is_unverifiable_never_false():
-    """An English translation cannot refute the cited Chinese original.
-
-    PubMed and some DOI metadata surfaces expose English shadow titles for
-    Chinese articles. Without a translation oracle, a cross-script difference
-    is not a machine-verifiable chimeric citation.
-    """
     transport = FakeTransport([
         (_is_ra, _ok(_body("ra_istic.json"))),
         (_is_doi_resolve, _ok(
@@ -549,7 +431,6 @@ def test_istic_english_shadow_title_is_unverifiable_never_false():
 
 
 def test_two_different_latin_titles_are_unverifiable_not_mismatch():
-    """Matching script alone cannot make romanized titles comparable."""
     from chinese_literature_client import DoiTitleState
 
     transport = FakeTransport([
@@ -565,7 +446,6 @@ def test_two_different_latin_titles_are_unverifiable_not_mismatch():
 
 
 def test_lone_surrogate_doi_is_typed_unavailable_after_ra_lookup():
-    """A schema-valid JSON string still may not be UTF-8 encodable."""
     from chinese_literature_client import ChineseLiteratureUnavailable
 
     entry = _istic_entry(doi="10.5555/" + chr(0xD800))
@@ -580,8 +460,6 @@ def test_lone_surrogate_doi_is_typed_unavailable_after_ra_lookup():
 
 
 def test_fabricated_doi_is_refuted_by_404_plus_handle_100():
-    """The fabrication canary: these prefixes carry no wildcard catch-all, so a
-    404 + responseCode 100 is positive evidence the identifier does not exist."""
     transport = FakeTransport([
         (_is_ra, _ok(_body("ra_istic.json"))),
         (_is_doi_resolve, _http_error(404)),
@@ -599,8 +477,6 @@ def test_fabricated_doi_is_refuted_by_404_plus_handle_100():
 
 
 def test_doi_404_is_a_negative_not_a_degradation():
-    """A 404 on the DOI path must be reported as data. Turning it into an
-    outage would throw away the resolver's strongest signal."""
     from chinese_literature_client import (
         ChineseLiteratureUnavailable,
         DoiTitleState,
@@ -677,29 +553,24 @@ def test_normalized_empty_resolved_title_is_unverifiable_not_mismatch():
     assert outcome.state is DoiTitleState.UNVERIFIABLE
 
 
-# ------------------------------------------------------------- CNKI DOI branch
 
 
 def test_cnki_doi_that_exists_is_never_matched():
-    """The CNKI RA serves no CSL-JSON and we refuse to parse its HTML, so
-    existence alone must degrade to title-keyed unmatched (-> unresolvable),
-    never `matched` — otherwise a real DOI with a fabricated title passes."""
     transport = FakeTransport([
         (_is_ra, _ok(_body("ra_cnki.json"))),
         (_is_handle, _ok(_body("handle_exists.json"))),
-        (_is_doi_resolve, _http_error(500)),  # must never be reached
+        (_is_doi_resolve, _http_error(500)),
     ])
     with patch("chinese_literature_client._safe_urlopen", transport):
         result = _client().resolve(_istic_entry(doi=CNKI_DOI))
 
     assert result["status"] == "unmatched"
-    assert result["queried_by"] == "title"  # NOT "id" -> reduces to unresolvable
+    assert result["queried_by"] == "title"
     assert result["reason_code"] == "DOI_EXISTS_TITLE_UNVERIFIABLE"
     item = result["checklist_item"]
     assert item["priority"] == "P2"
     assert item["verdict_contribution"] == "unresolvable"
     assert item["verification_urls"] == ["https://doi.org/" + CNKI_DOI]
-    # Content negotiation is never attempted for a CNKI prefix.
     assert len(transport.requests) == 2
 
 
@@ -716,8 +587,6 @@ def test_cnki_doi_that_does_not_exist_is_still_refuted():
 
 
 def test_non_csl_200_body_is_typed_unavailable():
-    """A 200 non-JSON body can be a proxy/CDN error page. It must fail closed,
-    not become routine human-check evidence."""
     from chinese_literature_client import ChineseLiteratureUnavailable
 
     transport = FakeTransport([
@@ -750,7 +619,6 @@ def test_parseable_csl_with_malformed_root_is_typed_unavailable():
 
 @pytest.mark.parametrize("endpoint", ["ra", "csl"])
 def test_deeply_nested_json_is_typed_unavailable(endpoint):
-    """A small but adversarial upstream body must not leak RecursionError."""
     from chinese_literature_client import ChineseLiteratureUnavailable
 
     body = b"[" * 2000 + b"]" * 2000
@@ -796,8 +664,6 @@ def test_parseable_csl_with_malformed_fields_is_typed_unavailable(body):
 
 
 def test_handle_unknown_response_code_degrades():
-    """responseCode 2 (internal error) is an unknown state — degrade, do not
-    guess an existence answer."""
     from chinese_literature_client import ChineseLiteratureUnavailable
 
     transport = FakeTransport([(_is_handle, _ok(_body("handle_internal_error.json")))])
@@ -819,7 +685,6 @@ def test_handle_bool_or_float_response_code_degrades(body):
             _client().handle_exists(ISTIC_DOI)
 
 
-# --------------------------------------------------- PubMed coordinate branch
 
 
 def _coordinate_entry(**overrides):
@@ -867,8 +732,6 @@ def test_lone_surrogate_eutils_parameter_is_typed_before_transport():
 
 
 def test_volume_page_zero_hit_never_falls_back_to_author_year():
-    """A valid author/year candidate must not wash a cited wrong page into a
-    match after the stronger volume/page query returned zero."""
     esearch_bodies = [
         _body("esearch_coverage_hit.json"),
         _body("esearch_coordinate_zero.json"),
@@ -882,7 +745,7 @@ def test_volume_page_zero_hit_never_falls_back_to_author_year():
         )
 
     assert result["reason_code"] == "PUBMED_INDEXED_BUT_COORDINATE_MISS"
-    assert len(transport.requests) == 2  # coverage + volume/page, no fallback
+    assert len(transport.requests) == 2
     assert result["checklist_item"]["attempts"][-1]["detail"] == "volume_page"
 
 
@@ -901,11 +764,10 @@ def test_pubmed_candidate_page_conflict_cannot_be_promoted():
     assert result["reason_code"] == "PUBMED_COORDINATE_CANDIDATE_UNVERIFIED"
     assert result["status"] == "unmatched"
     assert "first page" in result["checklist_item"]["human_action"]
-    assert len(transport.requests) == 3  # no DOI/RA lookup after conflict
+    assert len(transport.requests) == 3
 
 
 def test_pubmed_candidate_volume_conflict_cannot_be_promoted():
-    """A unique hit with a different volume stops before DOI/title binding."""
     esearch_bodies = [
         _body("esearch_coverage_hit.json"),
         _body("esearch_coordinate_hit.json"),
@@ -920,12 +782,10 @@ def test_pubmed_candidate_volume_conflict_cannot_be_promoted():
     assert result["reason_code"] == "PUBMED_COORDINATE_CANDIDATE_UNVERIFIED"
     assert result["status"] == "unmatched"
     assert "volume" in result["checklist_item"]["human_action"]
-    assert len(transport.requests) == 3  # no DOI/RA lookup after conflict
+    assert len(transport.requests) == 3
 
 
 def test_pubmed_coordinate_candidate_is_matched_only_after_istic_title_binding():
-    """Coordinates nominate a candidate; its ISTIC DOI and Chinese CSL title
-    provide the evidence that upgrades it to a title-keyed match."""
     esearch_bodies = [_body("esearch_coverage_hit.json"),
                       _body("esearch_coordinate_hit.json")]
     transport = FakeTransport([
@@ -943,19 +803,11 @@ def test_pubmed_coordinate_candidate_is_matched_only_after_istic_title_binding()
     assert result["evidence"]["pmid"] == "999999901"
     assert result["evidence"]["doi"] == ISTIC_DOI
     assert result["evidence"]["doi_metadata"]["title"] == CN_TITLE
-    # PubMed stores the ENGLISH bracketed shadow title for Chinese articles, so
-    # a Chinese title cross-check is structurally impossible on this branch —
-    # the shadow title is carried for the human instead.
     assert result["evidence"]["english_title"].startswith("[")
     assert result["checklist_item"] is None
 
 
 def test_pubmed_coordinate_miss_is_p1_never_false():
-    """The single most important self-restraint in the design: coverage is
-    confirmed and the coordinates return nothing, yet the outcome stays
-    title-keyed (-> unresolvable). The strength goes into the P1 priority, not
-    into the verdict — the journal bridge is heuristic and PubMed indexes
-    Chinese journals selectively."""
     esearch_bodies = [_body("esearch_coverage_hit.json"),
                       _body("esearch_coordinate_zero.json")]
     transport = FakeTransport([
@@ -970,7 +822,6 @@ def test_pubmed_coordinate_miss_is_p1_never_false():
     item = result["checklist_item"]
     assert item["priority"] == "P1"
     assert item["verdict_contribution"] == "unresolvable"
-    # Wording discipline: fabrication vocabulary is P0-only.
     assert "pending human check" in item["human_action"].lower()
     assert "fabricat" not in item["human_action"].lower()
 
@@ -1006,9 +857,6 @@ def test_pubmed_year_disagreement_demotes_the_hit():
 
 
 def test_pubmed_issn_disagreement_demotes_the_hit():
-    """The coordinate hit's corroboration is structural, so the ISSN the record
-    echoes must be the ISSN we bridged through — a disagreement means the
-    journal-name mapping, not the citation, is likely at fault."""
     esearch_bodies = [_body("esearch_coverage_hit.json"),
                       _body("esearch_coordinate_hit.json")]
     transport = FakeTransport([
@@ -1025,7 +873,6 @@ def test_pubmed_issn_disagreement_demotes_the_hit():
 
 
 def test_absent_year_does_not_block_doi_title_binding():
-    """Absence is not mismatch: exact Chinese title binding still verifies."""
     esearch_bodies = [_body("esearch_coverage_hit.json"),
                       _body("esearch_coordinate_hit.json")]
     transport = FakeTransport([
@@ -1121,9 +968,6 @@ def test_pubmed_candidate_cnki_handle_existence_is_never_matched():
 
 
 def test_journal_catalogued_but_not_indexed_is_skipped_not_unmatched():
-    """'In the NLM Catalog' != 'indexed in PubMed' (中国全科医学 is catalogued
-    with zero PubMed articles). A journal PubMed never indexed must produce
-    `skipped` + a P3 row, because a coordinate miss against it says nothing."""
     transport = FakeTransport([
         (_is_esearch, _ok(_body("esearch_coverage_zero.json"))),
     ])
@@ -1134,12 +978,10 @@ def test_journal_catalogued_but_not_indexed_is_skipped_not_unmatched():
     assert result["queried_by"] is None
     assert result["reason_code"] == "JOURNAL_NOT_INDEXED"
     assert result["checklist_item"]["priority"] == "P3"
-    # Coverage confirmation only — the coordinate query is never issued.
     assert len(transport.requests) == 1
 
 
 def test_unmapped_journal_is_skipped_with_a_p3_row():
-    """A gap in OUR bridge table is never evidence about the citation."""
     transport = FakeTransport([])
     with patch("chinese_literature_client._safe_urlopen", transport):
         result = _coordinate_client().resolve(
@@ -1152,8 +994,6 @@ def test_unmapped_journal_is_skipped_with_a_p3_row():
 
 
 def test_seed_journal_map_rows_are_lookup_reachable():
-    """The shipped seed rows (all verified live 2026-07-27) must be reachable
-    through the same normalization the resolver applies, including 《》 wrapping."""
     client = _client()
     row = client.journal_bridge("中华医学杂志")
     assert row is not None and row["nlm_ta"] == "Zhonghua Yi Xue Za Zhi"
@@ -1162,10 +1002,9 @@ def test_seed_journal_map_rows_are_lookup_reachable():
 
 
 def test_caller_journal_map_extends_the_seed():
-    """Documented user extension point: caller rows merge over the seed."""
     client = _client(journal_map=TEST_JOURNAL_MAP)
     assert client.journal_bridge(CN_JOURNAL)["nlm_ta"] == "Hecheng Ceshi Yi Xue Za Zhi"
-    assert client.journal_bridge("中华医学杂志") is not None  # seed still present
+    assert client.journal_bridge("中华医学杂志") is not None
 
 
 def test_ncbi_api_key_is_passed_through_but_does_not_relax_pacing():
@@ -1179,7 +1018,7 @@ def test_ncbi_api_key_is_passed_through_but_does_not_relax_pacing():
     assert "api_key=test-ncbi-key" in transport.requests[0]
     assert "tool=academic-research-skills" in transport.requests[0]
     assert "email=ars-tests%40example.invalid" in transport.requests[0]
-    assert _EUTILS_MIN_INTERVAL == 0.34  # the keyless NCBI floor, unconditionally
+    assert _EUTILS_MIN_INTERVAL == 0.34
 
 
 def test_ncbi_email_is_required_before_any_eutils_request():
@@ -1230,14 +1069,9 @@ def test_untrusted_pubmed_fields_cannot_inject_entrez_grammar(kwargs):
             )
 
 
-# -------------------------------------------------- URL hygiene / credentials
 
 
 def test_malicious_doi_is_encoded_and_never_crashes():
-    """A DOI carrying CRLF / query-injection characters must be percent-encoded
-    before it reaches the transport (sibling quote discipline) — no raw control
-    character or `?`/`#` may survive into the request line, and the client must
-    never escape its own degradation contract over a hostile identifier."""
     from chinese_literature_client import ChineseLiteratureUnavailable
 
     evil = "10.5555/evil\r\nHost: attacker?x=1#frag"
@@ -1249,11 +1083,9 @@ def test_malicious_doi_is_encoded_and_never_crashes():
 
     url = transport.requests[0]
     assert "\r" not in url and "\n" not in url
-    assert "?" not in url and "#" not in url  # no query/fragment injection
-    assert "%0D%0A" in url  # CRLF arrived encoded, not stripped
+    assert "?" not in url and "#" not in url
+    assert "%0D%0A" in url
 
-    # Defense in depth: even if a malformed request slips past encoding and
-    # urlopen rejects it (http.client.InvalidURL), the client degrades cleanly.
     def reject(req, timeout=None):
         raise http.client.InvalidURL("URL can't contain control characters")
 
@@ -1263,10 +1095,6 @@ def test_malicious_doi_is_encoded_and_never_crashes():
 
 
 def test_api_key_never_lands_in_exception_text():
-    """#495 red line (mirrors crossref/openalex): refusal/degradation messages
-    strip the query string so a configured NCBI api_key can never reach logs or
-    raised-exception text — checked across the 5xx, network-error and
-    unparseable-body paths."""
     from chinese_literature_client import ChineseLiteratureUnavailable
 
     key = "test-ncbi-key"
@@ -1281,7 +1109,7 @@ def test_api_key_never_lands_in_exception_text():
                 _client(ncbi_api_key=key).journal_is_indexed("Hecheng Ceshi")
         assert key not in str(excinfo.value)
         assert "api_key" not in str(excinfo.value)
-        assert "?" not in str(excinfo.value)  # whole query stripped, not just the key
+        assert "?" not in str(excinfo.value)
 
     def net_error(req, timeout=None):
         raise urllib.error.URLError("connection refused")
@@ -1295,9 +1123,6 @@ def test_api_key_never_lands_in_exception_text():
 
 @pytest.mark.parametrize("failure_kind", ["http", "url"])
 def test_reflected_request_url_is_absent_from_full_exception_traceback(failure_kind):
-    """Removing a secret from the wrapper message is insufficient when the
-    original exception remains as an explicit cause: logging the traceback
-    would print that cause and its full query string."""
     from chinese_literature_client import ChineseLiteratureUnavailable
 
     key = "SECRET123"
@@ -1363,23 +1188,20 @@ def test_malformed_port_does_not_retain_secret_as_a_cause():
 
 
 def test_host_allowlist_guard_refuses_and_redacts():
-    """Multi-host `_require_api_url` (sibling defense-in-depth): a non-HTTPS or
-    non-allowlisted host is refused before any request, and the refusal text is
-    query-stripped."""
     from chinese_literature_client import (
         ChineseLiteratureUnavailable,
         _require_api_url,
     )
 
-    _require_api_url("https://doi.org/doiRA/10.5555")         # allowlisted: no raise
-    _require_api_url("https://eutils.ncbi.nlm.nih.gov/x")     # allowlisted: no raise
+    _require_api_url("https://doi.org/doiRA/10.5555")
+    _require_api_url("https://eutils.ncbi.nlm.nih.gov/x")
     for bad in (
-        "https://www.cnki.net/search?q=x",       # zero-scraping red line
-        "http://doi.org/doiRA/10.5555",          # https only
+        "https://www.cnki.net/search?q=x",
+        "http://doi.org/doiRA/10.5555",
         "https://evil.invalid/a?api_key=test-ncbi-key",
-        "https://127.0.0.1/doiRA/10.5555",       # no bare IPs
-        "https://user@doi.org/doiRA/10.5555",    # no userinfo
-        "https://doi.org:443/doiRA/10.5555",     # exact origin, no ports
+        "https://127.0.0.1/doiRA/10.5555",
+        "https://user@doi.org/doiRA/10.5555",
+        "https://doi.org:443/doiRA/10.5555",
     ):
         with pytest.raises(ChineseLiteratureUnavailable) as excinfo:
             _require_api_url(bad)
@@ -1396,12 +1218,12 @@ def test_redirect_handler_revalidates_every_destination_before_following():
     handler = _SafeRedirectHandler()
     request = urllib.request.Request("https://doi.org/10.5555/example")
     for target in (
-        "http://doi.org/10.5555/example",          # downgrade
-        "https://127.0.0.1/10.5555/example",       # bare IP
-        "https://user@doi.org/10.5555/example",    # userinfo
-        "https://doi.org:443/10.5555/example",     # explicit port
-        "https://doi.org.evil.invalid/example",    # suffix confusion
-        "https://evil.invalid/example",            # external host
+        "http://doi.org/10.5555/example",
+        "https://127.0.0.1/10.5555/example",
+        "https://user@doi.org/10.5555/example",
+        "https://doi.org:443/10.5555/example",
+        "https://doi.org.evil.invalid/example",
+        "https://evil.invalid/example",
     ):
         with pytest.raises(ChineseLiteratureUnavailable):
             handler.redirect_request(request, None, 302, "Found", {}, target)
@@ -1483,13 +1305,6 @@ def test_redirect_without_location_is_closed_without_reading():
 
 
 def test_istic_plaintext_redirect_stops_resolve_before_any_verdict():
-    """End-to-end regression for the maintainer's live ISTIC observation.
-
-    RA triage may identify ISTIC, but the subsequent DOI request currently has
-    the shape ``HTTPS doi.org -> HTTP bare IP``. Exercise the real resolver and
-    redirect handler together: the unsafe hop must be closed unread, propagate
-    as typed degradation, and never return a MATCH/MISMATCH-shaped result.
-    """
     from chinese_literature_client import (
         ChineseLiteratureUnavailable,
         _SafeRedirectHandler,
@@ -1525,7 +1340,7 @@ def test_istic_plaintext_redirect_stops_resolve_before_any_verdict():
         with pytest.raises(ChineseLiteratureUnavailable):
             _client().resolve(_istic_entry())
 
-    assert len(requests) == 2  # RA triage, then the refused DOI request
+    assert len(requests) == 2
     redirect_response.read.assert_not_called()
     redirect_response.close.assert_called_once_with()
 
@@ -1673,11 +1488,9 @@ def test_body_read_is_bounded_and_rejects_stream_over_limit():
     response.read.assert_called_once_with(MAX_BODY_BYTES + 1)
 
 
-# ------------------------------------------------------- degradation contract
 
 
 def test_5xx_does_not_retry():
-    """Per protocol: 5xx -> fail fast, exactly one request."""
     from chinese_literature_client import ChineseLiteratureUnavailable
 
     transport = FakeTransport([(_is_ra, _http_error(503, _body("error_5xx.html")))])
@@ -1701,8 +1514,6 @@ def test_429_backs_off_then_raises_after_the_shared_retry_budget(monkeypatch):
             _client().ra_for(ISTIC_DOI)
 
     assert len(transport.requests) == _MAX_RETRIES + 1
-    # Growing backoff, floored at 2s so a retry cannot re-violate the limit the
-    # 429 is enforcing (arxiv_client.py's rule).
     assert sleeps == [2.0, 4.0, 6.0]
     assert all(delay >= 2.0 for delay in sleeps)
 
@@ -1740,8 +1551,6 @@ def test_raw_oserror_from_transport_or_response_close_is_typed(failure_point):
 
 
 def test_truncated_body_raises_unavailable():
-    """IncompleteRead inherits HTTPException, not OSError — a truncated body
-    must degrade, never become a miss."""
     from chinese_literature_client import ChineseLiteratureUnavailable
 
     resp = MagicMock()
@@ -1758,8 +1567,6 @@ def test_truncated_body_raises_unavailable():
 
 
 def test_unparseable_200_body_raises_unavailable():
-    """#331: an HTML error page served with 200 by a proxy/CDN must degrade, not
-    be recorded as an empty result."""
     from chinese_literature_client import ChineseLiteratureUnavailable
 
     transport = FakeTransport([(_is_esearch, _ok(_body("error_5xx.html")))])
@@ -1823,9 +1630,6 @@ def test_unexpected_esummary_shape_raises_unavailable(body):
 
 
 def test_resolve_propagates_unavailable_rather_than_returning_a_verdict():
-    """fail-closed: `resolve` has no `unreachable` return value by design. An
-    outage must reach the caller as an exception so it can never be silently
-    rendered as a lookup result."""
     from chinese_literature_client import ChineseLiteratureUnavailable
 
     transport = FakeTransport([(_is_ra, _http_error(503))])
@@ -1834,12 +1638,9 @@ def test_resolve_propagates_unavailable_rather_than_returning_a_verdict():
             _client().resolve(_istic_entry())
 
 
-# ------------------------------------------------------------------ throttling
 
 
 def test_throttle_uses_monotonic_clock(monkeypatch):
-    """time.monotonic for elapsed measurement (NTP-safe), never time.time
-    (#128 §6). Aligns with arxiv/crossref/openalex/S2."""
     monotonic_calls: list[int] = []
     time_calls: list[int] = []
     monkeypatch.setattr("chinese_literature_client.time.monotonic",
@@ -1848,7 +1649,7 @@ def test_throttle_uses_monotonic_clock(monkeypatch):
                         lambda: (time_calls.append(1), 100.0)[1])
 
     client = _client()
-    client._throttle("_last_doi_at", 0.2)  # no prior request -> short-circuit
+    client._throttle("_last_doi_at", 0.2)
     client._last_doi_at = 99.9
     client._throttle("_last_doi_at", 0.2)
 
@@ -1857,8 +1658,6 @@ def test_throttle_uses_monotonic_clock(monkeypatch):
 
 
 def test_doi_and_ncbi_have_independent_throttle_anchors(monkeypatch):
-    """Sharing one anchor would either over-throttle doi.org or under-throttle
-    NCBI, whose published expectations differ."""
     sleeps: list[float] = []
     monkeypatch.setattr("chinese_literature_client.time.sleep", sleeps.append)
     clock = [1000.0]
@@ -1873,21 +1672,15 @@ def test_doi_and_ncbi_have_independent_throttle_anchors(monkeypatch):
     with patch("chinese_literature_client._safe_urlopen", transport):
         client = _client()
         client.ra_for(ISTIC_DOI)
-        # A DOI request must not make the (independent) NCBI anchor wait.
         client.journal_is_indexed("Hecheng Ceshi Yi Xue Za Zhi")
         assert sleeps == []
-        # A second NCBI request on a frozen clock does pace at the NCBI floor.
         client.journal_is_indexed("Hecheng Ceshi Yi Xue Za Zhi")
         assert sleeps == [pytest.approx(0.34)]
 
 
-# ------------------------------------------------------------ checklist shape
 
 
 def test_every_applicable_non_matched_scenario_emits_exactly_one_checklist_row():
-    """The checklist is a first-class deliverable, not a log side effect: it is
-    what turns 'nobody ever actually checked this reference' from an invisible
-    default into an item somebody has to sign off on."""
     from chinese_literature_client import REASON_CODES
 
     scenarios = [
@@ -1909,13 +1702,11 @@ def test_every_applicable_non_matched_scenario_emits_exactly_one_checklist_row()
         assert item["reason_code"] in REASON_CODES
         assert item["priority"] in {"P0", "P1", "P2", "P3"}
         assert item["citation_key"] == entry["citation_key"]
-        assert item["human_result"] is None  # the tool never fills the verdict
+        assert item["human_result"] is None
         assert item["attempts"], "a row must record which sources were tried"
 
 
 def test_priority_is_workload_ordering_not_a_suspicion_score():
-    """Fabrication vocabulary is permitted only at P0. Mislabeling a real paper
-    by a real author costs far more than missing one bad citation."""
     from chinese_literature_client import _PRIORITY_BY_REASON
 
     assert _PRIORITY_BY_REASON["DOI_REFUTED"] == "P0"
@@ -1928,7 +1719,6 @@ def test_priority_is_workload_ordering_not_a_suspicion_score():
 
 
 def test_unknown_reason_code_is_rejected():
-    """The reason-code set is closed; adding a member is a protocol-doc change."""
     from chinese_literature_client import _checklist_item
 
     with pytest.raises(ValueError):
@@ -1942,14 +1732,6 @@ def test_unknown_reason_code_is_rejected():
 
 
 def test_no_forbidden_upstream_host_appears_in_client_code():
-    """Zero-scraping red line, pinned executably: CNKI / Wanfang / VIP / chndoi
-    hosts must never become upstreams here. Guards against a well-intentioned
-    later edit 'just adding a title lookup'.
-
-    Scanned over the AST's non-docstring string constants rather than raw text:
-    prose EXPLAINING why we refuse to scrape chndoi.org is exactly the comment
-    a future editor most needs to read, so a raw-text scan would pressure
-    someone to delete the warning in order to pass the test."""
     import ast
 
     source = (REPO_ROOT / "scripts" / "chinese_literature_client.py").read_text(
@@ -1970,8 +1752,6 @@ def test_no_forbidden_upstream_host_appears_in_client_code():
         if isinstance(node, ast.Constant) and isinstance(node.value, str)
         and id(node) not in docstrings
     ]
-    # Sanity: the scan must actually see the real endpoint constants, otherwise
-    # it would pass vacuously.
     assert any("hdl.handle.net" in literal for literal in literals)
     for host in ("cnki.net", "wanfangdata", "cqvip.com", "chndoi.org"):
         for literal in literals:

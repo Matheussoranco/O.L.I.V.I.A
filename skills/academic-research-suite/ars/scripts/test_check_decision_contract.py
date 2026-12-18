@@ -1,4 +1,3 @@
-"""Mutation tests for check_decision_contract.py."""
 from __future__ import annotations
 
 import json
@@ -17,7 +16,6 @@ MIRROR_FILES = lint.LIVE_FILES + lint.CONTRACTS + (
 
 def mirror(tmp_path: Path) -> Path:
     root = tmp_path / "repo"
-    # The checker intentionally scans these live rule trees recursively.
     for rel in lint.LIVE_ROOTS:
         shutil.copytree(REPO / rel, root / rel)
     for rel in MIRROR_FILES:
@@ -364,9 +362,6 @@ def test_retired_one_to_five_threshold_in_standards_fails(tmp_path):
 
 
 def test_re_review_reintroduced_score_rule_still_fails(tmp_path):
-    """#576 exemption is literal-scoped, not file-scoped: masking the
-    sanctioned §6 item-proportion literals must NOT exempt the re-review
-    protocol from the 0-100 score-scale residency rule."""
     root = mirror(tmp_path)
     mutate(
         root, lint.RE_REVIEW_PROTOCOL,
@@ -378,8 +373,6 @@ def test_re_review_reintroduced_score_rule_still_fails(tmp_path):
 
 
 def test_re_review_sanctioned_literals_alone_pass(tmp_path):
-    """The shipped protocol (sanctioned literals present, nothing else)
-    passes — pinned separately so the masking list cannot silently shrink."""
     root = mirror(tmp_path)
     text = (root / lint.RE_REVIEW_PROTOCOL).read_text(encoding="utf-8")
     for literal in lint.RE_REVIEW_SANCTIONED_LITERALS:

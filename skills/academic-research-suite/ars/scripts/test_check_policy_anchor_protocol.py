@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Mutation tests for scripts/check_policy_anchor_protocol.py."""
 from __future__ import annotations
 
 import sys
@@ -14,9 +13,6 @@ if str(REPO_ROOT / "scripts") not in sys.path:
 import check_policy_anchor_protocol as cpap  # noqa: E402
 
 
-# Each named invariant from impl spec §4.3 must be referenced verbatim. The
-# protocol doc must also resolve each §4.4 #1–#11 concern by name and carry
-# the §3 G10 7-row precedence table verbatim from Decision Doc.
 _GOOD_PROTOCOL = textwrap.dedent(
     """\
     # Policy-Anchor Disclosure Protocol (#108)
@@ -103,7 +99,6 @@ class CheckPolicyAnchorProtocolMutationTests(unittest.TestCase):
         )
 
     def test_missing_g10_table_row_fails(self) -> None:
-        # Drop row 4 — the load-bearing full-anchor-disclosure row
         bad = _GOOD_PROTOCOL.replace(
             "| 4 | ai_used:true OR ≥1 USED, row 1 not match | Full anchor disclosure render |",
             "",
@@ -115,8 +110,6 @@ class CheckPolicyAnchorProtocolMutationTests(unittest.TestCase):
         )
 
     def test_missing_auto_promotion_forbiddance_fails(self) -> None:
-        # Strip every mention of both forbiddance keywords so the validator
-        # has nothing to anchor on; replace with neutral filler text.
         bad = _GOOD_PROTOCOL
         bad = bad.replace("auto-promotion forbiddance", "(removed clause)")
         bad = bad.replace("Auto-promotion forbiddance", "Removed clause")
@@ -132,10 +125,6 @@ class CheckPolicyAnchorProtocolMutationTests(unittest.TestCase):
         )
 
     def test_partial_auto_promotion_token_loss_still_fails(self) -> None:
-        # Codex round-2 P2 #3: dropping the load-bearing MUST NOT sentence
-        # while keeping the "auto-promotion" heading should still fail. The
-        # protocol's invariant is the prohibition itself; the heading word
-        # alone is insufficient.
         bad = _GOOD_PROTOCOL.replace(
             "A still-UNCERTAIN category MUST NOT be rendered as though USED in any of\n"
             "the four anchor outputs.",
@@ -148,9 +137,6 @@ class CheckPolicyAnchorProtocolMutationTests(unittest.TestCase):
         )
 
     def test_partial_keyword_loss_still_fails(self) -> None:
-        # Inverse mutation: keep the prohibition sentence but drop the
-        # "auto-promotion" anchor heading. The lint should still fail
-        # because both tokens are load-bearing.
         bad = _GOOD_PROTOCOL.replace("auto-promotion forbiddance", "(removed clause)")
         bad = bad.replace("Auto-promotion forbiddance", "Removed clause")
         violations = cpap.lint_text(bad)
@@ -160,11 +146,7 @@ class CheckPolicyAnchorProtocolMutationTests(unittest.TestCase):
         )
 
     def test_concern_number_boundary_matching(self) -> None:
-        # Codex round-5 P2 #3 closure: removing `concern #1` from a doc that
-        # still mentions `concern #10` and `concern #11` should still fail.
-        # Previous substring-membership check would let the document pass.
         bad = _GOOD_PROTOCOL.replace("concern #1 —", "deleted-clause —", 1)
-        # Confirm the bad text still contains concern #10 / #11
         self.assertIn("concern #10", bad)
         self.assertIn("concern #11", bad)
         violations = cpap.lint_text(bad)
@@ -182,15 +164,10 @@ class CheckPolicyAnchorProtocolMutationTests(unittest.TestCase):
         )
 
     def test_missing_anchor_slug_fails(self) -> None:
-        # Codex round-6 P2 #2 closure: dropping slug from the
-        # **Anchor inventory** line must fail even if the slug name
-        # appears elsewhere (e.g., in a per-anchor render section).
         bad = _GOOD_PROTOCOL.replace(
             "**Anchor inventory**: `prisma-trAIce, icmje, nature, ieee`",
             "**Anchor inventory**: `icmje, nature, ieee`",
         )
-        # Add a stray prisma-trAIce mention to confirm the inventory check
-        # is strict (the global substring would catch this and pass).
         bad += "\n\nNote: prisma-trAIce renders are mentioned in §3.1.\n"
         violations = cpap.lint_text(bad)
         self.assertTrue(
@@ -210,9 +187,6 @@ class CheckPolicyAnchorProtocolMutationTests(unittest.TestCase):
         )
 
     def test_extra_anchor_in_inventory_fails(self) -> None:
-        # Codex round-7 P3 #2 closure: inventory advertising a slug
-        # outside the canonical closed enum (e.g., `cope`) must fail.
-        # Previously the lint only checked presence, not extras.
         bad = _GOOD_PROTOCOL.replace(
             "**Anchor inventory**: `prisma-trAIce, icmje, nature, ieee`",
             "**Anchor inventory**: `prisma-trAIce, icmje, nature, ieee, cope`",

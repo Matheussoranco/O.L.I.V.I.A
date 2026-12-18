@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Hermetic black-box and library tests for #673 adjudication activity."""
 from __future__ import annotations
 
 import copy

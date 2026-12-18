@@ -1,17 +1,4 @@
 #!/usr/bin/env python3
-"""Validate Schema 13.2 reviewer cards and recompute panel synthesis.
-
-Schema 13.2 removes per-seat failure-condition decisions. This checker parses
-role-scoped dimension scores, evaluates each condition per dimension over only
-its assessed eligible seats, verifies the synthesizer audit lines, and enforces
-the DA-CRITICAL terminal consistency gate.
-
-Exit codes (precedence 2 > 3 > 1):
-  0 pass
-  1 synthesis-layer failure
-  2 contract/infra failure
-  3 reviewer-report failure
-"""
 from __future__ import annotations
 
 import argparse
@@ -43,15 +30,15 @@ ROLE_SETS = check_sprint_contract.ROLE_SETS
 
 
 class ContractError(Exception):
-    """Contract/infra failure -> exit 2."""
+    pass
 
 
 class ReportError(Exception):
-    """Reviewer-report failure -> exit 3."""
+    pass
 
 
 class SynthesisError(Exception):
-    """Synthesis-output failure -> exit 1."""
+    pass
 
 
 @dataclass(frozen=True)
@@ -89,7 +76,6 @@ class Synthesis:
     marker_count: int | None
 
 
-# --- Markdown helpers shared with check_phase_conformance.py -------------------
 
 _FENCE_OPEN_RE = re.compile(
     r"^ {0,3}(?P<fence>`{3,}|~{3,})(?P<info>[^\n]*)$"
@@ -139,7 +125,6 @@ _DEFAULT_IGNORABLE_RANGES = (
 def strip_fences(
     text: str, *, preserve_fenced_blocks: bool = False
 ) -> list[str]:
-    """Remove CommonMark fenced blocks; optionally retain an opaque sentinel."""
     out: list[str] = []
     fence_char: str | None = None
     fence_len = 0
@@ -170,41 +155,6 @@ _INLINE_CODE_LINE_RE = re.compile(
 
 
 def audit_candidate_lines(text: str) -> list[str]:
-    """Candidate lines for the synthesis mechanical audit-line grammars.
-
-    The four audit lines (``dimension_verdicts`` / ``fired_conditions`` /
-    ``da_critical_adjudications`` / bare ``editorial_decision=``) are
-    routinely emitted inside a CommonMark code fence, or wrapped whole in an
-    inline code span — both render the line verbatim and visibly to a
-    reader, so rejecting them is a false abort, not a leak guard (#637:
-    every synthesis first attempt of the 2026-08-03 baseline cohort, 6/6,
-    fenced the audit block; one retry re-emitted it as inline code spans).
-    This walker therefore keeps fenced content (dropping only the
-    fence-marker lines themselves, with the same open/close state machine as
-    ``strip_fences``) and additionally yields the unwrapped body of any
-    non-fenced line that is entirely one inline code span. Candidates are
-    normalized to what a CommonMark renderer would DISPLAY, since rendered
-    visibility is the acceptance criterion: an inline span whose body has
-    both a leading and a trailing space renders with one space stripped
-    from each side, and lines inside an indented fence render dedented by
-    up to the opener's indent — both normalizations are applied here so
-    the start-anchored grammars see the displayed text.
-
-    Declared boundaries (ACCEPTED misses — change deliberately, with
-    tests): blockquoted or emphasis-wrapped audit lines never match the
-    line-anchored grammars and stay non-candidates; an inline code span
-    inside a fence renders its backticks literally and is not unwrapped;
-    the rejection-rationale and DA-consistency-marker grammars keep the
-    plain-line source in ``parse_synthesis`` because both are quotable
-    diagnostics whose fenced or wrapped occurrences read as quotation.
-    One asymmetry of that boundary is accepted deliberately: a fenced
-    marker in a state where the marker is forbidden stays invisible to
-    ``check_da_terminal_gate`` and no longer aborts upstream (pre-#637 the
-    whole fenced block aborted at ``fired_conditions``); the editorial
-    decision itself is independently recomputed from the reviewer cards by
-    the layer-2 check, so the slip is an accounting cosmetic, not a
-    decision channel.
-    """
     out: list[str] = []
     fence_char: str | None = None
     fence_len = 0
@@ -311,7 +261,6 @@ def _markdown_cells(line: str) -> list[str]:
 
 
 def _possible_markdown_cells(line: str) -> list[str]:
-    """Return cells from either outer-pipe or pipe-less GFM table rows."""
     stripped = line.strip()
     if "|" not in stripped:
         return []
@@ -337,7 +286,6 @@ def _is_default_ignorable(char: str) -> bool:
 
 
 def _rendered_header_cell(cell: str) -> str:
-    """Normalize common inline Markdown wrappers to their visible cell text."""
     rendered = re.sub(r"\\([^\w\s])", r"\1", cell)
     rendered = re.sub(
         r"!?\[([^\]]*)\](?:\([^)]+\)|\[[^\]]*\])", r"\1", rendered
@@ -357,7 +305,6 @@ def _rendered_header_cell(cell: str) -> str:
 
 
 def _balanced_square_brackets(text: str) -> bool:
-    """Return whether square brackets are ordered and balanced in locator text."""
     depth = 0
     for char in text:
         if char == "[":
@@ -370,7 +317,6 @@ def _balanced_square_brackets(text: str) -> bool:
 
 
 def _quoted_excerpts(text: str) -> list[str] | None:
-    """Return every balanced straight/curly excerpt, including nested pairs."""
     stack: list[tuple[str, int]] = []
     excerpts: list[str] = []
     for index, char in enumerate(text):
@@ -391,7 +337,6 @@ def _quoted_excerpts(text: str) -> list[str] | None:
 
 
 def _absence_parts(text: str) -> tuple[str, str, str] | None:
-    """Parse the two reserved absence separators without regex backtracking."""
     expected_separator = " — expected "
     checked_separator = "; checked "
     if (
@@ -408,7 +353,6 @@ def _absence_parts(text: str) -> tuple[str, str, str] | None:
 
 
 def validate_evidence_anchor(anchor: str, context: str) -> None:
-    """Validate the shared finding-anchor grammar for either checker."""
     value = anchor.strip()
     if value.startswith("["):
         if not value.endswith("]"):
@@ -468,7 +412,6 @@ def validate_evidence_anchor(anchor: str, context: str) -> None:
 def _require_single_da_table_heading(
     review_lines: list[str], heading: str, path: str
 ) -> int:
-    """Return the sole exact DA issue-table heading position."""
     parse_tag = f"DA-{heading}-PARSE"
     starts = [
         i for i, line in enumerate(review_lines)
@@ -486,7 +429,6 @@ def _require_single_da_table_heading(
 def _parse_da_table_block(
     review_lines: list[str], heading: str, path: str, start: int, end: int
 ) -> tuple[list[list[str]], int, int]:
-    """Return table data lines plus ``#`` and anchor column positions."""
     parse_tag = f"DA-{heading}-PARSE"
     block = review_lines[start + 1:end]
     nonblank = [i for i, line in enumerate(block) if line.strip()]
@@ -543,7 +485,6 @@ def _parse_da_table_block(
 
 
 def _check_da_shadow_issue_surfaces(lines: list[str], path: str) -> None:
-    """Reject issue-table surfaces outside the two canonical DA bands."""
     current_h2: str | None = None
     in_canonical_da_band = False
     for candidate in lines:
@@ -584,13 +525,6 @@ def _check_da_shadow_issue_surfaces(lines: list[str], path: str) -> None:
 def parse_da_tables(
     text: str, path: str = "<report>"
 ) -> tuple[dict[str, str], list[str]]:
-    """Parse both mandatory DA tables from the report's ``Review Body``.
-
-    Returns ``(critical_id_to_anchor, major_anchors)``. Both exact H4 sections
-    and their exact ``#`` / ``Evidence Anchor`` columns are required even when
-    their tables are empty. This is the single structural parser used by both
-    the phase-conformance and synthesis checkers.
-    """
     raw_lines = _COMMONMARK_LINE_END_RE.split(text)
     if any(_HTML_COMMENT_RE.search(line) for line in raw_lines):
         raise ReportError(
@@ -655,11 +589,9 @@ def parse_da_tables(
 
 
 def parse_da_critical_table(text: str, path: str = "<report>") -> dict[str, str]:
-    """Compatibility wrapper over the shared two-table DA parser."""
     return parse_da_tables(text, path)[0]
 
 
-# --- Contract and report parsing ----------------------------------------------
 
 def _read_text(path: Path | str) -> str:
     try:
@@ -808,7 +740,6 @@ def parse_report(path: str, text: str, contract: dict) -> ReviewerReport:
     return ReviewerReport(path, role, scores, text)
 
 
-# --- Closed expression grammar and two-stage evaluation -----------------------
 
 _SCORE = r"'(?P<score>block|warn|pass)'"
 _EXPRESSION_PATTERNS = (
@@ -1016,7 +947,6 @@ def recompute_panel(
     return assessed, fired, decision
 
 
-# --- Synthesis grammar and DA-CRITICAL gate ------------------------------------
 
 _LIST_BODY = r"(?P<body>[^\]]*)"
 _FIRED_LIST_RE = re.compile(r"^fired_conditions: \[" + _LIST_BODY + r"\]\s*$")
@@ -1036,16 +966,6 @@ _MARKER_RE = re.compile(
 def _one_body(
     lines: list[str], pattern: re.Pattern[str], label: str, path: str
 ) -> str:
-    """Exactly one DISTINCT body for an audit-line grammar.
-
-    Re-statements of an audit line that parse to the SAME stripped body (a
-    plain line plus its fenced copy, or a padded inline-span variant of it)
-    collapse to one value; the collapse is value-level, not byte-level, by
-    design — the candidate list already mixes raw lines with their
-    rendering-normalized forms. Two candidates that parse to different
-    bodies remain a loud abort, so a decoy that disagrees with the
-    operative line can never be silently absorbed (#637).
-    """
     bodies = [match.group("body").strip() for line in lines
               if (match := pattern.fullmatch(line))]
     distinct = list(dict.fromkeys(bodies))
@@ -1062,9 +982,6 @@ def _comma_tokens(body: str) -> list[str]:
 
 
 def parse_synthesis(path: str, text: str, contract: dict) -> Synthesis:
-    # The four mechanical audit lines read from the decoration-tolerant
-    # candidate source; rationales and the DA marker stay plain-line-only
-    # (see audit_candidate_lines for the declared boundary).
     lines = strip_fences(text)
     audit_lines = audit_candidate_lines(text)
     fired = _comma_tokens(_one_body(
@@ -1198,7 +1115,6 @@ def layer2_check(
     return diagnostics
 
 
-# --- CLI -----------------------------------------------------------------------
 
 def _parse_args(argv):
     parser = argparse.ArgumentParser(description=__doc__)

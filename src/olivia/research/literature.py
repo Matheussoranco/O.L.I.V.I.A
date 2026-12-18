@@ -1,12 +1,3 @@
-"""Literature review step — search fan-out plus a thematic synthesis.
-
-The searcher (``olivia.tools.literature``) already degrades to an empty list on
-network failure; this module adds the second half of a review: an LLM-written
-thematic synthesis with [n] citations, and a deterministic bullet digest when
-no model is available.  Per the epistemic-honesty principle the offline path
-never invents findings — it only reformats what the search returned, and says
-plainly when nothing could be retrieved.
-"""
 
 from __future__ import annotations
 
@@ -55,7 +46,6 @@ def review_literature(
     client: LLMClient | None = None,
     max_papers: int = 12,
 ) -> tuple[list[Paper], str]:
-    """Search the literature for ``question`` and synthesise it thematically."""
     from olivia.config import settings
 
     client = client or get_client("strong")

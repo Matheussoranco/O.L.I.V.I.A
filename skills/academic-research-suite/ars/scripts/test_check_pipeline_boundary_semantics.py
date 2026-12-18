@@ -1,9 +1,3 @@
-"""Mutation tests for check_pipeline_boundary_semantics.py (#528 defrift lock).
-
-One failing witness per invariant branch: each test mutates exactly one pinned
-surface fragment and asserts the checker fires on that invariant (and, for the
-baseline, that the committed repo state passes).
-"""
 import unittest
 from pathlib import Path
 
@@ -37,14 +31,12 @@ class PipelineBoundarySemanticsTests(unittest.TestCase):
         )
 
     def _authority_section(self, sm_text: str) -> str:
-        """The H2 authority span, via the same shared helper the checker uses."""
         from _skill_lint import h2_section_body
 
         section = h2_section_body(sm_text, self.mod.AUTHORITY_HEADING)
         self.assertIsNotNone(section)
         return section
 
-    # --- baseline ---
 
     def test_repo_baseline_passes(self) -> None:
         result = run_script(SCRIPT)
@@ -54,7 +46,6 @@ class PipelineBoundarySemanticsTests(unittest.TestCase):
     def test_clean_contents_pass(self) -> None:
         self.assertEqual(self._check(), [])
 
-    # --- INV-1: Methodology Blueprint in Stage 1→2 handoff ---
 
     def test_inv1_skill_blueprint_dropped(self) -> None:
         mutated = self.skill.replace(
@@ -79,7 +70,6 @@ class PipelineBoundarySemanticsTests(unittest.TestCase):
         errors = self._check(orch=mutated)
         self.assertTrue(any(e.startswith("invariant 1") and self.mod.ORCH in e for e in errors))
 
-    # --- INV-2: Stage 3' Minor never triggers coaching ---
 
     def test_inv2_trigger_condition_reverted(self) -> None:
         mutated = self.orch.replace(
@@ -97,11 +87,8 @@ class PipelineBoundarySemanticsTests(unittest.TestCase):
         errors = self._check(orch=mutated)
         self.assertTrue(any(e.startswith("invariant 2") for e in errors))
 
-    # --- codex round-5 witnesses ---
 
     def test_inv2_skill_routing_rerouted(self) -> None:
-        """Adverse-value mutation (codex round-5 P1): SKILL rule 6 reroutes a
-        Stage 3' Minor through coaching/Stage 4' — must fire."""
         mutated = self.skill.replace(
             "6. **Stage 3' RE-REVIEW** -> Accept|Minor -> Stage 4.5 / Major -> Stage 4'",
             "6. **Stage 3' RE-REVIEW** -> Accept -> Stage 4.5 / Minor|Major -> Stage 4'",
@@ -114,8 +101,6 @@ class PipelineBoundarySemanticsTests(unittest.TestCase):
         )
 
     def test_inv2_state_machine_minor_routing_dropped(self) -> None:
-        """Adverse-value mutation (codex round-5 P1): the state machine's
-        Accept/Minor -> Stage 4.5 transition row loses Minor — must fire."""
         mutated = self.sm.replace(
             "| checkpoint | Stage 4.5 | Decision = Accept/Minor, user confirms | Pass final draft to final verification |",
             "| checkpoint | Stage 4.5 | Decision = Accept, user confirms | Pass final draft to final verification |",
@@ -128,8 +113,6 @@ class PipelineBoundarySemanticsTests(unittest.TestCase):
         )
 
     def test_inv4_skill_rule9_outcome_flipped(self) -> None:
-        """Adverse-value mutation (codex round-5 P1): rule 9 flips the
-        completion type or the decline outcome — must fire."""
         type_mut = self.skill.replace(
             "completion checkpoint (FULL) -> Stage 6",
             "completion checkpoint (MANDATORY) -> Stage 6",
@@ -146,12 +129,8 @@ class PipelineBoundarySemanticsTests(unittest.TestCase):
                 msg=f"{name} errors: {errors}",
             )
 
-    # --- codex round-6 witnesses ---
 
     def test_inv2_coaching_trigger_widened_to_minor(self) -> None:
-        """Adverse-value mutation (codex round-6 P1): the affirmative coaching
-        trigger widens Stage 3' back to Minor/Major — must fire; same for the
-        handoff table's (if Major) qualifier."""
         trigger_mut = self.orch.replace(
             "after Stage 3' completion with Decision = Major Revision (routes to Stage 4')",
             "after Stage 3' completion with Decision = Minor/Major Revision (routes to Stage 4')",
@@ -169,9 +148,6 @@ class PipelineBoundarySemanticsTests(unittest.TestCase):
             )
 
     def test_inv4_completion_type_flipped_on_mirrors(self) -> None:
-        """Adverse-value mutation (codex round-6 P1): the completion-checkpoint
-        type flips (FULL)->(MANDATORY) on the orchestrator handoff row or the
-        protocol trigger — must fire per mirror."""
         orch_mut = self.orch.replace(
             "Dispatched only after the user confirms the Stage 5 completion checkpoint (FULL)",
             "Dispatched only after the user confirms the Stage 5 completion checkpoint (MANDATORY)",
@@ -189,8 +165,6 @@ class PipelineBoundarySemanticsTests(unittest.TestCase):
             )
 
     def test_inv4_sequencing_flipped(self) -> None:
-        """Adverse-value mutation (codex round-6 P1): completion allowed
-        before acknowledgement/delivery — must fire on each surface."""
         orch_mut = self.orch.replace(
             "Pipeline terminal transition: on the Stage 6 terminal acknowledgement (",
             "Pipeline terminal transition: before the Stage 6 terminal acknowledgement (",
@@ -213,7 +187,6 @@ class PipelineBoundarySemanticsTests(unittest.TestCase):
                 msg=f"{kw} errors: {errors}",
             )
 
-    # --- codex round-7 witnesses ---
 
     def test_inv3_authority_auto_advance_flipped(self) -> None:
         mutated = self.sm.replace(
@@ -252,8 +225,6 @@ class PipelineBoundarySemanticsTests(unittest.TestCase):
         )
 
     def test_inv2_diagram_minor_branch_rerouted(self) -> None:
-        """Adverse-value mutation (codex round-7 P1): the diagram's Stage 3'
-        Accept/Minor branch reroutes Minor — must fire."""
         mutated = self.sm.replace("|     /Minor        |", "|     /Reject       |")
         self.assertNotEqual(mutated, self.sm)
         errors = self._check(sm=mutated)
@@ -300,7 +271,6 @@ class PipelineBoundarySemanticsTests(unittest.TestCase):
                 msg=f"{name} errors: {errors}",
             )
 
-    # --- INV-3: Stage 5 boundary semantics ---
 
     def test_inv3_authority_section_removed(self) -> None:
         mutated = self.sm.replace(
@@ -329,8 +299,6 @@ class PipelineBoundarySemanticsTests(unittest.TestCase):
         self.assertTrue(any(e.startswith("invariant 3") and "completion-checkpoint" in e for e in errors))
 
     def test_inv3_completion_row_flipped_to_mandatory(self) -> None:
-        """Adverse-value mutation (codex P1): the row survives as a prefix but
-        its outcome cell flips FULL to MANDATORY — must fire."""
         mutated = self.sm.replace(
             "Wait for user confirmation (FULL — never SLIM; see § Stage 5 boundary semantics)",
             "Wait for user confirmation (MANDATORY; see § Stage 5 boundary semantics)",
@@ -343,8 +311,6 @@ class PipelineBoundarySemanticsTests(unittest.TestCase):
         )
 
     def test_inv3_not_on_mandatory_list_clause_deleted(self) -> None:
-        """Adverse-value mutation (codex P1): deleting the 'not on the
-        MANDATORY list' clause from the authority section must fire."""
         mutated = self.sm.replace(" — but it is not on the MANDATORY list", "")
         self.assertNotEqual(mutated, self.sm)
         errors = self._check(sm=mutated)
@@ -354,7 +320,6 @@ class PipelineBoundarySemanticsTests(unittest.TestCase):
         )
 
     def test_inv3_skill_mandatory_cell_broadened(self) -> None:
-        """The drift that motivated item 3: 'Stage 5' unqualified again."""
         mutated = self.skill.replace(
             "Stage 5 entry gate (before finalization)", "Stage 5"
         )
@@ -377,11 +342,8 @@ class PipelineBoundarySemanticsTests(unittest.TestCase):
         errors = self._check(skill=mutated)
         self.assertTrue(any(e.startswith("invariant 3") and "completion-" in e for e in errors))
 
-    # --- INV-4: Stage 6 terminal semantics ---
 
     def test_inv4_vocabulary_lost_in_authority_section(self) -> None:
-        """Dropping one canonical token (`confirm`) from the authority section
-        must fire the section-scoped vocabulary literal."""
         section = self._authority_section(self.sm)
         mutated_section = section.replace(
             "`finish` / `end` / `done` / `confirm`,", "`finish` / `end` / `done`,"
@@ -419,8 +381,6 @@ class PipelineBoundarySemanticsTests(unittest.TestCase):
         self.assertTrue(any(e.startswith("invariant 4") and "decline-row" in e for e in errors))
 
     def test_inv4_terminal_row_outcome_flipped_to_skipped(self) -> None:
-        """Adverse-value mutation (codex P1): the terminal row survives as a
-        prefix but its action cell marks Stage 6 `skipped` — must fire."""
         mutated = self.sm.replace(
             "Mark Stage 6 `completed`; set pipeline global state `completed` |",
             "Mark Stage 6 `skipped`; set pipeline global state `completed` |",
@@ -433,9 +393,6 @@ class PipelineBoundarySemanticsTests(unittest.TestCase):
         )
 
     def test_inv4_protocol_narrowed_to_exact_keywords(self) -> None:
-        """Adverse-value mutation (codex P1): the protocol keeps the four
-        quoted keywords but drops the natural-language-equivalent clause —
-        must fire."""
         mutated = self.proto.replace(
             "unambiguous natural-language equivalent that accepts the deliverables",
             "exact keyword from the list above (no paraphrase accepted)",
@@ -472,9 +429,6 @@ class PipelineBoundarySemanticsTests(unittest.TestCase):
         self.assertTrue(any(e.startswith("invariant 4") and "pair missing" in e for e in errors))
 
     def test_inv4_orchestrator_ack_wiring_flipped_to_skipped(self) -> None:
-        """Adverse-value mutation (codex round-2 P1): the acknowledgement
-        branch flips Stage 6 to `skipped` while update_pipeline_state stays —
-        must fire."""
         mutated = self.orch.replace(
             '`update_stage("6", "completed", outputs)` + `update_pipeline_state("completed")`',
             '`update_stage("6", "skipped", {})` + `update_pipeline_state("completed")`',
@@ -487,9 +441,6 @@ class PipelineBoundarySemanticsTests(unittest.TestCase):
         )
 
     def test_inv3_latex_moved_to_entry_gate(self) -> None:
-        """Adverse-value mutation (codex round-2 P1): the authority section
-        adds LaTeX to the gate decision and drops it from the in-stage
-        clause — must fire (this is the P1-1 contradiction reopening)."""
         mutated = self.sm.replace(
             "the finalization-format decision: citation style (APA 7.0 / Chicago / IEEE, ...)",
             "the finalization-format decisions: citation style and whether to generate LaTeX (APA 7.0 / Chicago / IEEE, ...)",
@@ -518,8 +469,6 @@ class PipelineBoundarySemanticsTests(unittest.TestCase):
         )
 
     def test_inv4_change_requests_flipped_in_authority(self) -> None:
-        """Adverse-value mutation (codex round-2 P1): change requests
-        reclassified as acknowledgements in the authority section — must fire."""
         mutated = self.sm.replace(
             "keep Stage 6 `in_progress` — they are not acknowledgements",
             "immediately complete Stage 6",
@@ -553,12 +502,8 @@ class PipelineBoundarySemanticsTests(unittest.TestCase):
             msg=f"errors: {errors_proto}",
         )
 
-    # --- codex round-3 witnesses ---
 
     def test_inv3_full_row_reclaims_before_finalization(self) -> None:
-        """Adverse-value mutation (codex round-3 P1): the FULL checkpoint-type
-        row reclaims 'before finalization' (colliding with MANDATORY) — must
-        fire on both mirrors."""
         for name, text, kw in (("skill", self.skill, "skill"), ("orch", self.orch, "orch")):
             mutated = text.replace(
                 "| FULL | First checkpoint; after integrity boundaries; Stage 5 completion (final-deliverable acceptance) |",
@@ -572,8 +517,6 @@ class PipelineBoundarySemanticsTests(unittest.TestCase):
             )
 
     def test_inv3_skill_step1_reasks_citation_style(self) -> None:
-        """Adverse-value mutation (codex round-3 P1): Stage 5 execution Step 1
-        reverts to always asking the citation style — must fire."""
         mutated = self.skill.replace(
             "Consume the citation-style decision recorded at the Stage 5 entry gate",
             "Ask user which academic formatting style",
@@ -586,8 +529,6 @@ class PipelineBoundarySemanticsTests(unittest.TestCase):
         )
 
     def test_inv4_decline_flipped_on_mirrors(self) -> None:
-        """Adverse-value mutation (codex round-3 P1): a mirror surface makes
-        Stage 6 mandatory / non-declinable — must fire per surface."""
         skill_mut = self.skill.replace(
             "the user may decline it at the Stage 5 completion checkpoint (Stage 6 marked `skipped`; the pipeline still terminates `completed`)",
             "Stage 6 is mandatory and may not be declined",
@@ -615,19 +556,15 @@ class PipelineBoundarySemanticsTests(unittest.TestCase):
         rule10 = "terminal acknowledgement (`finish` / `end` / `done` / `confirm`, or an unambiguous natural-language equivalent) -> pipeline global state `completed`"
         mutated = self.skill.replace(rule10, "terminal acknowledgement -> end")
         self.assertNotEqual(mutated, self.skill)
-        self.assertIn(section_heading, mutated)  # the section copy is untouched
+        self.assertIn(section_heading, mutated)
         errors = self._check(skill=mutated)
         self.assertTrue(
             any(e.startswith("invariant 4") and "rule 10" in e for e in errors),
             msg=f"errors: {errors}",
         )
 
-    # --- codex round-4 witnesses ---
 
     def test_inv3_mandatory_type_flipped_to_full(self) -> None:
-        """Adverse-value mutation (codex round-4 P1): the entry gate's
-        MANDATORY classification flips to FULL on either declaration —
-        must fire independently."""
         table_mut = self.skill.replace(
             "| MANDATORY | Integrity FAIL; Review decision; Stage 5 entry gate (before finalization) |",
             "| MANDATORY | Integrity FAIL; Review decision |",
@@ -650,9 +587,6 @@ class PipelineBoundarySemanticsTests(unittest.TestCase):
         )
 
     def test_inv4_ack_outcome_flipped_per_surface(self) -> None:
-        """Adverse-value mutation (codex round-4 P1): the acknowledgement
-        outcome flips completed→skipped on each operative copy — must fire
-        per surface independently."""
         sm_mut = self.sm.replace(
             "On acknowledgement: state_tracker marks Stage 6 `completed` and sets the pipeline global state to `completed`",
             "On acknowledgement: state_tracker marks Stage 6 `skipped` and sets the pipeline global state to `completed`",
@@ -687,11 +621,8 @@ class PipelineBoundarySemanticsTests(unittest.TestCase):
             msg=f"errors: {errors}",
         )
 
-    # --- codex round-8 witnesses ---
 
     def test_inv1_tracker_prereq_blueprint_dropped(self) -> None:
-        """Adverse-value mutation (codex round-8 P1): check_prerequisites
-        Stage 2 row drops the Methodology Blueprint — must fire."""
         mutated = self.tracker.replace(
             "| Stage 2 | None (but Stage 1 output recommended) | RQ Brief, Methodology Blueprint, Bibliography, Synthesis |",
             "| Stage 2 | None (but Stage 1 output recommended) | RQ Brief, Bibliography, Synthesis |",
@@ -716,9 +647,6 @@ class PipelineBoundarySemanticsTests(unittest.TestCase):
         )
 
     def test_inv4_orch_stage6_moved_to_non_skippable(self) -> None:
-        """Adverse-value mutation (codex round-8 P1): Stage 6 leaves the
-        skippable list (the skip validator would then reject the pinned
-        decline path) — must fire."""
         mutated = self.orch.replace(
             ", Stage 6 (process summary — declined at the Stage 5 completion checkpoint; marked `skipped`, pipeline still terminates `completed`)",
             "",
@@ -730,11 +658,8 @@ class PipelineBoundarySemanticsTests(unittest.TestCase):
             msg=f"errors: {errors}",
         )
 
-    # --- codex round-9 witnesses ---
 
     def test_inv3_engagement_full_exception_dropped(self) -> None:
-        """Adverse-value mutation (codex round-9 P1): the SLIM engagement
-        downgrade loses its FULL-checkpoint exception — must fire."""
         mutated = self.orch.replace(
             "the Stage 5 completion checkpoint is FULL — never SLIM, regardless of the continue count",
             "all non-MANDATORY checkpoints downgrade to SLIM",
@@ -747,8 +672,6 @@ class PipelineBoundarySemanticsTests(unittest.TestCase):
         )
 
     def test_inv4_non_skippable_gains_stage6(self) -> None:
-        """Adverse-value mutation (codex round-9 P1): Stage 6 is added to the
-        non-skippable side while the skippable declaration stays — must fire."""
         mutated = self.orch.replace(
             "- Non-Skippable: Stage 2 (writing), Stage 2.5 (pre-review integrity), Stage 3 (initial review), Stage 4.5 (final integrity), Stage 5 (finalize)",
             "- Non-Skippable: Stage 2 (writing), Stage 2.5 (pre-review integrity), Stage 3 (initial review), Stage 4.5 (final integrity), Stage 5 (finalize), Stage 6 (process summary)",
@@ -761,8 +684,6 @@ class PipelineBoundarySemanticsTests(unittest.TestCase):
         )
 
     def test_inv4_tracker_approval_gate_flipped(self) -> None:
-        """Adverse-value mutation (codex round-9 P1): the Stage 6 SSOT block's
-        approval_gate flips to false — must fire."""
         block = self.mod.TRACKER_STAGE6_ENTRY
         self.assertIn(block, self.tracker)
         mutated = self.tracker.replace(
@@ -775,12 +696,8 @@ class PipelineBoundarySemanticsTests(unittest.TestCase):
             msg=f"errors: {errors}",
         )
 
-    # --- codex round-10 witnesses ---
 
     def test_inv4_tracker_status_enum_renamed(self) -> None:
-        """Adverse-value mutation (codex round-10 P1): the tracker renames
-        `skipped` in its status enum — the pinned decline wiring would then
-        be rejected by the consumer — must fire."""
         mutated = self.tracker.replace(
             '| status | "pending", "in_progress", "completed", "skipped", "blocked" |',
             '| status | "pending", "in_progress", "completed", "declined", "blocked" |',
@@ -802,8 +719,6 @@ class PipelineBoundarySemanticsTests(unittest.TestCase):
         )
 
     def test_inv4_tracker_stage6_dropped(self) -> None:
-        """Adverse-value mutation (codex round-3 P1): the state_tracker enum
-        reverts to '1'..'5' — must fire."""
         mutated = self.tracker.replace(
             '"1", "2", "2.5", "3", "4", "3p", "4p", "4.5", "5", "6"',
             '"1", "2", "2.5", "3", "4", "3p", "4p", "4.5", "5"',
@@ -821,11 +736,8 @@ class PipelineBoundarySemanticsTests(unittest.TestCase):
             msg=f"errors: {errors2}",
         )
 
-    # --- codex round-11 witnesses ---
 
     def test_inv4_skill_stage6_made_mandatory_in_section(self) -> None:
-        """Adverse-value mutation (codex round-11 P1): the SKILL Stage 6
-        section flips non-mandatory to mandatory — must fire."""
         mutated = self.skill.replace(
             "Stage 6 is non-mandatory — the user may decline it",
             "Stage 6 is mandatory — the user may not decline it",
@@ -850,9 +762,6 @@ class PipelineBoundarySemanticsTests(unittest.TestCase):
         )
 
     def test_inv4_skippable_label_flipped(self) -> None:
-        """Adverse-value mutation (codex round-11 P1): the `- Skippable:`
-        label flips to `- Non-Skippable:` — must fire (line-anchored pin
-        includes the label)."""
         mutated = self.orch.replace(
             "- Skippable: Stage 1 (deep-research, if user provides own bibliography)",
             "- Non-Skippable: Stage 1 (deep-research, if user provides own bibliography)",
@@ -865,8 +774,6 @@ class PipelineBoundarySemanticsTests(unittest.TestCase):
         )
 
     def test_inv4_handoff_destination_rerouted(self) -> None:
-        """Adverse-value mutation (codex round-11 P1): the handoff row's
-        first cell reroutes Stage 5 -> END — must fire."""
         mutated = self.orch.replace("| Stage 5 -> 6 | Final deliverables", "| Stage 5 -> END | Final deliverables")
         self.assertNotEqual(mutated, self.orch)
         errors = self._check(orch=mutated)
@@ -876,24 +783,16 @@ class PipelineBoundarySemanticsTests(unittest.TestCase):
         )
 
     def test_inv3_reset_iron_rule_names_entry_gate(self) -> None:
-        """The reset-boundary iron rule must scope its MANDATORY list to the
-        Stage 5 entry gate (codex round-11 P1) — enforced via the content
-        lock being on the state machine? No: the rule lives in the
-        orchestrator; verify the committed prose carries the scoped form."""
         self.assertIn(
             "MANDATORY checkpoints (Stage 2.5 / 4.5, review decisions, the Stage 5 entry gate) remain MANDATORY",
             self.orch,
         )
 
-    # --- content locks (round-11 endgame) ---
 
     def test_content_locks_baseline(self) -> None:
         self.assertEqual(self.mod.check_content_locks(), [])
 
     def test_content_lock_fires_on_any_byte_change(self) -> None:
-        """Any single-byte change to a locked reference doc must fire — this
-        closes the entire single-edit mutation class for the two
-        #528-central operative docs."""
         import hashlib
 
         for path in self.mod.CONTENT_LOCKS:
@@ -906,12 +805,8 @@ class PipelineBoundarySemanticsTests(unittest.TestCase):
                 msg=path,
             )
 
-    # --- scoping discipline ---
 
     def test_vocab_elsewhere_does_not_satisfy_section_check(self) -> None:
-        """Removing the vocabulary from the authority section must fire even
-        though the transitions table (outside the section) still carries the
-        same canonical string — section-scoped means section-scoped."""
         section = self._authority_section(self.sm)
         mutated_section = section.replace(
             "`finish` / `end` / `done` / `confirm`, or an unambiguous natural-language equivalent",
@@ -919,7 +814,7 @@ class PipelineBoundarySemanticsTests(unittest.TestCase):
         )
         self.assertNotEqual(section, mutated_section)
         mutated = self.sm.replace(section, mutated_section)
-        self.assertIn(self.mod.VOCAB_CANON, mutated)  # still present outside the section
+        self.assertIn(self.mod.VOCAB_CANON, mutated)
         errors = self._check(sm=mutated)
         self.assertTrue(
             any(e.startswith("invariant 4") and "acknowledgement-vocabulary" in e for e in errors),

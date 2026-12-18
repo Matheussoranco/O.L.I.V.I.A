@@ -1,4 +1,3 @@
-"""MetaLearner — SQLite outcome ledger with Laplace-smoothed win-rates."""
 
 from __future__ import annotations
 
@@ -14,7 +13,7 @@ def test_win_rate_laplace_smoothing():
     learner.record("ask", "math", True)
     learner.record("ask", "math", True)
     learner.record("ask", "math", False)
-    assert learner.win_rate("ask", "math") == (2 + 1) / (3 + 2)  # 0.6
+    assert learner.win_rate("ask", "math") == (2 + 1) / (3 + 2)
 
 
 def test_win_rate_unseen_uses_default():
@@ -39,7 +38,7 @@ def test_rank_strategies_orders_by_history():
     for _ in range(4):
         learner.record("ask", "loser", False)
     ranked = learner.rank_strategies("ask", ["loser", "unseen", "winner"])
-    assert ranked == ["winner", "unseen", "loser"]  # unseen 0.5 sits between
+    assert ranked == ["winner", "unseen", "loser"]
 
 
 def test_stats_aggregates_per_task_and_strategy():
@@ -54,7 +53,7 @@ def test_stats_aggregates_per_task_and_strategy():
 
 def test_persistence_across_instances():
     MetaLearner().record("ask", "math", True)
-    assert MetaLearner().win_rate("ask", "math") == (1 + 1) / (1 + 2)  # same isolated db
+    assert MetaLearner().win_rate("ask", "math") == (1 + 1) / (1 + 2)
 
 
 def test_get_meta_learner_is_a_singleton():

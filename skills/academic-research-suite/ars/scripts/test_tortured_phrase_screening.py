@@ -1,4 +1,3 @@
-"""Hermetic conformance and mutation tests for issue #660."""
 from __future__ import annotations
 
 import copy

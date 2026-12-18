@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Bounded mutation tests for the hermetic revision-claim-drift v2 guard (#679)."""
 
 from __future__ import annotations
 
@@ -35,7 +34,6 @@ def _copy_file(root: Path, relative: Path | str) -> None:
 
 
 def _mirror(tmp_path: Path) -> Path:
-    """Copy only the repository surfaces inspected by ``run_checks``."""
     root = tmp_path / "repo"
     shutil.copytree(REPO_ROOT / SUITE, root / SUITE)
     shutil.copytree(REPO_ROOT / FIXTURES, root / FIXTURES)
@@ -79,7 +77,6 @@ def _replace(path: Path, old: str, new: str) -> None:
 
 
 def _sync_v2_rubric(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Re-pin a deliberate rubric mutation so semantic guards are exercised."""
     rubric = root / SUITE / "adjudication_rubric_v2.md"
     digest = _digest(rubric)
     monkeypatch.setattr(guard, "V2_RUBRIC_SHA256", digest)
@@ -385,7 +382,6 @@ def test_canonical_claim_ladder_headings_are_load_bearing(
 def _future_bundle(
     tmp_path: Path, status: str = "machine_supported"
 ) -> tuple[Path, dict[str, Any], Path, Path]:
-    """Create a fully joined synthetic future row without executing an eval."""
     root = tmp_path / f"future-{status}"
     for relative in (
         MEASUREMENT_SCHEMA,

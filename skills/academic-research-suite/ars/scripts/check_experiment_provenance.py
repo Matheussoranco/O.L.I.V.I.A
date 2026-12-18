@@ -1,32 +1,4 @@
 #!/usr/bin/env python3
-"""Validate a Material Passport YAML's `experiment_provenance[]` entry SHAPE (#260).
-
-Usage: python scripts/check_experiment_provenance.py path/to/passport.yaml
-
-Standalone shape-only validator, mirroring scripts/check_repro_lock.py. It
-validates each experiment_provenance[] entry against
-shared/contracts/passport/experiment_provenance_entry.schema.json — which
-encodes the D6 well-formedness rules including the absent-key rule
-(negative_results / known_limitations MUST be present, value MAY be []; an
-absent key is malformed).
-
-This script does NOT run the cross-array EP/EA invariants (EP-INV-1..4,
-EA-INV-1..2 — experiment_id uniqueness, planned_experiment_ids resolution,
-declaration symmetry, alignment reference resolution). Those span multiple
-aggregates and live in scripts/check_claim_audit_consistency.py. The two
-scripts deliberately do not duplicate invariant logic.
-
-- Missing `experiment_provenance` key: OK, exit 0 (optional aggregate; a
-  passport may legitimately carry none). The cross-array consistency lint owns
-  the declaration<->provenance symmetry check (EP-INV-4), not this shape gate.
-- `experiment_provenance: null` or `[]`: OK, exit 0 (nothing to shape-check).
-- Any entry failing the schema: ERROR, exit 1.
-
-Exit codes:
-    0   no shape violations
-    1   one or more entries fail the entry schema
-    2   internal error (file not found / malformed YAML / schema missing)
-"""
 from __future__ import annotations
 
 import argparse
@@ -52,13 +24,9 @@ def _validator() -> Draft202012Validator:
 
 
 def validate_provenance(entries: object) -> list[str]:
-    """Validate each experiment_provenance[] entry against the entry schema.
-
-    Returns a list of human-readable error strings (empty == clean).
-    """
     errors: list[str] = []
     if entries is None:
-        return errors  # explicit null opt-out — nothing to shape-check
+        return errors
     if not isinstance(entries, list):
         return [
             f"experiment_provenance must be a list (or absent/null); got {type(entries).__name__}"

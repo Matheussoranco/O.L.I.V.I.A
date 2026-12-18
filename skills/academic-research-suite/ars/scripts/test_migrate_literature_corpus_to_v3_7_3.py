@@ -1,12 +1,4 @@
 #!/usr/bin/env python3
-"""#105 v3.7.3 contamination_signals backfill migration tool tests.
-
-Tests scripts/migrate_literature_corpus_to_v3_7_3.py — the CLI that
-backfills `contamination_signals` on pre-v3.7.3 literature_corpus[]
-entries per v3.7.3 spec §3.2 R-L3-2-B.
-
-Design: docs/design/2026-05-15-issue-105-contamination-signals-backfill-design.md
-"""
 from __future__ import annotations
 
 import sys
@@ -63,9 +55,6 @@ literature_corpus:
 
 
 def _make_ss_client(unmatched_for_keys=()):
-    """Build a mock SS client that returns no-match for the listed citation
-    keys (so the entry gets semantic_scholar_unmatched: true) and match
-    otherwise."""
     client = MagicMock()
     def lookup(entry):
         return {"matched": entry.get("citation_key") not in set(unmatched_for_keys)}
@@ -73,9 +62,6 @@ def _make_ss_client(unmatched_for_keys=()):
     return client
 
 
-# ============================================================================
-# Single-passport migration
-# ============================================================================
 class SinglePassportMigrationTest(unittest.TestCase):
     def test_dry_run_writes_no_file(self) -> None:
         with tempfile.TemporaryDirectory() as td:
@@ -91,10 +77,6 @@ class SinglePassportMigrationTest(unittest.TestCase):
             self.assertEqual(report["manual_unmatched_omitted"], 1)
 
     def test_patches_three_entries_per_emission_rules(self) -> None:
-        """Per spec §3.2: emit object on every non-skipped entry, even
-        when both signals are False (computed-and-clean is distinct from
-        not-computed). All 3 sample entries get the object; manual entry
-        omits the unmatched field."""
         with tempfile.TemporaryDirectory() as td:
             p = Path(td) / "passport.yaml"
             p.write_text(SAMPLE_PASSPORT_YAML)
@@ -106,20 +88,17 @@ class SinglePassportMigrationTest(unittest.TestCase):
             self.assertEqual(report["patched"], 3)
             doc = mig.load_passport(p)
             entries = doc["literature_corpus"]
-            # chen2024ai: arXiv 2024 → preprint=true; SS no-match → unmatched=true
             chen = entries[0]
             self.assertEqual(
                 chen["contamination_signals"],
                 {"preprint_post_llm_inflection": True, "semantic_scholar_unmatched": True},
             )
             self.assertIn("contamination_signals_backfilled_at", chen)
-            # smith2020old: Nature 2020 → preprint=false; SS match → unmatched=false
             smith = entries[1]
             self.assertEqual(
                 smith["contamination_signals"],
                 {"preprint_post_llm_inflection": False, "semantic_scholar_unmatched": False},
             )
-            # lopez2024manual: bioRxiv 2024 manual → preprint=true; unmatched OMITTED
             lopez = entries[2]
             self.assertEqual(
                 lopez["contamination_signals"],
@@ -128,8 +107,6 @@ class SinglePassportMigrationTest(unittest.TestCase):
             self.assertNotIn("semantic_scholar_unmatched", lopez["contamination_signals"])
 
     def test_idempotency_already_migrated_entry_skipped(self) -> None:
-        """Re-running on an already-migrated entry must not re-compute,
-        re-write, or update the backfilled_at timestamp."""
         with tempfile.TemporaryDirectory() as td:
             p = Path(td) / "passport.yaml"
             p.write_text(SAMPLE_PASSPORT_YAML)
@@ -147,11 +124,6 @@ class SinglePassportMigrationTest(unittest.TestCase):
             )
 
     def test_missing_venue_does_not_skip_entry(self) -> None:
-        """Codex R1-2 closure: venue is schema-optional. When absent,
-        Signal 1 correctly evaluates to False (venue not in PREPRINT_VENUES)
-        and emission proceeds — that's a defined computation, not half-
-        truth. Signal 2 (SS API) is still attempted. Skipping on venue
-        absence would prevent the migration from filling in usable data."""
         yaml_no_venue = """\
 origin_skill: deep-research
 literature_corpus:
@@ -178,10 +150,6 @@ literature_corpus:
             self.assertIn("semantic_scholar_unmatched", sig)
 
     def test_partial_fill_recovery_fills_unmatched_field(self) -> None:
-        """Codex R1-3 closure: a previous run hit API degradation and
-        wrote contamination_signals with only preprint_post_llm_inflection.
-        Re-running with a healthy API must fill in semantic_scholar_unmatched
-        without overwriting the original backfilled_at timestamp."""
         partial_yaml = """\
 origin_skill: deep-research
 literature_corpus:
@@ -213,18 +181,12 @@ literature_corpus:
                 entry["contamination_signals"],
                 {"preprint_post_llm_inflection": True, "semantic_scholar_unmatched": True},
             )
-            # Original timestamp preserved (no re-stamping on partial fill)
             self.assertEqual(
                 entry["contamination_signals_backfilled_at"],
                 "2026-05-15T10:30:00Z",
             )
 
     def test_partial_fill_without_provenance_sets_backfilled_at(self) -> None:
-        """Codex R5-1 closure: an ingest-time partial entry (v3.7.3
-        bibliography_agent wrote contamination_signals during S2
-        degradation) lacks backfilled_at. When the migration fills in
-        the missing field post-hoc, record provenance — otherwise the
-        post-hoc mutation is indistinguishable from ingest-time data."""
         ingest_partial_yaml = """\
 origin_skill: deep-research
 literature_corpus:
@@ -258,10 +220,6 @@ literature_corpus:
             self.assertIn("contamination_signals_backfilled_at", entry)
 
     def test_partial_fill_with_existing_provenance_preserves_timestamp(self) -> None:
-        """R5-1 closure (companion): when partial entry already has
-        backfilled_at (R1-3 case: prior migration run that hit API
-        degradation), DON'T overwrite — the original timestamp is the
-        canonical backfill record."""
         partial_with_ts = """\
 origin_skill: deep-research
 literature_corpus:
@@ -292,8 +250,6 @@ literature_corpus:
             )
 
     def test_verbose_emits_per_entry_decisions(self) -> None:
-        """Codex R3-2 closure: --verbose must produce per-entry lines on
-        stderr so users can audit what got patched / skipped / why."""
         import io
         from contextlib import redirect_stderr
         with tempfile.TemporaryDirectory() as td:
@@ -308,20 +264,12 @@ literature_corpus:
                     verbose=True,
                 )
             output = buf.getvalue()
-            # Per-entry citation_key tags surface for all 3 entries
             self.assertIn("chen2024ai", output)
             self.assertIn("smith2020old", output)
             self.assertIn("lopez2024manual", output)
             self.assertIn("patch", output)
 
     def test_partial_fill_with_persistent_api_degradation_records_omission_once(self) -> None:
-        """Codex R2-3 closure, amended by #511 Part A: when a partial entry's
-        missing field STILL cannot be computed (API still degraded), the merge
-        loop adds no signal — but the FIRST degraded run now records the
-        omission reason (a genuinely new fact on the entry:
-        contamination_signal_omissions.semantic_scholar_unmatched =
-        api_degraded), so it patches once. A SECOND degraded run adds nothing
-        (idempotent — the R2-3 no-re-patch guarantee, one field deeper)."""
         partial_yaml = """\
 origin_skill: deep-research
 literature_corpus:
@@ -343,7 +291,6 @@ literature_corpus:
             p = Path(td) / "passport.yaml"
             p.write_text(partial_yaml)
             before = p.read_text()
-            # Simulate API still degraded — SS lookup raises
             from contamination_signals import SemanticScholarUnavailable
             bad_client = MagicMock()
             bad_client.lookup.side_effect = SemanticScholarUnavailable("still down")
@@ -354,8 +301,6 @@ literature_corpus:
                 before, after, "first degraded run records the omission")
             self.assertIn("contamination_signal_omissions", after)
             self.assertIn("api_degraded", after)
-            # Re-run with the API still down: omission already recorded,
-            # nothing new — no re-patch, byte-identical passport.
             report2 = mig.migrate_passport(p, ss_client=bad_client, dry_run=False)
             after2 = p.read_text()
             self.assertEqual(report2["patched"], 0)
@@ -364,10 +309,6 @@ literature_corpus:
 
 
     def test_partial_fill_recovery_clears_stale_omission(self) -> None:
-        """#511 Part A recovery (codex R2 witness): a degraded first run
-        records the omission; a later run with a HEALTHY API computes the
-        signal and clears the stale omission — removing the clear call in
-        the migration must fail this test."""
         partial_yaml = """\
 origin_skill: deep-research
 literature_corpus:
@@ -401,10 +342,6 @@ literature_corpus:
                 "stale omission must be cleared once the signal computes")
 
     def test_manual_entry_with_only_preprint_signal_is_complete(self) -> None:
-        """A manual entry permanently omits semantic_scholar_unmatched
-        (per spec §3.2 + schema allOf rule #4). An object with only
-        preprint_post_llm_inflection on a manual entry is COMPLETE, not
-        partial — re-running must skip."""
         manual_yaml = """\
 origin_skill: deep-research
 literature_corpus:
@@ -431,9 +368,6 @@ literature_corpus:
             self.assertEqual(report["skipped_already_migrated"], 1)
 
     def test_insufficient_data_entry_skipped(self) -> None:
-        """An entry missing year cannot have Signal 1 computed reliably
-        (year is in the AND); migration tool skips and logs the reason
-        rather than emitting half-truth."""
         yaml_no_year = """\
 origin_skill: deep-research
 literature_corpus:
@@ -449,10 +383,6 @@ literature_corpus:
         with tempfile.TemporaryDirectory() as td:
             p = Path(td) / "passport.yaml"
             p.write_text(yaml_no_year)
-            # Note: schema-invalid passport — `year` is required. This test
-            # exercises the migration tool's defensive behavior, not the
-            # schema validator. Real corpora won't reach here, but if they
-            # do (e.g., user hand-edited their YAML), we degrade gracefully.
             report = mig.migrate_passport(
                 p, ss_client=_make_ss_client(), dry_run=False
             )
@@ -474,9 +404,6 @@ verification_status: VERIFIED
             self.assertEqual(report["patched"], 0)
 
 
-# ============================================================================
-# Directory-scan mode
-# ============================================================================
 class DirectoryScanTest(unittest.TestCase):
     def test_scan_dir_finds_yaml_files(self) -> None:
         with tempfile.TemporaryDirectory() as td:
@@ -491,8 +418,6 @@ class DirectoryScanTest(unittest.TestCase):
             )
 
     def test_scan_dir_is_non_recursive(self) -> None:
-        """Per design §4.2: directory scan finds *.yaml non-recursively.
-        A passport in a subdir is intentionally NOT discovered."""
         with tempfile.TemporaryDirectory() as td:
             d = Path(td)
             (d / "passport.yaml").write_text(SAMPLE_PASSPORT_YAML)
@@ -510,12 +435,9 @@ class DirectoryScanTest(unittest.TestCase):
             client = _make_ss_client(unmatched_for_keys=["chen2024ai"])
             agg = mig.migrate_directory(d, ss_client=client, dry_run=False)
             self.assertEqual(agg["files_processed"], 2)
-            self.assertEqual(agg["entries_patched"], 6)  # 3 per passport × 2
+            self.assertEqual(agg["entries_patched"], 6)
 
 
-# ============================================================================
-# Comment + key-order preservation (ruamel.yaml round-trip)
-# ============================================================================
 class RoundTripPreservationTest(unittest.TestCase):
     def test_comments_preserved_after_migration(self) -> None:
         yaml_with_comments = """\

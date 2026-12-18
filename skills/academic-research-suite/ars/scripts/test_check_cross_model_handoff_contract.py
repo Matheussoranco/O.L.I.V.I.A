@@ -1,8 +1,3 @@
-"""Mutation tests for check_cross_model_handoff_contract.py (#527).
-
-One failing witness per invariant branch, on in-memory mutations of the
-committed surfaces.
-"""
 import unittest
 from pathlib import Path
 
@@ -41,7 +36,6 @@ class HandoffContractLintTests(unittest.TestCase):
     def test_clean_contents_pass(self) -> None:
         self.assertEqual(self._check(), [])
 
-    # --- invariant 1: shared canonical section ---
 
     def test_shared_section_removed(self) -> None:
         mutated = self.shared.replace("### Cross-model handoff envelope (#527)", "### Handoff notes")
@@ -54,7 +48,6 @@ class HandoffContractLintTests(unittest.TestCase):
         self.assertTrue(any(e.startswith("invariant 1") for e in errors), msg=f"{errors}")
 
     def test_shared_agreement_routing_flipped(self) -> None:
-        """Adverse-value: agreement re-invokes the owner — must fire."""
         mutated = self.shared.replace(
             "does **not** re-invoke the owner", "re-invokes the owner for confirmation"
         )
@@ -62,7 +55,6 @@ class HandoffContractLintTests(unittest.TestCase):
         self.assertTrue(any(e.startswith("invariant 1") for e in errors), msg=f"{errors}")
 
     def test_shared_failsafe_softened(self) -> None:
-        """Adverse-value: malformed result coerced instead of unavailable."""
         mutated = self.shared.replace(
             "[CROSS-MODEL-ERROR: malformed_result]", "a best-effort repair"
         )
@@ -77,7 +69,6 @@ class HandoffContractLintTests(unittest.TestCase):
         errors = self._check(shared=mutated)
         self.assertTrue(any(e.startswith("invariant 1") for e in errors), msg=f"{errors}")
 
-    # --- invariant 2: owner emission pins ---
 
     def test_owner_fence_dropped(self) -> None:
         for path in self.mod.OWNERS:
@@ -90,8 +81,6 @@ class HandoffContractLintTests(unittest.TestCase):
             )
 
     def test_owner_header_typo_fires(self) -> None:
-        """codex round-1 P1: a checkpoint_knd typo in an owner's declaration
-        would emit malformed envelopes — must fire."""
         path = "academic-paper-reviewer/agents/editorial_synthesizer_agent.md"
         owners = dict(self.owners)
         owners[path] = owners[path].replace(
@@ -104,9 +93,6 @@ class HandoffContractLintTests(unittest.TestCase):
         )
 
     def test_owner_header_spellings_pinned(self) -> None:
-        """codex round-12 P1: correlation_id/owner_decision typos and a
-        wrong owner_agent value in an owner instruction must fire — each
-        would emit envelopes the normative parser rejects."""
         path = "academic-paper-reviewer/agents/editorial_synthesizer_agent.md"
         mutations = [
             ("a `correlation_id` you choose", "a `correlation_idd` you choose"),
@@ -134,8 +120,6 @@ class HandoffContractLintTests(unittest.TestCase):
         )
 
     def test_owner_payload_exclusion_inverted(self) -> None:
-        """codex round-2 P1: inverting the editorial payload exclusion would
-        leak the primary judgment into the transported payload — must fire."""
         path = "academic-paper-reviewer/agents/editorial_synthesizer_agent.md"
         owners = dict(self.owners)
         owners[path] = owners[path].replace(
@@ -149,8 +133,6 @@ class HandoffContractLintTests(unittest.TestCase):
         )
 
     def test_shared_data_minimization_dropped(self) -> None:
-        """codex round-4 P1 (boundary): the data-minimization rule flips to
-        permitting identity metadata — must fire."""
         mutated = self.shared.replace(
             "Sanitized also means data-minimized: strip personal names, affiliations, and private URLs not essential to the judgment",
             "Identity and location metadata may be included for context",
@@ -172,7 +154,6 @@ class HandoffContractLintTests(unittest.TestCase):
         self.assertTrue(any(e.startswith("invariant 1") for e in errors), msg=f"{errors}")
 
     def test_owner_consent_predicate_inverted(self) -> None:
-        """codex round-5 P1: flipping an owner's consent predicate must fire."""
         path = "academic-paper-reviewer/agents/editorial_synthesizer_agent.md"
         owners = dict(self.owners)
         owners[path] = owners[path].replace(
@@ -186,14 +167,11 @@ class HandoffContractLintTests(unittest.TestCase):
         )
 
     def test_orch_trigger_narrowed_to_v1_only(self) -> None:
-        """codex round-5 P1: the Mode-A trigger must stay any-version
-        (generous detection) — narrowing it must fire."""
         mutated = self.orch.replace("ANY version, detection is generous", "the v1 fence only")
         errors = self._check(orch=mutated)
         self.assertTrue(any(e.startswith("invariant 3") for e in errors), msg=f"{errors}")
 
     def test_owner_kind_swapped(self) -> None:
-        """Adverse-value: the DA owner claims enum_comparison — must fire."""
         path = "academic-paper-reviewer/agents/devils_advocate_reviewer_agent.md"
         owners = dict(self.owners)
         owners[path] = owners[path].replace("`expected_result: full_return`", "`expected_result: enum_comparison`")
@@ -203,11 +181,8 @@ class HandoffContractLintTests(unittest.TestCase):
             msg=f"errors: {errors}",
         )
 
-    # --- invariant 3: dispatcher consumer contract ---
 
     def test_orch_blindness_clause_dropped(self) -> None:
-        """codex round-11 P1: the dispatcher's never-forwarded clause flips
-        to full-envelope — must fire."""
         mutated = self.orch.replace(
             "the `owner_decision` header is never forwarded — blindness",
             "the full envelope is forwarded for context",
@@ -224,8 +199,6 @@ class HandoffContractLintTests(unittest.TestCase):
         self.assertTrue(any(e.startswith("invariant 3") for e in errors), msg=f"{errors}")
 
     def test_prose_enum_owner_rewired_to_full_return_fires(self) -> None:
-        """codex round-11 P1: each triple is pinned independently — flipping
-        an enum owner's result shape to full_return must fire."""
         mutated = self.shared.replace(
             "`design_freeze` (`research_architect_agent`) is `enum_comparison`",
             "`design_freeze` (`research_architect_agent`) is `full_return`",
@@ -245,8 +218,6 @@ class HandoffContractLintTests(unittest.TestCase):
         self.assertTrue(any(e.startswith("invariant 3") and "missing" in e for e in errors))
 
     def test_orch_recognition_demoted_to_deliverable(self) -> None:
-        """Adverse-value: the exact #527 drift risk — the dispatcher treats
-        the handoff as an ordinary deliverable — must fire."""
         mutated = self.orch.replace(
             "a transport request, never an ordinary deliverable",
             "an ordinary deliverable to be filed",
@@ -270,11 +241,8 @@ class HandoffContractLintTests(unittest.TestCase):
         errors = self._check(orch=mutated)
         self.assertTrue(any(e.startswith("invariant 3") for e in errors), msg=f"{errors}")
 
-    # --- invariant 4: prose enums follow the normative module ---
 
     def test_prose_triple_rewire_fires(self) -> None:
-        """codex round-10 P1: rewiring the shared kind/owner/result triple
-        must fail against the module-derived pins."""
         mutated = self.shared.replace(
             "`da_critique` (`devils_advocate_reviewer_agent`) is `full_return`",
             "`da_critique` (`research_architect_agent`) is `enum_comparison`",

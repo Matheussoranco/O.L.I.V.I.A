@@ -1,10 +1,4 @@
 #!/usr/bin/env python3
-"""Build a deterministic, pointer-only human-subjects packet manifest.
-
-This checker observes only explicitly inventoried regular files.  It does not
-scan a packet, interpret document prose, choose an authority, determine a
-review pathway, verify institutional acceptance, or grant authorization.
-"""
 from __future__ import annotations
 
 import argparse
@@ -21,13 +15,13 @@ from datetime import date
 from pathlib import Path, PurePosixPath
 from typing import Any, NoReturn
 
-try:  # Direct script execution puts scripts/ on sys.path.
+try:
     from resolve_human_subjects_authority import (
         ContractError,
         load_json,
         validate_resolved_context,
     )
-except ModuleNotFoundError:  # Package-style imports used by some test runners.
+except ModuleNotFoundError:
     from scripts.resolve_human_subjects_authority import (  # type: ignore[no-redef]
         ContractError,
         load_json,
@@ -261,7 +255,6 @@ def _digest(value: Any) -> str:
 
 
 def _semantic_inventory(inventory: dict[str, Any]) -> dict[str, Any]:
-    """Normalize arrays whose inventory meaning is explicitly order-insensitive."""
     normalized = copy.deepcopy(inventory)
     normalized["packet_responsibility_role_ids"].sort()
     for claim in normalized["waiver_or_exception_claims"]:
@@ -283,7 +276,6 @@ def _semantic_inventory(inventory: dict[str, Any]) -> dict[str, Any]:
 
 
 def validate_submission_packet_inventory(inventory: dict[str, Any]) -> None:
-    """Validate the closed submission-packet inventory contract."""
     root = _closed(
         inventory,
         "inventory",
@@ -469,7 +461,6 @@ def validate_submission_packet_inventory(inventory: dict[str, Any]) -> None:
 
 
 def _descriptor_flags(*, directory: bool) -> int:
-    """Return fail-closed POSIX flags for descriptor-relative packet access."""
     if (
         not DESCRIPTOR_RELATIVE_OPEN_SUPPORTED
         or not hasattr(os, "O_NOFOLLOW")
@@ -483,8 +474,6 @@ def _descriptor_flags(*, directory: bool) -> int:
     if directory:
         flags |= os.O_DIRECTORY
     elif hasattr(os, "O_NONBLOCK"):
-        # Prevent an inventoried FIFO or device from blocking before fstat can
-        # reject it. O_NONBLOCK has no effect on ordinary regular-file reads.
         flags |= os.O_NONBLOCK
     else:
         _fail("packet_root", "nonblocking safe packet access is unavailable")
@@ -500,7 +489,6 @@ def _open_directory_at(
     *,
     missing_ok: bool,
 ) -> int | None:
-    """Open one directory component without following it or any replacement."""
     try:
         opened = os.open(
             component,
@@ -527,7 +515,6 @@ def _open_directory_at(
 
 
 def _open_packet_root(packet_root: Path) -> int:
-    """Anchor an explicit packet root by walking every component by descriptor."""
     if ".." in packet_root.parts:
         _fail("packet_root", "must not contain dot-dot traversal")
     absolute = packet_root.absolute()
@@ -557,7 +544,6 @@ def _open_packet_root(packet_root: Path) -> int:
 
 
 def _open_explicit_regular_file(root_fd: int, relative_path: str) -> int | None:
-    """Open one named packet member relative to an anchored root descriptor."""
     parts = PurePosixPath(relative_path).parts
     contract_path = f"packet[{relative_path!r}]"
     try:
@@ -630,7 +616,6 @@ def _hash_explicit_file(file_fd: int, relative_path: str) -> tuple[str, int]:
 def _located_observation_reasons(
     artifact: dict[str, Any], observed_sha256: str, observed_size: int
 ) -> list[str]:
-    """Compare only inventory-owned byte and internal-structure declarations."""
     reasons: list[str] = []
     if observed_sha256 != artifact["declared_sha256"]:
         reasons.append("ARTIFACT_DIGEST_MISMATCH")
@@ -654,7 +639,6 @@ def _located_observation_reasons(
 def observe_submission_packet(
     inventory: dict[str, Any], packet_root: Path | str
 ) -> list[dict[str, Any]]:
-    """Observe exactly the regular files listed by a validated inventory."""
     validate_submission_packet_inventory(inventory)
     root = Path(packet_root)
     root_fd = _open_packet_root(root)
@@ -909,7 +893,6 @@ def _inventory_indexes(
     dict[tuple[str, str], list[str]],
     dict[str, dict[str, Any]],
 ]:
-    """Index bounded inventory joins once; entry expansion must never rescan it."""
     artifacts_by_id: dict[str, dict[str, Any]] = {}
     artifacts_by_evidence: dict[tuple[str, str], list[dict[str, Any]]] = {}
     evidence_ids_by_artifact_requirement: dict[tuple[str, str], list[str]] = {}
@@ -1324,14 +1307,10 @@ def build_submission_packet_manifest(
     registry: dict[str, Any] | None = None,
     resolved: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Build a manifest; a supplied authority triplet is replayed before dereference."""
     supplied = (context is not None, registry is not None, resolved is not None)
     if any(supplied) and not all(supplied):
         raise ContractError("context, registry, and resolved authority inputs are all-or-none")
 
-    # This replay is deliberately the first semantic operation on a complete
-    # authority triplet.  A failure stops before packet or authority pointers
-    # are dereferenced by this layer.
     if all(supplied):
         assert context is not None and registry is not None and resolved is not None
         validate_resolved_context(resolved, context, registry)
@@ -1363,8 +1342,6 @@ def build_submission_packet_manifest(
             inventory, context, registry, resolved, observations
         )
     else:
-        # Fail-closed states intentionally do not touch packet_root or follow
-        # registry pointers.  The empty observation digest proves that scope.
         observations = []
         entries = []
         excluded = []
@@ -2030,7 +2007,6 @@ def validate_submission_packet_manifest(
     registry: dict[str, Any] | None = None,
     resolved: dict[str, Any] | None = None,
 ) -> None:
-    """Validate self-digests and exact deterministic replay from all named inputs."""
     supplied = (context is not None, registry is not None, resolved is not None)
     if any(supplied) and not all(supplied):
         raise ContractError("context, registry, and resolved authority inputs are all-or-none")
@@ -2057,10 +2033,6 @@ def _md(value: Any) -> str:
         return "not provided"
     if isinstance(value, bool):
         return "true" if value else "false"
-    # Encode every ASCII punctuation mark as an entity. Markdown parses the
-    # entity as text before browsers decode its visible character, so an
-    # inventory path cannot create a link, image, HTML tag, code span, fence,
-    # table delimiter, or extension-specific attribute syntax.
     return "".join(
         f"&#{ord(character)};"
         if (
@@ -2075,7 +2047,6 @@ def _md(value: Any) -> str:
 
 
 def render_submission_packet_manifest(manifest: dict[str, Any]) -> str:
-    """Render a shape- and self-digest-validated trusted manifest carrier."""
     _validate_manifest_shape(manifest)
     administrative = manifest["administrative_status"]
     authorization = administrative["authorization_status"]
@@ -2281,9 +2252,6 @@ def main(argv: list[str] | None = None) -> int:
                 registry=registry,
                 resolved=resolved,
             )
-            # Compact canonical output stays within the same 8 MiB limit used
-            # by the strict JSON loader, preserving build -> validate/render
-            # round trips even at the exact boundary.
             _emit(_canonical_bytes(manifest).decode("utf-8"), args.output)
             return 0
 

@@ -1,4 +1,3 @@
-"""The package metadata must state the licence that LICENSE actually grants."""
 
 from __future__ import annotations
 
@@ -17,5 +16,4 @@ def test_declared_licence_matches_the_licence_file():
     assert re.search(r'^license = "AGPL-3\.0-only"$', pyproject, re.MULTILINE)
     assert re.search(r'^license-files = \["LICENSE", "LICENSES/\*"\]$', pyproject, re.MULTILINE)
     # PEP 639: an SPDX expression replaces the trove classifiers, which could
-    # otherwise contradict it.
     assert "License ::" not in pyproject

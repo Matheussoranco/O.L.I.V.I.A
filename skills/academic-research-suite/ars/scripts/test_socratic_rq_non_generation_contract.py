@@ -1,11 +1,3 @@
-"""Contract tests for Socratic research-question authorship boundaries.
-
-These are file-content tests: they pin the default non-generation fallback and
-the visible transition required before system-authored candidate questions.
-
-Run standalone:
-    python -m pytest scripts/test_socratic_rq_non_generation_contract.py -q
-"""
 from __future__ import annotations
 
 from pathlib import Path
@@ -35,7 +27,6 @@ def _between(text: str, start: str, end: str) -> str:
 
 
 def _contract_errors(documents: dict[str, str]) -> list[str]:
-    """Return cross-surface drift errors for mutation tests and baseline QA."""
     errors: list[str] = []
 
     for name, text in documents.items():

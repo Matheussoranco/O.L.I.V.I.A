@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Focused mutation tests for the #789 sealed bakeoff lifecycle."""
 
 from __future__ import annotations
 
@@ -728,8 +727,6 @@ def test_tree_rejects_new_unsealed_fixture_but_grandfathers_recorded_run(
         sealed.verify_tree(repo)
     assert failure.value.code == "UNSEALED_PROBE"
 
-    # The sole pre-#789 run is an explicit path allowlist, not a broad date
-    # exemption that a future campaign could imitate.
     repo2 = _init_repo(tmp_path / "legacy")
     legacy_rel = next(iter(sealed.LEGACY_PUBLIC_PROBE_PATHS))
     legacy_raw = (REPO / legacy_rel).read_bytes()

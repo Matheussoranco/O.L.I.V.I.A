@@ -1,11 +1,4 @@
 #!/usr/bin/env python3
-"""Offline-only execution envelope for #659.
-
-The command set creates and validates files. It has no provider transport,
-dispatch, probe, actor, subject, judge, or adjudicator execution path.
-Externally recorded transcripts may be ingested only after a separately held
-fresh authorization; this envelope never grants that authorization.
-"""
 from __future__ import annotations
 
 import argparse
@@ -230,11 +223,10 @@ ASSET_PATHS = (
 
 
 class EnvelopeError(RuntimeError):
-    """Closed no-call envelope failure."""
+    pass
 
 
 class StopViolation(EnvelopeError):
-    """A transcript event that permanently stops the run."""
 
     def __init__(self, code: str, detail: str):
         super().__init__(detail)
@@ -295,7 +287,6 @@ def _sha(raw: bytes) -> str:
 def _has_semantic_text(
     value: Any, *, allowed_categories: frozenset[str] = frozenset({"L", "N", "S"})
 ) -> bool:
-    """Require an NFKC-stable letter, number, or explicitly allowed symbol."""
     if not isinstance(value, str):
         return False
     normalized = unicodedata.normalize("NFKC", value)
@@ -316,7 +307,6 @@ def _require_identity_text(value: Any, label: str) -> None:
 
 
 def _hash_file_stable(path: Path) -> tuple[str, int]:
-    """Stream-hash an inventory file without imposing the transcript input cap."""
     try:
         if path.is_symlink() or not path.is_file():
             _fail(f"inventory entry must be a regular non-symlink file: {path}")
@@ -375,7 +365,6 @@ def _read_file(path: Path, *, limit: int = MAX_INPUT_BYTES) -> bytes:
 
 
 def _write_new(path: Path, raw: bytes, *, mode: int = 0o644) -> None:
-    """Publish complete bytes exclusively without ever exposing a partial target."""
     temporary: Path | None = None
     descriptor: int | None = None
     try:
@@ -397,8 +386,6 @@ def _write_new(path: Path, raw: bytes, *, mode: int = 0o644) -> None:
         os.fsync(descriptor)
         os.close(descriptor)
         descriptor = None
-        # A hard link is an atomic, exclusive publication: an existing target
-        # is never replaced and readers can only observe complete staged bytes.
         os.link(temporary, path, follow_symlinks=False)
         _fsync_directory(path.parent)
     except FileExistsError as exc:
@@ -416,15 +403,12 @@ def _write_new(path: Path, raw: bytes, *, mode: int = 0o644) -> None:
                 temporary.unlink()
                 _fsync_directory(temporary.parent)
             except OSError as exc:
-                # A complete target may already be published, but an orphaned
-                # staging name would violate the exact inventory contract.
                 raise EnvelopeError(
                     f"cannot remove unpublished atomic staging file {temporary}: {exc}"
                 ) from exc
 
 
 def _publish_stop_intent(path: Path, raw: bytes, staging_ref: str) -> Path:
-    """Publish to the primary or fallback slot from one durable hardlink alias."""
     staging = path.parent / staging_ref
     if staging.exists():
         if _read_file(staging, limit=MAX_STOP_INTENT_BYTES) != raw:
@@ -472,8 +456,6 @@ def _publish_stop_intent(path: Path, raw: bytes, staging_ref: str) -> Path:
             published = target
             break
         except OSError as exc:
-            # If directory fsync reported after a successful link, that linked
-            # slot is already the durable publication boundary.
             if target.exists():
                 try:
                     if (
@@ -494,8 +476,6 @@ def _publish_stop_intent(path: Path, raw: bytes, staging_ref: str) -> Path:
         staging.unlink()
         _fsync_directory(staging.parent)
     except OSError:
-        # The marker is already durable. The exact alias path and bytes are
-        # bound inside the marker and validated on every replay.
         pass
     return published
 
@@ -539,9 +519,6 @@ def _replace_json(
         os.replace(temporary, path)
         _fsync_directory(path.parent)
     except OSError as exc:
-        # Keep the complete content-addressed staging bytes. A stopped-state
-        # marker can replay this exact replacement; normal ingestion registers
-        # the surviving file as pre-stop evidence.
         raise EnvelopeError(
             f"cannot atomically replace {path}; complete staging preserved at "
             f"{temporary}: {exc}"
@@ -684,8 +661,6 @@ def _recover_completed_attempts(
 def _begin_ingestion_attempt(
     run_dir: Path, plan: dict[str, Any], plan_sha: str, manifest: dict[str, Any]
 ) -> None:
-    # Recover only already-accepted cells. No new external bytes are read until
-    # every prior journal transition is durable.
     _recover_completed_attempts(run_dir, plan, manifest)
     ingested = manifest["next_sequence_index"] - 1
     cell = plan["cells"][ingested]
@@ -2076,8 +2051,6 @@ def _record_stop(
                     raw_ref = candidate
                     raw_path = run_dir / raw_ref
                     break
-    # Attempt complete-byte publication before freezing the marker so any
-    # surviving atomic staging evidence can be hash-registered in its replay.
     raw_write_error: EnvelopeError | None = None
     try:
         _ensure_exact_new(raw_path, raw)
@@ -2165,8 +2138,6 @@ def _record_stop(
         raw_write_error = None
     except EnvelopeError as exc:
         raw_write_error = exc
-    # The marker is the irreversible boundary. If this replacement fails,
-    # every later load rejects retry and can replay the exact stopped state.
     _replace_json(
         run_dir / "ingestion-manifest.json",
         stopped_manifest,
@@ -2493,7 +2464,6 @@ def _blind_identifiers(plan: dict[str, Any]) -> set[str]:
 
 
 def _normalized_blind_text(text: str) -> str:
-    """Normalize compatibility forms and punctuation separators before matching."""
     normalized = unicodedata.normalize("NFKC", text).casefold()
     separated = "".join(
         " " if unicodedata.category(character)[0] in {"C", "P", "Z"} else character
@@ -2503,7 +2473,6 @@ def _normalized_blind_text(text: str) -> str:
 
 
 def _compact_blind_text(text: str) -> str:
-    """Remove spaces from the mark-safe screening projection."""
     return "".join(_blind_screen_text(text).split())
 
 
@@ -2515,18 +2484,10 @@ def _fold_blind_alphanumeric(source_character: str) -> str:
     )
     if visible:
         return visible
-    # Some compatibility letters decompose entirely to a separator plus a
-    # mark. Retain the original letter as an alphanumeric boundary sentinel.
     return source_character.casefold()
 
 
 def _blind_screen_text(text: str) -> str:
-    """Project text without allowing a mark to casefold into a letter.
-
-    Marks and format/control characters disappear. Punctuation and separators
-    become spaces so real word boundaries survive, while a matcher can still
-    allow those spaces between the characters of an obfuscated identifier.
-    """
     projected: list[str] = []
     for source_character in text:
         source_category = unicodedata.category(source_character)[0]
@@ -2535,15 +2496,11 @@ def _blind_screen_text(text: str) -> str:
         if source_category in {"P", "S", "Z"}:
             projected.append(" ")
             continue
-        # Compatibility punctuation created by one source L/N code point is
-        # not a real boundary. Keeping the source character atomic makes
-        # `ĿCell` and parenthesized-number forms remain adjacent to `Cell`.
         projected.append(_fold_blind_alphanumeric(source_character))
     return " ".join("".join(projected).split())
 
 
 def _joined_blind_text(text: str) -> str:
-    """Repair mark/format/punctuation splits while preserving real spacing."""
     projected: list[str] = []
     for source_character in text:
         source_category = unicodedata.category(source_character)[0]
@@ -2566,13 +2523,6 @@ def _contains_complete_normalized_identifier(text: str, identifier: str) -> bool
 
 
 def _contains_complete_compact_identifier(text: str, identifier: str) -> bool:
-    """Match an entire identifier despite inserted marks or separators.
-
-    Letter/number boundaries keep the compact comparison from turning ordinary
-    surrounding prose into a match. The separator expression operates on the
-    NFKD form so combining marks, format characters, punctuation, and spacing
-    cannot split the characters of a frozen identifier.
-    """
     compact = _compact_blind_text(identifier)
     return _contains_complete_compact_projection(_blind_screen_text(text), compact)
 
@@ -2937,8 +2887,6 @@ def _ensure_blind_exact(
         alias.unlink()
         _fsync_directory(alias.parent)
     except OSError:
-        # This complete alias is deterministic and hash-bound by blind-intent.
-        # It remains durable evidence and is exact-replayed on every load.
         pass
 
 

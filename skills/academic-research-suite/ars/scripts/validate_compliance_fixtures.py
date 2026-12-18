@@ -1,15 +1,4 @@
 #!/usr/bin/env python3
-"""Validate all compliance_report YAML fixtures against Schema 12.
-
-Loads each examples/compliance/fixture_*.yaml in-process and runs it
-through scripts.check_compliance_report.validate(). Exits 0 if every
-fixture validates; exits 1 on first failure or if no fixtures are found.
-
-Usage:
-  python scripts/validate_compliance_fixtures.py [fixture_dir]
-
-Default fixture_dir: examples/compliance (relative to repo root).
-"""
 from __future__ import annotations
 
 import argparse

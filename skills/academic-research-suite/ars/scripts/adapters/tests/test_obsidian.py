@@ -1,4 +1,3 @@
-"""Tests for scripts/adapters/obsidian.py."""
 from pathlib import Path
 import subprocess
 import sys
@@ -82,7 +81,6 @@ def test_obsidian_dir_skipped(tmp_path, load_yaml):
 
 
 def test_convention_a_source_pointer_is_obsidian_uri(tmp_path, load_yaml):
-    """source_pointer for Convention A must be an obsidian:// URI (deterministic, not file://)."""
     vault = tmp_path / "myvault"
     vault.mkdir()
     (vault / "paper.md").write_text(
@@ -101,7 +99,6 @@ def test_convention_a_source_pointer_is_obsidian_uri(tmp_path, load_yaml):
 
 
 def test_convention_b_source_pointer_is_obsidian_uri(tmp_path, load_yaml):
-    """source_pointer for Convention B (Karpathy-style) must also be obsidian:// URI."""
     vault = tmp_path / "mybvault"
     vault.mkdir()
     (vault / "jones2022review.md").write_text(
@@ -129,12 +126,8 @@ def test_deterministic_output(tmp_path, load_yaml, clean_timestamps):
     assert clean_timestamps(load_yaml(r1)) == clean_timestamps(load_yaml(r2))
 
 
-# ---------------------------------------------------------------------------
-# P1 — year coercion + authors type validation
-# ---------------------------------------------------------------------------
 
 def test_year_leading_4_digit_string_accepted(tmp_path, load_yaml):
-    """Convention A: year='2024-01' (leading-year string) is accepted; year extracted as 2024."""
     vault = tmp_path / "v"
     vault.mkdir()
     (vault / "leading_year.md").write_text(
@@ -151,7 +144,6 @@ def test_year_leading_4_digit_string_accepted(tmp_path, load_yaml):
 
 
 def test_year_unparseable_is_rejected(tmp_path, load_yaml):
-    """Convention A: year='not-a-year' (non-numeric string) must be rejected with year_unparseable."""
     vault = tmp_path / "v"
     vault.mkdir()
     (vault / "bad_year.md").write_text(
@@ -171,7 +163,6 @@ def test_year_unparseable_is_rejected(tmp_path, load_yaml):
 
 
 def test_authors_string_parsed_via_semicolon(tmp_path, load_yaml):
-    """Convention A: authors as a bare string 'Smith, J; Lee, K' must be parsed into CSL list."""
     vault = tmp_path / "v"
     vault.mkdir()
     (vault / "str_authors.md").write_text(
@@ -191,7 +182,6 @@ def test_authors_string_parsed_via_semicolon(tmp_path, load_yaml):
 
 
 def test_authors_wrong_type_is_rejected(tmp_path, load_yaml):
-    """Convention A: authors=42 (invalid type) must be rejected with authors_unparseable."""
     vault = tmp_path / "v"
     vault.mkdir()
     (vault / "bad_authors.md").write_text(
@@ -209,12 +199,8 @@ def test_authors_wrong_type_is_rejected(tmp_path, load_yaml):
     assert rejection["rejected"][0]["reason"] == "authors_unparseable"
 
 
-# ---------------------------------------------------------------------------
-# P2-A — duplicate citekey disambiguation
-# ---------------------------------------------------------------------------
 
 def test_duplicate_citekey_convention_a_disambiguated(tmp_path, load_yaml):
-    """Two Convention A notes with identical citekeys must both be accepted with suffix disambiguation."""
     vault = tmp_path / "v"
     vault.mkdir()
     (vault / "note1.md").write_text(
@@ -236,12 +222,8 @@ def test_duplicate_citekey_convention_a_disambiguated(tmp_path, load_yaml):
     assert "smith2024a" in keys
 
 
-# ---------------------------------------------------------------------------
-# P2-B — malformed YAML frontmatter
-# ---------------------------------------------------------------------------
 
 def test_malformed_yaml_frontmatter_rejected(tmp_path, load_yaml):
-    """File starting with '---' but containing invalid YAML must be rejected, not fall through to Convention B."""
     vault = tmp_path / "v"
     vault.mkdir()
     (vault / "malformed.md").write_text(
@@ -261,12 +243,8 @@ def test_malformed_yaml_frontmatter_rejected(tmp_path, load_yaml):
     assert rej["source"] == "malformed.md"
 
 
-# ---------------------------------------------------------------------------
-# P3 — additional coverage
-# ---------------------------------------------------------------------------
 
 def test_empty_file_rejected(tmp_path, load_yaml):
-    """Empty .md file must be rejected (no frontmatter, no body, no title/authors/year)."""
     vault = tmp_path / "v"
     vault.mkdir()
     (vault / "empty.md").write_text("", encoding="utf-8")
@@ -281,7 +259,6 @@ def test_empty_file_rejected(tmp_path, load_yaml):
 
 
 def test_empty_frontmatter_only_rejected(tmp_path, load_yaml):
-    """File with only '---\\n---\\n' (empty frontmatter, no body) must be rejected."""
     vault = tmp_path / "v"
     vault.mkdir()
     (vault / "empty_fm.md").write_text("---\n---\n", encoding="utf-8")
@@ -294,7 +271,6 @@ def test_empty_frontmatter_only_rejected(tmp_path, load_yaml):
 
 
 def test_source_pointer_url_encoding_for_spaces(tmp_path, load_yaml):
-    """Vault name and filename with spaces must produce valid percent-encoded obsidian:// URI."""
     vault = tmp_path / "My KB"
     vault.mkdir()
     (vault / "Chen 2024.md").write_text(
@@ -313,7 +289,6 @@ def test_source_pointer_url_encoding_for_spaces(tmp_path, load_yaml):
 
 
 def test_all_rejected_corpus_produces_empty_passport(tmp_path, load_yaml):
-    """All-rejected corpus: passport has empty literature_corpus, rejection_log is populated."""
     vault = tmp_path / "v"
     vault.mkdir()
     (vault / "only_invalid.md").write_text(
@@ -331,7 +306,6 @@ def test_all_rejected_corpus_produces_empty_passport(tmp_path, load_yaml):
     assert rejection["summary"]["total_rejected"] >= 1
 
 
-# --- v3.10 venue_type frontmatter declaration (spec §3 PR-B item 13) ---
 
 def _import_obsidian():
     import importlib.util
@@ -349,10 +323,7 @@ def test_obsidian_declare_venue_type_valid_frontmatter():
 
 def test_obsidian_declare_venue_type_invalid_or_absent():
     o = _import_obsidian()
-    # Invalid enum value → unknown/unknown (never guessed).
     assert o.declare_venue_type({"venue_type": "not-a-real-type"}) == ("unknown", "unknown")
-    # Absent → unknown/unknown.
     assert o.declare_venue_type({}) == ("unknown", "unknown")
     assert o.declare_venue_type(None) == ("unknown", "unknown")
-    # Explicit unknown → unknown/unknown (provenance unknown, not user_declared).
     assert o.declare_venue_type({"venue_type": "unknown"}) == ("unknown", "unknown")

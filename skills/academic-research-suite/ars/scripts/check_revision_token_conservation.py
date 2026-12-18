@@ -1,39 +1,4 @@
 #!/usr/bin/env python3
-"""Deterministic token-conservation audit between revision rounds (#570).
-
-Compares the multisets of numeric tokens, citation tokens
-(`<!--ref:-->` / `<!--anchor:-->` markers, bracketed groups, author-year
-parentheticals), and optional protected terms between a source text and
-its revision — either as a plain pair of drafts or per-op against a #390
-revision patch document, attributing every delta to the op's
-`roadmap_item_ids` and rendering `ADV-REV-<n>` advisory rows.
-
-Contract boundaries (issue #570):
-
-  - **Advisory, not a gate.** A delta is not a violation — the Revision
-    Roadmap may authorize it. The checker surfaces every delta with its
-    claimed roadmap items so the round checkpoint can judge; default exit
-    is 0 regardless of deltas (`--strict` exits 1 on any delta, for
-    fixtures and tests).
-  - **Necessary but not sufficient.** Exact-token conservation cannot see
-    negation, comparison direction, modality, causal strength, citation
-    attachment, or paraphrase-level meaning change. Those stay with the
-    LLM/human audit layers; a conserved result must never be presented as
-    a semantic-fidelity guarantee.
-  - **Fold before split.** The whole text is Unicode-normalized (NFKC +
-    dash/minus folding) BEFORE any tokenization, so a fullwidth or
-    homoglyph respelling can neither smuggle a changed value past the
-    comparison nor false-flag an unchanged one (the #524 ordering
-    lesson).
-  - Tokens are compared verbatim after folding: `612,418` → `612418` is
-    a reported delta, not a silent reformat — formatting changes are for
-    the checkpoint to wave through, not for the checker to forgive.
-
-Mechanism shape borrowed from Yila-AI/sci-ssci-skills
-(`sci-ssci-polishing`, `scripts/check_invariants.py`), extended with
-marker-aware citation tokens, patch-mode attribution, and fold-before-
-split normalization.
-"""
 from __future__ import annotations
 
 import argparse
@@ -48,25 +13,8 @@ if __package__ in (None, ""):  # pragma: no cover - direct CLI invocation
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
-# Canonical ref-marker grammar (scripts/verify_submission_package.py,
-# pipeline_orchestrator_agent.md L3-1): the finalizer resolves a bare
-# <!--ref:slug--> into 0/1/2-status-token + optional policy_hash forms, and
-# revision reruns run on already-resolved drafts. Key the citation multiset on
-# the SLUG alone — status/suffix tokens are derived metadata, not writer
-# content — so bare↔resolved churn is not a spurious delta and a DROPPED
-# resolved marker still surfaces (matching only the bare shape would let it
-# vanish under COMMENT_RE, the exact miss this checker exists to prevent).
 REF_MARKER_RE = re.compile(r"<!--ref:([A-Za-z][A-Za-z0-9_:-]*)(?:\s[^>]*)?-->")
 ANCHOR_MARKER_RE = re.compile(r"<!--(anchor:[^>]+?)-->")
-# Sign attaches only when preceded by start/whitespace/([/=/:/,/; — never
-# between digits, so `0.58-0.92` stays two unsigned range endpoints while
-# `β = -0.45`, `CI [-0.45, ...]`, and a comma-led `-1.3` keep their sign.
-# Letter-adjacent embedded digits (H2, Model-A7, T0, v2.7.10a) are identifier
-# fragments — entity-layer tokens for `--protected-terms`, not prose numbers —
-# so the unsigned branch excludes them with an explicit [A-Za-z] guard (NOT
-# \w: CJK-adjacent numbers like 共612名 must still count). A scientific
-# exponent (`6.02e23`, `1.2E-5`) is part of the token, so `6.02e23`→`6.02e24`
-# is a delta, not a truncation to a conserved `6.02`.
 _MANTISSA = r"(?:\d+(?:,\d{3})*(?:\.\d+)?|\.\d+)"
 _EXPONENT = r"(?:[eE][-+]?\d+)?"
 NUMBER_RE = re.compile(
@@ -74,12 +22,6 @@ NUMBER_RE = re.compile(
     rf"|(?<![A-Za-z\d.]){_MANTISSA}{_EXPONENT}%?"
 )
 SQUARE_CITATION_RE = re.compile(r"\[(?:\d+[-,;\s]*)+\]")
-# Parenthetical author-year: `(Li & Chen, 2023)`. Also capture an optional
-# NARRATIVE author phrase immediately preceding a bare `(year)` —
-# `Smith (2020)`, `Okonkwo and Vidal (2021)`, `Al-Masri et al. (2019)` — so a
-# `Smith`→`Jones` swap that keeps the same year and the same ref marker still
-# surfaces as a citation delta. The author phrase is capitalized-word runs
-# joined by `&` / `and` / `et al.`; the year alone is the parenthetical form.
 _NARRATIVE_AUTHOR = (
     r"(?:[A-Z][\w'’-]+(?:\s+(?:&|and|et\s+al\.?)\s*)?)+"
     r"(?:\s+et\s+al\.?)?\s+"
@@ -92,7 +34,6 @@ _DASH_FOLD = str.maketrans({"–": "-", "—": "-", "−": "-"})
 
 
 def normalize_text(text: str) -> str:
-    """NFKC + dash/minus folding over the WHOLE text, before any split."""
     return unicodedata.normalize("NFKC", text).translate(_DASH_FOLD)
 
 
@@ -108,7 +49,7 @@ def extract_citation_tokens(text: str) -> Counter:
     normalized = normalize_text(text)
     tokens: Counter = Counter()
     for m in REF_MARKER_RE.finditer(normalized):
-        tokens[f"ref:{m.group(1)}"] += 1  # keyed on slug, status tokens ignored
+        tokens[f"ref:{m.group(1)}"] += 1
     for m in ANCHOR_MARKER_RE.finditer(normalized):
         tokens[m.group(1)] += 1
     prose = _prose(normalized)
@@ -119,7 +60,6 @@ def extract_citation_tokens(text: str) -> Counter:
 
 
 def protected_term_counts(text: str, protected_terms) -> Counter:
-    """Case-sensitive counts with word boundaries on alphanumeric edges."""
     normalized = normalize_text(text)
     counts: Counter = Counter()
     for term in protected_terms:

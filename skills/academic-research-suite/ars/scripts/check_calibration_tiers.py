@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Static contract for bounded reviewer calibration tiers."""
 from __future__ import annotations
 
 import argparse
@@ -85,9 +84,6 @@ WORKFLOW_WITNESSES = (
     "apparent metadata match cannot upgrade the live status",
 )
 
-# These clauses are non-numeric safety boundaries. They deliberately remain
-# independent of the categorical calibration/reporting contract above: removing
-# numeric scoring must never remove transport, isolation, or retry guards.
 CROSS_MODEL_WITNESSES = {
     "homogeneous calibration transport": (
         "Calibration transport exception (#611 — non-sprint, attempt-atomic)",
@@ -190,7 +186,6 @@ def check(root: Path) -> tuple[list[str], bool]:
                 f"{PROTOCOL}: overstated cross-replicate freshness claim {forbidden!r}"
             )
 
-    # A score-to-decision mapping must never be smuggled into calibration mode.
     if re.search(
         r"(?i)(?:>=|≥)\s*80.{0,30}accept|65\s*[-–]\s*79.{0,30}minor|"
         r"50\s*[-–]\s*64.{0,30}major|(?:<|below)\s*50.{0,30}reject",
@@ -198,9 +193,6 @@ def check(root: Path) -> tuple[list[str], bool]:
     ):
         errors.append(f"{PROTOCOL}: fixed score-to-decision mapping is prohibited")
 
-    # The current live producer is not profile-applying. An apparent match is
-    # therefore never a condition for upgrading either the reviewer report or
-    # Schema 6 package.
     for rel in (PEER_REVIEWER, WORKFLOW):
         if re.search(
             r"(?is)calibration_status:\s*NOT_CALIBRATED.{0,160}\bunless\b",

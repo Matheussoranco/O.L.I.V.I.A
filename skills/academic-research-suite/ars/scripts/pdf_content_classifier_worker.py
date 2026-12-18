@@ -1,16 +1,3 @@
-"""Isolated optional PDF content-classifier worker.
-
-This process is the only place that imports or invokes ``pdf_inspector``.  It
-receives the exact bytes already hashed by ``pdf_read_preflight.py`` on stdin
-and emits one small, closed JSON object on stdout.  Any native panic, abort, or
-segmentation fault is therefore contained to this child and interpreted by the
-parent as an unavailable advisory signal.
-
-The worker deliberately never emits the upstream classifier's free-form
-``pdf_type`` or exception text on stdout.  Bounded exception detail is written
-only to stderr, which the parent discards unless the operator explicitly asks
-for a separate local diagnostic file.
-"""
 
 from __future__ import annotations
 
@@ -50,11 +37,6 @@ def _unavailable(reason: str) -> dict[str, Any]:
 
 
 def _operator_detail(exc: BaseException) -> None:
-    # This stream is never copied into the prompt-facing sidecar.  Bound bytes
-    # before writing so even a hostile exception string cannot flood the pipe.
-    # Rendering the diagnostic must never replace the closed stdout result with
-    # another crash: third-party exceptions can have a broken __str__, and
-    # stderr can disappear while handling the original failure.
     try:
         try:
             detail = str(exc)
@@ -117,9 +99,6 @@ def _normalize_result(classified: Any) -> dict[str, Any]:
         return _unavailable("INVALID_CLASSIFIER_RESULT")
 
     pages.sort()
-    # Do not expose an open upstream enum.  The one positively recognized
-    # state is text_based with no OCR pages; every other non-empty upstream
-    # type is conservatively reduced to the closed OCR_RECOMMENDED advisory.
     classification = (
         "TEXT_AVAILABLE"
         if raw_pdf_type == "text_based" and not pages
@@ -164,8 +143,6 @@ def main() -> int:
     try:
         normalized = _normalize_result(classified)
     except BaseException as exc:
-        # Final adapter backstop: a future normalization branch must not let a
-        # malformed third-party object escape the closed stdout contract.
         _operator_detail(exc)
         normalized = _unavailable("INVALID_CLASSIFIER_RESULT")
     _emit(normalized)

@@ -1,8 +1,3 @@
-"""Study planning — a week-by-week curriculum with an offline scaffold.
-
-The scaffold follows a standard pedagogy arc (foundations → core → practice →
-review/capstone) so even without a model the plan is a usable starting frame.
-"""
 
 from __future__ import annotations
 
@@ -77,7 +72,6 @@ def make_study_plan(
     hours_per_week: float = 5.0,
     client: LLMClient | None = None,
 ) -> StudyPlan:
-    """Build a ``weeks``-long study plan for ``topic``."""
     client = client or get_client()
     weeks = max(1, int(weeks))
 
@@ -125,7 +119,6 @@ def make_study_plan(
 
 
 def plan_to_markdown(plan: StudyPlan) -> str:
-    """Render a StudyPlan as readable markdown."""
     lines = [f"# Study plan: {plan.topic}", ""]
     if plan.goal:
         lines += [f"**Goal:** {plan.goal}", ""]

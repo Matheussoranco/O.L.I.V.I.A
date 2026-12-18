@@ -1,8 +1,3 @@
-"""Popperian critique — symbolic structural checks first, LLM review second.
-
-The symbolic checks run offline and gate revision on their own; the LLM
-critic (when available) adds depth but can never *remove* a symbolic finding.
-"""
 
 from __future__ import annotations
 
@@ -114,7 +109,6 @@ def critique_research(
     analyses: list[AnalysisResult],
     client: LLMClient | None = None,
 ) -> tuple[str, bool]:
-    """Review one research cycle; returns ``(critique_markdown, needs_revision)``."""
     client = client or get_client("strong")
     findings = _symbolic_findings(hypotheses, experiments, analyses)
     needs_revision = bool(findings)

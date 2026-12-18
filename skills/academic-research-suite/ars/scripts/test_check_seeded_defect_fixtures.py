@@ -1,11 +1,3 @@
-"""Mutation tests for check_seeded_defect_fixtures.py (#574/#610 v0.2).
-
-Runs the checker against a synthetic fixture tree (never the real one, so the
-tests stay hermetic) and asserts each invariant actually fires.
-
-Run standalone:
-    python -m unittest scripts/test_check_seeded_defect_fixtures.py -v
-"""
 from __future__ import annotations
 
 import json
@@ -373,14 +365,12 @@ class SeededDefectCheckerTest(unittest.TestCase):
             d["defect_count"] = 2
 
         ms = self.root / "manuscripts" / "ms01_quant_defective.md"
-        # keep anchor unique-count valid for the second row by making it a
-        # distinct anchor that also appears once
         second = "a second distinct anchor phrase appearing exactly once in this file"
         ms.write_text(ms.read_text(encoding="utf-8") + f"\n{second}\n", encoding="utf-8")
 
         def mutate(d):
             row = dict(d["defects"][0])
-            row["defect_id"] = "SD-01"  # duplicate id
+            row["defect_id"] = "SD-01"
             row["anchor_quote"] = second
             d["defects"].append(row)
             d["defect_count"] = 2

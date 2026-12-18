@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Fail-closed recovery tests for #616 resume-from-bundle."""
 from __future__ import annotations
 
 import json
@@ -241,8 +240,6 @@ def test_resume_refuses_a_bundle_at_an_undeclared_location(
 
 
 def test_resume_accepts_an_extraction_retry_ledger(tmp_path, monkeypatch):
-    # #610 step 5: the extraction retry class round-trips through recovery
-    # like the phase1 class, with its own record list.
     work = tmp_path / "work"
     malformed = "Let me extract first.\n\n" + fixtures.EXTRACTION_TEXT
     result, bundle = harness.dispatch_panel(
@@ -269,18 +266,12 @@ def test_resume_accepts_an_extraction_retry_ledger(tmp_path, monkeypatch):
 
 
 def test_resume_refuses_a_tampered_receipts_artifact(tmp_path, monkeypatch):
-    # security round 1, P2-5: the calculator is deterministic, so recovery
-    # re-derives the receipts from the gate-passed extraction and refuses
-    # a receipts artifact that disagrees.
     work, bundle = _failed_emission(tmp_path, monkeypatch)
     receipts = bundle.root / harness.RECEIPTS_ARTIFACT
     tampered = receipts.read_text(encoding="utf-8").replace(
         "no_recomputable_statistics:", "no_recomputable_statistics: edited"
     )
     receipts.write_text(tampered, encoding="utf-8")
-    # The sha256 tree manifest catches a naive tamper first; refresh it in
-    # the recovery state so THIS test proves the deeper layer — content
-    # tied to the extraction, not to a rewritable manifest.
     state_path = bundle.root / harness.RECOVERY_STATE_FILE
     state = json.loads(state_path.read_text(encoding="utf-8"))
     from scripts import _e4_evidence as e4_evidence
@@ -294,9 +285,6 @@ def test_resume_refuses_a_tampered_receipts_artifact(tmp_path, monkeypatch):
 
 
 def test_resume_requires_the_identity_gate_witness(tmp_path, monkeypatch):
-    # security round 1, P2-5: with the calculator stage in the ledger, a
-    # methodology Phase 2 gate log without the RECEIPT-IDENTITY witness is
-    # not evidence the contract's identity gate ran.
     work, bundle = _failed_emission(tmp_path, monkeypatch)
     gate = bundle.root / "methodology.phase2.a1.gate.log"
     text = gate.read_text(encoding="utf-8")

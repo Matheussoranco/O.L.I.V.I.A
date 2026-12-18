@@ -1,11 +1,4 @@
 #!/usr/bin/env python3
-"""Resolve explicit human-subjects authority profiles without inferring jurisdiction.
-
-The runtime is standard-library-only.  It reads only the paths named on the
-command line, performs closed-contract and cross-row validation, and emits a
-pointer-only applicability trace.  It is not a legal, compliance, pathway,
-readiness, exemption, or authorization engine.
-"""
 from __future__ import annotations
 
 import argparse
@@ -34,7 +27,7 @@ MAX_AST_NODES = 512
 
 
 class ContractError(ValueError):
-    """An input violates the closed V1 contract."""
+    pass
 
 
 def _fail(path: str, message: str) -> NoReturn:
@@ -335,7 +328,6 @@ def evaluate_predicate(
     facts: Any,
     definitions: dict[str, dict[str, Any]] | None = None,
 ) -> tuple[str, list[dict[str, Any]]]:
-    """Evaluate one closed predicate under Strong Kleene three-valued logic."""
     fact_rows = _fact_map(facts)
     if definitions is not None:
         _validate_predicate(predicate, definitions, "predicate")
@@ -1076,7 +1068,6 @@ def validate_resolved_context(
     context: dict[str, Any],
     registry: dict[str, Any],
 ) -> None:
-    """Validate a serialized result by deterministic replay against named inputs."""
     if not isinstance(output, dict):
         _fail("resolved", "must be an object")
     if set(output) != {

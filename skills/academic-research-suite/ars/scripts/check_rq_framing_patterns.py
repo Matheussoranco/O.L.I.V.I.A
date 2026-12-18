@@ -1,10 +1,4 @@
 #!/usr/bin/env python3
-"""Calibration checker for the #257 Socratic wording-pattern advisory.
-
-The detector is intentionally lexical and conservative. It is not a novelty
-model and does not judge research quality; it only checks whether a proposed RQ
-uses one of the common surface shells documented in the Socratic mentor prompts.
-"""
 from __future__ import annotations
 
 import argparse

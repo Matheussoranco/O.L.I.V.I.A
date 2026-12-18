@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Shared filesystem primitives for the E4 evidence boundary (#616)."""
 from __future__ import annotations
 
 import hashlib
@@ -9,7 +8,7 @@ from pathlib import Path
 
 
 class EvidencePathError(ValueError):
-    """An evidence path is missing, redirected, or not a plain file/tree."""
+    pass
 
 
 def sha256_file(path: Path) -> str:
@@ -21,7 +20,6 @@ def sha256_file(path: Path) -> str:
 
 
 def lexical_path(path: Path) -> Path:
-    """Absolute lexical normalization without following symlinks."""
     return Path(os.path.abspath(os.path.normpath(os.fspath(path))))
 
 
@@ -34,7 +32,6 @@ def within(path: Path, root: Path) -> bool:
 
 
 def assert_no_symlink_components(path: Path, root: Path) -> None:
-    """Reject every symlink from ``root`` down to ``path`` inclusive."""
     root = lexical_path(root)
     path = lexical_path(path)
     try:
@@ -81,7 +78,6 @@ def assert_plain_directory(path: Path, root: Path) -> None:
 
 
 def tree_manifest(root: Path, *, exclude: set[str] | None = None) -> list[dict]:
-    """Return a stable path/type/hash manifest without following links."""
     root = lexical_path(root)
     assert_plain_directory(root, root)
     excluded = exclude or set()

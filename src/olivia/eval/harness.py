@@ -1,9 +1,3 @@
-"""Evaluation primitives: cases, metrics, suite registry, gates, reporting.
-
-The harness is deliberately dependency-free and offline-first.  A suite is any
-callable ``(client) -> SuiteReport``; it must never raise for a missing model,
-only report ``skipped`` with a reason.
-"""
 
 from __future__ import annotations
 
@@ -22,11 +16,6 @@ Outcome = Literal["correct", "wrong", "abstain", "skipped"]
 
 @dataclass
 class CaseResult:
-    """One scored eval case.
-
-    ``wrong`` and ``abstain`` are kept apart on purpose: a confidently wrong
-    answer is a worse failure than an honest "I cannot solve this".
-    """
 
     id: str
     outcome: Outcome = "abstain"
@@ -40,7 +29,6 @@ class CaseResult:
 
 @dataclass
 class Metric:
-    """A single measured number, with the sample size that produced it."""
 
     name: str
     value: float
@@ -53,7 +41,6 @@ class Metric:
 
 @dataclass
 class SuiteReport:
-    """Everything one suite measured."""
 
     suite: str
     metrics: list[Metric] = field(default_factory=list)
@@ -72,7 +59,6 @@ class SuiteReport:
 
 @dataclass
 class EvalRun:
-    """A full run over one or more suites."""
 
     reports: list[SuiteReport] = field(default_factory=list)
     llm_backend: str = "none"
@@ -81,7 +67,6 @@ class EvalRun:
         return next((r for r in self.reports if r.suite == suite), None)
 
     def flat_metrics(self) -> dict[str, float]:
-        """``{'suite.metric': value}`` — the form gates are written against."""
         flat: dict[str, float] = {}
         for report in self.reports:
             if report.skipped:
@@ -92,7 +77,6 @@ class EvalRun:
 
 
 def ratio(numerator: int, denominator: int) -> float:
-    """Safe division; an empty denominator scores 0.0, never NaN."""
     return numerator / denominator if denominator else 0.0
 
 
@@ -101,7 +85,6 @@ def tally(cases: list[CaseResult], outcome: Outcome) -> int:
 
 
 def accuracy_metrics(cases: list[CaseResult], prefix: str = "") -> list[Metric]:
-    """The standard correct / wrong / abstain triple over a case list."""
     total = len(cases)
     correct = tally(cases, "correct")
     wrong = tally(cases, "wrong")
@@ -115,7 +98,6 @@ def accuracy_metrics(cases: list[CaseResult], prefix: str = "") -> list[Metric]:
 
 
 def group_accuracy(cases: list[CaseResult], prefix: str = "") -> list[Metric]:
-    """Accuracy broken down by ``CaseResult.group``."""
     groups: dict[str, list[CaseResult]] = {}
     for case in cases:
         groups.setdefault(case.group or "ungrouped", []).append(case)
@@ -126,7 +108,6 @@ def group_accuracy(cases: list[CaseResult], prefix: str = "") -> list[Metric]:
 
 
 def load_dataset(name: str) -> Any:
-    """Load a held-out dataset shipped inside the package."""
     path = DATASET_DIR / f"{name}.json"
     if not path.exists():
         raise FileNotFoundError(f"eval dataset not found: {path}")
@@ -134,7 +115,6 @@ def load_dataset(name: str) -> Any:
 
 
 def load_gates() -> dict[str, dict[str, float]]:
-    """Regression bounds keyed ``suite.metric``."""
     data = load_dataset("gates")
     return {
         "floors": {k: float(v) for k, v in data.get("floors", {}).items()},
@@ -157,14 +137,9 @@ def suite_names() -> list[str]:
 
 
 def _load_suites() -> None:
-    # Guarded by an explicit flag, never by "is the registry non-empty": any
-    # module that imports one suite directly registers it, which would make a
-    # truthiness check declare the registry loaded and silently hide the rest.
     global _LOADED
     if _LOADED:
         return
-    # Imported for their registration side-effect; kept lazy so `import
-    # olivia.eval` stays cheap and sympy-free until a suite actually runs.
     from olivia.eval import research_eval, study_eval, symbolic_eval  # noqa: F401
 
     _LOADED = True
@@ -178,7 +153,6 @@ def run_suite(name: str, client: LLMClient | None = None) -> SuiteReport:
 
 
 def run_all(client: LLMClient | None = None, suites: list[str] | None = None) -> EvalRun:
-    """Run every registered suite (or the named subset)."""
     _load_suites()
     chosen = suites or list(_REGISTRY)
     reports = [run_suite(name, client) for name in chosen]
@@ -187,11 +161,6 @@ def run_all(client: LLMClient | None = None, suites: list[str] | None = None) ->
 
 
 def check_gates(run: EvalRun, gates: dict[str, dict[str, float]] | None = None) -> list[str]:
-    """Return one message per breached bound; empty means no regression.
-
-    A gate whose metric is missing (its suite was skipped) is *not* a failure —
-    CI must never go red because a key is absent.
-    """
     gates = load_gates() if gates is None else gates
     measured = run.flat_metrics()
     breaches: list[str] = []
@@ -213,7 +182,6 @@ def run_to_dict(run: EvalRun) -> dict[str, Any]:
 
 
 def run_to_markdown(run: EvalRun, verbose: bool = False) -> str:
-    """Human-readable scoreboard."""
     lines = ["# O.L.I.V.I.A. eval run", "", f"LLM backend: `{run.llm_backend}`", ""]
     for report in run.reports:
         lines.append(f"## {report.suite}")

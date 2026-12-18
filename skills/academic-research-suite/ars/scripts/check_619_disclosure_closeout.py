@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Fail-closed focused guard for issue #619 disclosure closeout surfaces."""
 from __future__ import annotations
 
 import argparse

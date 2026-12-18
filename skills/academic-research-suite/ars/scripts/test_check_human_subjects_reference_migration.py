@@ -1,4 +1,3 @@
-"""Hermetic mutation tests for the bounded #680 reference migration."""
 from __future__ import annotations
 
 import json

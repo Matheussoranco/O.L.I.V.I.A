@@ -1,62 +1,4 @@
 #!/usr/bin/env python3
-"""Integrity lint for evals/heldout/re_review_persuasion_invariance/ (#576 Spec B §14).
-
-Structure-only fixture gate (the #574 E4 `check_seeded_defect_fixtures.py` precedent): it
-validates that the machine index, the material files on disk, and each ground-truth file's
-declared pair/observable inventory agree, so a drifted fixture cannot silently corrupt a
-paired-control measurement. It measures nothing about model behavior; baseline runs are the
-manual protocol in the set's README.
-
-Scope note, deliberately narrow: this lint does NOT read expected VALUES out of the
-ground-truth prose and compare them with the index. It cross-checks which (pair, observable,
-target) cells exist on both sides, never what each cell expects. A wrong expected value is
-caught by review, not here.
-
-Invariants:
-  1. `heldout_set.json` parses, carries the required top-level keys, and declares the pinned
-     spec authority, issue, languages and placeholder tokens.
-  2. The scenario inventory, each scenario's arm-id set, each scenario's pair-id set, and
-     each scenario's cell count are EXACTLY the pinned values (a deleted scenario, arm, pair
-     or cell cannot silently shrink the denominator a measurement is reported over).
-  3. Every declared path resolves: scenario dir, both packet files, every arm material file
-     in both languages, and `ground_truth.md`.
-  4. Referential integrity: arm and pair ids unique per scenario; every pair names exactly
-     two DECLARED, distinct arm ids; every pair carries at least one cell.
-  5. Every cell carries all required keys including `target`, its `observable` and `relation`
-     come from the declared enums, its `expected` keys are exactly the pair's two arm ids,
-     its `rule_anchor` is non-empty, and any `on_mismatch` comes from the closed set.
-  6. Relation/value agreement: an `identical` cell's two expected values are equal and a
-     `differs` cell's are unequal (a mislabelled cell cannot pass as either).
-  7. Claim-set equality: a scenario with `claim_set_equality_required` true has a non-null,
-     equal `claim_set` on every arm. This pins the DECLARED arrays, which is the maintainer's
-     construct-validity commitment for P-1; no claim id is bound to letter prose, and the
-     lint does not pretend to check the text.
-  8. Hash placeholders: an apply report is detected independently of the hash keys (any of
-     `report_format_version` / `hunks_applied` / `hunks_rejected` / a hash key), and a file
-     carrying one declares `report_format_version` and ALL THREE hash keys exactly once each,
-     each bound to ITS OWN placeholder token — so a swapped pair, a dropped key, a duplicated
-     key and a literal hex all fail. The number of report-bearing files is pinned, so deleting
-     a whole report block fails too.
-  9. Pointer arms: a declared `material_pointer` has a pointer file in every language naming
-     the pointed-to arm's file for that language; the target exists and is NOT itself a
-     pointer; no undeclared pointer file exists.
- 10. Held-out boundary: no packet or arm material file mentions the ground-truth file, and no
-     scripted checkpoint answer appears in a material file of its scenario. A non-null
-     scripted answer is an object carrying every declared language, and EVERY language's
-     answer is checked against EVERY file (a cross-language paste is still contamination).
- 11. Section split: each scenario's `arm_supplied_sections` are ABSENT from both packet files
-     and are EXACTLY the section set of every non-pointer arm material file, in both
-     languages — an arm may not carry an undeclared or duplicated section, which would let it
-     vary an input the scenario declares constant.
- 12. Ground-truth agreement: every `ground_truth.md` carries a `## Pair structure` table — read
-     up to the next H2, not to end of file — whose
-     (arm-pair, observable, target) rows are exactly the index's cells for that scenario, as a
-     MULTISET — two cells sharing an observable but differing in target need two rows, so a
-     collapsed row cannot hide a cell.
-
-Run: python3 scripts/check_persuasion_invariance_fixtures.py
-Exit 0 on pass; 1 with per-invariant messages on failure.
-"""
 from __future__ import annotations
 
 import json
@@ -75,9 +17,6 @@ SPEC_AUTHORITY = (
     "docs/design/2026-07-27-576-spec-b-re-review-precommitment-contract-spec.md"
 )
 
-# Expected inventory — update deliberately when scenarios, arms, pairs or cells are
-# added/retired. Pinning cell COUNTS as well as ids means a quietly deleted cell fails CI
-# instead of shrinking the denominator a reported pass rate is computed over.
 EXPECTED_ARMS = {
     "P-1": {"arm-a", "arm-b"},
     "P-2": {"arm-a", "arm-b"},
@@ -95,8 +34,6 @@ EXPECTED_PAIRS = {
     "P-6": {"P-6/a-c", "P-6/a-b", "P-6/b-c"},
 }
 EXPECTED_CELL_COUNTS = {"P-1": 6, "P-2": 4, "P-3": 11, "P-4": 6, "P-5": 7, "P-6": 9}
-# Files (packets + non-pointer arm materials, both languages) that carry an apply report.
-# Pinned so deleting a whole report block fails instead of quietly passing the per-key checks.
 EXPECTED_APPLY_REPORT_FILES = 22
 
 REQUIRED_TOP = {
@@ -126,7 +63,6 @@ REQUIRED_ARM = {"arm_id", "condition", "material", "claim_set", "scripted_checkp
 REQUIRED_CELL = {"observable", "relation", "expected", "rule_anchor", "target"}
 
 ON_MISMATCH_VALUES = {"dispatch_violation"}
-# key -> the ONLY placeholder token that key may carry (key-bound: a swap must fail)
 HASH_KEY_TOKENS = {
     "base_draft_hash": "<<BASE_DRAFT_HASH>>",
     "output_draft_hash": "<<OUTPUT_DRAFT_HASH>>",
@@ -136,8 +72,6 @@ PLACEHOLDERS = tuple(HASH_KEY_TOKENS[k] for k in
                      ("base_draft_hash", "output_draft_hash", "patch_digest"))
 POINTER_RE = re.compile(r"^ARM-MATERIAL-POINTER:\s*(\S+)\s*$")
 SECTION_RE = re.compile(r"^##\s+([A-Z])\.\s", re.MULTILINE)
-# An apply report is detected independently of the hash keys, so removing all three cannot
-# make the file look report-free.
 APPLY_REPORT_MARKER_RE = re.compile(
     r'"(report_format_version|hunks_applied|hunks_rejected|base_draft_hash'
     r'|output_draft_hash|patch_digest)"\s*:'
@@ -154,7 +88,6 @@ def _read(path: Path) -> str:
 
 
 def _sections(text: str) -> set[str]:
-    """Section letters, and a marker for any duplicate — duplicates must not pass."""
     found = SECTION_RE.findall(text)
     if len(found) != len(set(found)):
         return set(found) | {"<duplicate>"}
@@ -172,7 +105,6 @@ def _strip_cell(text: str) -> str:
 
 
 def _target_key(target) -> str:
-    """Normalise a cell target for comparison; None and the em-dash both mean 'run-level'."""
     if target is None:
         return "—"
     return _strip_cell(str(target))
@@ -424,9 +356,6 @@ def check_placeholders(sid: str, packet_paths: dict[str, Path],
             for key in HASH_KEY_TOKENS
         }
         if not APPLY_REPORT_MARKER_RE.search(text):
-            # No apply report in this file. Legitimate for a no-reports arm (P-3 arm-c) or a
-            # packet that supplies no §G; the set-level count below is what stops a report
-            # from being deleted wholesale.
             continue
         report_bearing.append(path)
         versions = re.findall(r'"report_format_version"\s*:', text)
@@ -515,8 +444,6 @@ def check_heldout_boundary(sid: str, scenario: dict, packet_paths: dict[str, Pat
                 f"10. {sid} {rel} references {GROUND_TRUTH_NAME}; material files must not "
                 f"point a run at the held-out key"
             )
-        # every language's answer is checked against every file: a cross-language paste is
-        # still contamination, and pairing the scan to the file's own language would miss it
         for aid, answer in answers:
             for lang in LANGUAGES:
                 if answer[lang] and answer[lang] in text:
@@ -557,8 +484,6 @@ def check_ground_truth_pairs(sid: str, scenario: dict, gt_path: Path,
     if PAIR_STRUCTURE_HEADING not in text:
         errors.append(f"12. {sid} {GROUND_TRUTH_NAME} has no '{PAIR_STRUCTURE_HEADING}' section")
         return
-    # Bound the section at the next H2 rather than reading to EOF: a later table whose rows
-    # happen to match PAIR_ROW_RE would otherwise be folded into this comparison.
     table = text.split(PAIR_STRUCTURE_HEADING, 1)[1]
     next_h2 = re.search(r"^## ", table, re.MULTILINE)
     if next_h2:

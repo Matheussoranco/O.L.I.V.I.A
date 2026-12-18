@@ -1,4 +1,3 @@
-"""Research cycle — falsifiability gates, offline templates, LLM parsing."""
 
 from __future__ import annotations
 
@@ -126,7 +125,7 @@ def test_design_experiment_offline_template():
     kinds = {v.kind for v in plan.variables}
     assert {"independent", "dependent"} <= kinds
     assert plan.code == ""
-    assert plan.risks  # flags itself as a template needing human review
+    assert plan.risks
 
 
 def test_design_experiment_sample_size_is_symbolic_not_llm(fake_client):
@@ -139,7 +138,7 @@ def test_design_experiment_sample_size_is_symbolic_not_llm(fake_client):
         "code": "",
     }
     plan = design_experiment(_good_hypothesis(), client=fake_client(json.dumps(payload)))
-    assert plan.sample_size == 63  # required_sample_size(0.5), not a model guess
+    assert plan.sample_size == 63
     assert plan.power == 0.8
     assert plan.hypothesis_id
 
@@ -237,7 +236,7 @@ def test_critique_llm_can_add_but_not_remove_findings(fake_client):
     )
     analysis = AnalysisResult(experiment_id=exp.id, p_value=0.01, effect_size=0.5)
     critique, needs_revision = critique_research("q", [h], [exp], [analysis], client=client)
-    assert needs_revision  # LLM verdict honoured even with clean structure
+    assert needs_revision
     assert "Confound: time of day." in critique
     assert "Randomise session times." in critique
 
@@ -271,7 +270,7 @@ def test_write_report_offline_sections_and_conclusion():
         client=NullClient(),
     )
     assert "1 of 1 hypotheses were supported" in report.conclusion
-    assert report.confidence == 0.6  # mean confidence of supported hypotheses
+    assert report.confidence == 0.6
     for section in (
         "## Literature",
         "## Hypotheses",
@@ -306,7 +305,7 @@ def test_write_report_rejects_non_finite_llm_confidence(fake_client):
 
 def test_review_literature_offline_is_honest_about_no_retrieval():
     papers, synthesis = review_literature("spaced repetition", client=NullClient())
-    assert papers == []  # network is blocked; _get degrades to None
+    assert papers == []
     assert "No literature could be retrieved" in synthesis
 
 
@@ -333,7 +332,6 @@ def test_run_analysis_extracts_ci_and_derives_hedges_olkin_fallback():
         ExperimentPlan(design="simulation", sample_size=64, code=code_without_ci),
         client=NullClient(),
     )
-    # A planned sample size was never observed, so nothing is derived from it.
     assert res3.ci_low is None and res3.ci_high is None
 
     def derived(statistics: str) -> AnalysisResult:
@@ -343,7 +341,7 @@ def test_run_analysis_extracts_ci_and_derives_hedges_olkin_fallback():
         )
         return run_analysis(ExperimentPlan(design="simulation", code=code), client=NullClient())
 
-    total = derived('{"n": 128}')  # commonly the total, not the size of each group
+    total = derived('{"n": 128}')
     assert total.ci_low is None and total.ci_high is None
     per_group = derived('{"n_per_group": 64}')
     assert per_group.ci_low < 0 < per_group.ci_high
@@ -538,7 +536,6 @@ def test_full_research_cycle_never_presents_a_simulation_as_a_finding():
     assert state["errors"] == []
     assert len(report.hypotheses) >= 3
     assert all(is_falsifiable(h) for h in report.hypotheses)
-    # The scripted "experiment" fixes both group means, so it cannot test anything.
     assert not any(h.status in ("supported", "refuted") for h in report.hypotheses)
     assert all(a.basis == "simulation" and a.code for a in report.analyses)
     assert report.confidence == 0.0
@@ -548,7 +545,6 @@ def test_full_research_cycle_never_presents_a_simulation_as_a_finding():
         assert "No data about this question were collected" in body, section
     assert "## Simulation Code" in markdown and "rng.gauss" in markdown
     assert "(in simulation; not evidence)" in markdown
-    # The writer model's claims are not used when there are no data.
     assert "beat massed practice across all three" not in markdown
     assert len(report.experiments) >= 3
     assert all(e.sample_size and e.power == 0.8 for e in report.experiments)

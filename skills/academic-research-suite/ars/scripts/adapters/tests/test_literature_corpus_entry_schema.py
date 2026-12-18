@@ -1,5 +1,3 @@
-"""Validates literature_corpus_entry.schema.json self-consistency and
-round-trips a known-good example entry against it."""
 from pathlib import Path
 import json
 import pytest
@@ -15,8 +13,6 @@ def _load_schema():
 
 
 def _validator(schema):
-    """Validator with format_checker so format-keyword constraints
-    (e.g. date-time on obtained_at) are actually enforced."""
     return Draft202012Validator(
         schema, format_checker=Draft202012Validator.FORMAT_CHECKER
     )
@@ -77,7 +73,6 @@ def test_missing_required_field_fails():
     entry = {
         "citation_key": "chen2024ai",
         "title": "AI assessment",
-        # missing authors
         "year": 2024,
         "source_pointer": "file:///x.pdf",
     }
@@ -91,7 +86,7 @@ def test_author_must_be_either_personal_or_literal():
     entry = {
         "citation_key": "bad2024",
         "title": "Bad author",
-        "authors": [{}],  # neither family nor literal
+        "authors": [{}],
         "year": 2024,
         "source_pointer": "file:///x.pdf",
     }
@@ -158,8 +153,6 @@ def test_obtained_via_enum_constrained():
 
 
 def test_obtained_via_other_without_adapter_name_fails():
-    """Spec §obtained_via: 'Required when obtained_via=other'.
-    Schema MUST enforce this conditionally, not via prose only."""
     from jsonschema.exceptions import ValidationError
     schema = _load_schema()
     entry = {
@@ -169,7 +162,6 @@ def test_obtained_via_other_without_adapter_name_fails():
         "year": 2024,
         "source_pointer": "file:///x.pdf",
         "obtained_via": "other",
-        # adapter_name missing — must fail
     }
     with pytest.raises(ValidationError):
         _validator(schema).validate(entry)
@@ -190,9 +182,6 @@ def test_obtained_via_other_with_adapter_name_passes():
 
 
 def test_obtained_via_known_value_does_not_require_adapter_name():
-    """Conditional only fires for 'other'. Reference adapters
-    (zotero-bbt-export, obsidian-vault, folder-scan) must validate
-    without adapter_name."""
     schema = _load_schema()
     entry = {
         "citation_key": "chen2024",
@@ -206,8 +195,6 @@ def test_obtained_via_known_value_does_not_require_adapter_name():
 
 
 def test_invalid_obtained_at_format_fails():
-    """obtained_at: format=date-time must be enforced. Without
-    format_checker the keyword is silently ignored."""
     from jsonschema.exceptions import ValidationError
     schema = _load_schema()
     entry = {
@@ -327,8 +314,6 @@ def test_arxiv_id_is_optional():
     _validator(schema).validate(entry)
 
 
-# --- v3.7.3 contamination_signals (L3-2) -------------------------------
-# Motivation: Zhao et al. arXiv:2605.07723 (2026-05).
 
 def _base_entry():
     return {
@@ -341,20 +326,17 @@ def _base_entry():
 
 
 def test_contamination_signals_absent_is_valid():
-    """v3.7.3: contamination_signals is optional; legacy entries stay valid."""
     schema = _load_schema()
     _validator(schema).validate(_base_entry())
 
 
 def test_contamination_signals_empty_object_is_valid():
-    """Both sub-fields optional within the object."""
     schema = _load_schema()
     entry = _base_entry() | {"contamination_signals": {}}
     _validator(schema).validate(entry)
 
 
 def test_contamination_signals_both_false_is_valid():
-    """Computed and no contamination evidence."""
     schema = _load_schema()
     entry = _base_entry() | {
         "contamination_signals": {
@@ -366,7 +348,6 @@ def test_contamination_signals_both_false_is_valid():
 
 
 def test_contamination_signals_both_true_is_valid():
-    """Maximum contamination — still valid; advisory not blocking."""
     schema = _load_schema()
     entry = _base_entry() | {
         "contamination_signals": {
@@ -378,7 +359,6 @@ def test_contamination_signals_both_true_is_valid():
 
 
 def test_contamination_signals_unknown_subfield_rejected():
-    """additionalProperties: false on contamination_signals."""
     from jsonschema.exceptions import ValidationError
     schema = _load_schema()
     entry = _base_entry() | {
@@ -389,7 +369,6 @@ def test_contamination_signals_unknown_subfield_rejected():
 
 
 def test_contamination_signals_non_boolean_rejected():
-    """Sub-fields are strict booleans, not truthy strings."""
     from jsonschema.exceptions import ValidationError
     schema = _load_schema()
     entry = _base_entry() | {
@@ -399,11 +378,8 @@ def test_contamination_signals_non_boolean_rejected():
         _validator(schema).validate(entry)
 
 
-# --- v3.7.3 gemini review F5 closure: year < 2024 cross-field rule -----
 
 def test_preprint_flag_true_with_year_before_2024_rejected():
-    """v3.7.3 F5: setting preprint_post_llm_inflection=true with year<2024
-    is logically contradictory and schema must reject it."""
     from jsonschema.exceptions import ValidationError
     schema = _load_schema()
     entry = _base_entry() | {
@@ -415,7 +391,6 @@ def test_preprint_flag_true_with_year_before_2024_rejected():
 
 
 def test_preprint_flag_true_with_year_2024_passes():
-    """v3.7.3 F5: year=2024 (the threshold) + flag=true is valid."""
     schema = _load_schema()
     entry = _base_entry() | {
         "year": 2024,
@@ -425,9 +400,6 @@ def test_preprint_flag_true_with_year_2024_passes():
 
 
 def test_preprint_flag_false_with_pre_2024_year_passes():
-    """v3.7.3 F5: reverse direction is legal — pre-2024 entries can
-    have flag=false (e.g., they computed the signal and found no
-    contamination because the venue is not a preprint server)."""
     schema = _load_schema()
     entry = _base_entry() | {
         "year": 2020,
@@ -437,20 +409,13 @@ def test_preprint_flag_false_with_pre_2024_year_passes():
 
 
 def test_preprint_flag_absent_with_pre_2024_year_passes():
-    """v3.7.3 F5: cross-field rule only fires when flag is true.
-    Absent flag = signal not computed; pre-2024 year still valid."""
     schema = _load_schema()
     entry = _base_entry() | {"year": 2020}
     _validator(schema).validate(entry)
 
 
-# --- v3.7.3 codex round-3 F11 closure: manual-entry exemption ----------
 
 def test_manual_entry_with_ss_unmatched_field_rejected():
-    """v3.7.3 F11: obtained_via=manual + semantic_scholar_unmatched
-    present is a contract violation — bibliography_agent SKIPS the
-    Semantic Scholar check on user-curated entries and OMITS the
-    field. Schema must reject either true or false on manual."""
     from jsonschema.exceptions import ValidationError
     schema = _load_schema()
     entry = _base_entry() | {
@@ -462,10 +427,6 @@ def test_manual_entry_with_ss_unmatched_field_rejected():
 
 
 def test_manual_entry_with_ss_unmatched_false_also_rejected():
-    """v3.7.3 F11: even semantic_scholar_unmatched=false on a manual
-    entry is wrong — the field MUST be absent, since 'false' would
-    imply 'checked and found' which contradicts the skip-the-check
-    exemption."""
     from jsonschema.exceptions import ValidationError
     schema = _load_schema()
     entry = _base_entry() | {
@@ -477,11 +438,6 @@ def test_manual_entry_with_ss_unmatched_false_also_rejected():
 
 
 def test_manual_entry_with_only_preprint_flag_passes():
-    """v3.7.3 F11: manual entries CAN still set
-    preprint_post_llm_inflection (the year+venue check doesn't
-    depend on the SS API), they just can't carry the unmatched
-    field. preprint_post_llm_inflection=true is allowed when
-    year>=2024 per F5."""
     schema = _load_schema()
     entry = _base_entry() | {
         "year": 2024,
@@ -492,9 +448,6 @@ def test_manual_entry_with_only_preprint_flag_passes():
 
 
 def test_non_manual_entry_with_ss_unmatched_passes():
-    """v3.7.3 F11: the exemption applies only to obtained_via=manual.
-    A folder-scan or zotero-bbt-export entry CAN carry the
-    semantic_scholar_unmatched field."""
     schema = _load_schema()
     entry = _base_entry() | {
         "obtained_via": "folder-scan",
@@ -503,11 +456,9 @@ def test_non_manual_entry_with_ss_unmatched_passes():
     _validator(schema).validate(entry)
 
 
-# --- #105 contamination_signals_backfilled_at -------------------------
 
 
 def test_contamination_signals_backfilled_at_valid_iso8601_passes():
-    """#105: scalar ISO-8601 timestamp recording when post-hoc backfill ran."""
     schema = _load_schema()
     entry = _base_entry() | {
         "contamination_signals": {
@@ -520,8 +471,6 @@ def test_contamination_signals_backfilled_at_valid_iso8601_passes():
 
 
 def test_contamination_signals_backfilled_at_absent_passes():
-    """#105 backward compat: ingest-time entries (computed by
-    bibliography_agent v3.7.3+) lack this field, which is valid."""
     schema = _load_schema()
     entry = _base_entry() | {
         "contamination_signals": {
@@ -533,8 +482,6 @@ def test_contamination_signals_backfilled_at_absent_passes():
 
 
 def test_contamination_signals_backfilled_at_non_string_rejected():
-    """#105: field type is string (date-time format); integers / objects
-    are rejected by JSON Schema validation."""
     import jsonschema
 
     schema = _load_schema()
@@ -543,11 +490,8 @@ def test_contamination_signals_backfilled_at_non_string_rejected():
         _validator(schema).validate(entry)
 
 
-# --- v3.9.0 schema additions: openalex_unmatched + crossref_unmatched ----
-# Extended manual-entry not-rule (anyOf: ss / openalex / crossref).
 
 def test_v3_9_0_openalex_unmatched_field_accepted():
-    """v3.9.0 — schema accepts new openalex_unmatched optional boolean."""
     import jsonschema
     schema = _load_schema()
     entry = _base_entry() | {
@@ -555,11 +499,10 @@ def test_v3_9_0_openalex_unmatched_field_accepted():
             "openalex_unmatched": True,
         }
     }
-    _validator(schema).validate(entry)  # should not raise
+    _validator(schema).validate(entry)
 
 
 def test_v3_9_0_crossref_unmatched_field_accepted():
-    """v3.9.0 — schema accepts new crossref_unmatched optional boolean."""
     import jsonschema
     schema = _load_schema()
     entry = _base_entry() | {
@@ -571,7 +514,6 @@ def test_v3_9_0_crossref_unmatched_field_accepted():
 
 
 def test_v3_9_0_all_four_contamination_fields_accepted():
-    """v3.9.0 — schema accepts all four contamination fields together."""
     import jsonschema
     schema = _load_schema()
     entry = _base_entry() | {
@@ -581,13 +523,12 @@ def test_v3_9_0_all_four_contamination_fields_accepted():
             "openalex_unmatched": True,
             "crossref_unmatched": True,
         },
-        "year": 2024,  # preprint flag false so no year constraint
+        "year": 2024,
     }
     _validator(schema).validate(entry)
 
 
 def test_v3_9_0_manual_entry_with_openalex_unmatched_rejected():
-    """v3.9.0 — manual entry MUST NOT carry openalex_unmatched (extended not-rule)."""
     import jsonschema
     schema = _load_schema()
     entry = _base_entry() | {
@@ -599,7 +540,6 @@ def test_v3_9_0_manual_entry_with_openalex_unmatched_rejected():
 
 
 def test_v3_9_0_manual_entry_with_crossref_unmatched_rejected():
-    """v3.9.0 — manual entry MUST NOT carry crossref_unmatched."""
     import jsonschema
     schema = _load_schema()
     entry = _base_entry() | {
@@ -611,7 +551,6 @@ def test_v3_9_0_manual_entry_with_crossref_unmatched_rejected():
 
 
 def test_v3_9_0_manual_entry_with_preprint_flag_passes():
-    """v3.9.0 — manual entry MAY carry preprint_post_llm_inflection (heuristic, not lookup)."""
     import jsonschema
     schema = _load_schema()
     entry = _base_entry() | {
@@ -620,15 +559,12 @@ def test_v3_9_0_manual_entry_with_preprint_flag_passes():
         "venue": "arXiv",
         "contamination_signals": {"preprint_post_llm_inflection": True},
     }
-    _validator(schema).validate(entry)  # should not raise
+    _validator(schema).validate(entry)
 
 
-# ---------- #511 Part A: contamination_signal_omissions ----------
 
 
 def test_511_omission_with_api_degraded_passes():
-    """#511 Part A: an entry whose S2 lookup degraded carries the omission
-    reason instead of the signal."""
     schema = _load_schema()
     entry = _base_entry() | {
         "contamination_signal_omissions": {
@@ -639,15 +575,11 @@ def test_511_omission_with_api_degraded_passes():
 
 
 def test_511_omission_absent_stays_valid():
-    """#511 Part A is additive: legacy entries without the object stay valid
-    (no migration)."""
     schema = _load_schema()
     _validator(schema).validate(_base_entry())
 
 
 def test_511_omission_unknown_reason_rejected():
-    """#511 Part A: the reason enum is closed — api_degraded only (manual /
-    no-arxiv-id omissions are derivable from the entry, never recorded)."""
     from jsonschema.exceptions import ValidationError
     schema = _load_schema()
     entry = _base_entry() | {
@@ -660,9 +592,6 @@ def test_511_omission_unknown_reason_rejected():
 
 
 def test_511_omission_unknown_key_rejected():
-    """#511 Part A: additionalProperties false — only the four lookup signal
-    names are valid omission keys (preprint flag is a heuristic, no lookup to
-    degrade)."""
     from jsonschema.exceptions import ValidationError
     schema = _load_schema()
     entry = _base_entry() | {
@@ -675,8 +604,6 @@ def test_511_omission_unknown_key_rejected():
 
 
 def test_511_empty_omissions_object_rejected():
-    """#511 Part A: minProperties 1 — an empty object records nothing and is
-    a writer bug, not a valid state."""
     from jsonschema.exceptions import ValidationError
     schema = _load_schema()
     entry = _base_entry() | {"contamination_signal_omissions": {}}
@@ -685,9 +612,6 @@ def test_511_empty_omissions_object_rejected():
 
 
 def test_511_manual_entry_with_omissions_rejected():
-    """#511 Part A: manual entries run no lookups, so nothing can have
-    degraded — the omissions object is forbidden (mirrors the manual-entry
-    *_unmatched not-rule)."""
     from jsonschema.exceptions import ValidationError
     schema = _load_schema()
     entry = _base_entry() | {
@@ -701,8 +625,6 @@ def test_511_manual_entry_with_omissions_rejected():
 
 
 def test_511_signal_and_omission_for_same_key_rejected():
-    """#511 Part A mutual exclusion: a signal was either computed or
-    omitted-with-reason — never both."""
     from jsonschema.exceptions import ValidationError
     schema = _load_schema()
     entry = _base_entry() | {
@@ -714,8 +636,6 @@ def test_511_signal_and_omission_for_same_key_rejected():
 
 
 def test_511_signal_and_omission_different_keys_pass():
-    """#511 Part A: exclusion is per-key — S2 computed while OpenAlex degraded
-    is the canonical partial-degradation state."""
     schema = _load_schema()
     entry = _base_entry() | {
         "contamination_signals": {"semantic_scholar_unmatched": False},
@@ -725,8 +645,6 @@ def test_511_signal_and_omission_different_keys_pass():
 
 
 def test_511_arxiv_omission_requires_arxiv_id():
-    """#511 Part A: the arXiv lookup only runs when arxiv_id is present
-    (#331), so an arxiv omission without an arxiv_id is contradictory."""
     from jsonschema.exceptions import ValidationError
     schema = _load_schema()
     entry = _base_entry() | {

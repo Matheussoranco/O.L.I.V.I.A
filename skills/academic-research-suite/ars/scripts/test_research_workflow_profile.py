@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Contract, fallback, selection, and correction tests for issue #742."""
 from __future__ import annotations
 
 import copy

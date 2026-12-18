@@ -1,9 +1,3 @@
-"""Tool registry — JSON-Schema-described callables, Hermes-exportable.
-
-Modules register their tools into :data:`default_registry` via a module-level
-``register_tools(registry)`` function so imports stay side-effect-free until
-the CLI / MCP server / HermesAgent explicitly wires everything together.
-"""
 
 from __future__ import annotations
 
@@ -19,7 +13,6 @@ logger = logging.getLogger(__name__)
 
 @dataclass
 class Tool:
-    """A named callable with a JSON-Schema signature."""
 
     name: str
     description: str
@@ -30,7 +23,6 @@ class Tool:
 
 
 class ToolRegistry:
-    """Name → Tool mapping with safe execution."""
 
     def __init__(self) -> None:
         self._tools: dict[str, Tool] = {}
@@ -46,7 +38,6 @@ class ToolRegistry:
         parameters: dict[str, Any] | None = None,
         risk: int = 1,
     ) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
-        """Decorator form: ``@registry.tool("web_search", "...", {...})``."""
 
         def wrap(fn: Callable[..., Any]) -> Callable[..., Any]:
             self.register(
@@ -78,7 +69,6 @@ class ToolRegistry:
         *,
         allow_risky: bool = False,
     ) -> Any:
-        """Invoke a tool; risky tools require an explicit caller opt-in."""
         tool = self._tools.get(name)
         if tool is None or tool.fn is None:
             return f"error: unknown tool '{name}'"
@@ -101,7 +91,6 @@ default_registry = ToolRegistry()
 
 
 def validate_arguments(schema: dict[str, Any], arguments: dict[str, Any]) -> str | None:
-    """Validate the bounded JSON-schema subset used by local tools and MCP."""
     if not isinstance(arguments, dict):
         return "arguments must be a JSON object"
     properties = schema.get("properties", {})

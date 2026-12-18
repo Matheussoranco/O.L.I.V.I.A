@@ -1,10 +1,3 @@
-"""Unit tests for check_field_norm_severity.py (#215).
-
-The #215 gold set is a first-party REGRESSION FIXTURE, not a detector calibration
-set: there is no deterministic predictor for field-norm severity miscalibration.
-So the lint validates DATA INTEGRITY + first-party PROVENANCE, not FNR/FPR. These
-tests drive the validator against in-memory fixtures and the shipped gold set.
-"""
 from __future__ import annotations
 
 import copy
@@ -25,7 +18,6 @@ def _load_shipped() -> dict:
 
 
 class TestShippedGoldSet(unittest.TestCase):
-    """The shipped gold set must pass all integrity/provenance invariants."""
 
     def test_shipped_gold_set_is_clean(self) -> None:
         errors = cfns.validate(_load_shipped())
@@ -43,8 +35,6 @@ class TestShippedGoldSet(unittest.TestCase):
 
 
 class TestValidatorInvariants(unittest.TestCase):
-    """Drive the validator against mutated copies of the shipped gold set so every
-    assertion is shown to be non-vacuous (it RED-s when the invariant is broken)."""
 
     def setUp(self) -> None:
         self.data = _load_shipped()
@@ -110,8 +100,6 @@ class TestValidatorInvariants(unittest.TestCase):
         )
 
     def test_exception_item_requires_reason(self) -> None:
-        """An item flagged exception=true must carry an exception_reason (the SAR case);
-        dropping the reason while keeping the flag must fail."""
         def drop_reason(d: dict) -> None:
             for it in d["items"]:
                 if it.get("exception") is True:
@@ -124,8 +112,6 @@ class TestValidatorInvariants(unittest.TestCase):
         )
 
     def test_non_exception_item_must_not_carry_reason(self) -> None:
-        """exception_reason on a non-exception item is a labeling error (it implies the
-        item is contextual when the flag says it is clean)."""
         errors = self._mutate(
             lambda d: d["items"][0].__setitem__("exception_reason", "stray")
         )
@@ -135,9 +121,6 @@ class TestValidatorInvariants(unittest.TestCase):
         )
 
     def test_exception_id_losing_both_flag_and_reason_fails(self) -> None:
-        """codex P1: if the SAR item loses BOTH its exception flag and its reason, the paired
-        check is satisfied (both branches false) and the case silently reverts to a clean
-        positive. The id-suffix guard must still fail — the declared exception stays contextual."""
         def strip_exception(d: dict) -> None:
             for it in d["items"]:
                 if str(it.get("id", "")).endswith("-exception"):
@@ -158,8 +141,6 @@ class TestValidatorInvariants(unittest.TestCase):
         )
 
     def test_metadata_missing_regression_fixture_disclaimer_fails(self) -> None:
-        """The metadata MUST state this is a regression fixture, not a calibrated
-        threshold set (codex P2: do not claim distributional calibration from n=10)."""
         errors = self._mutate(
             lambda d: d["metadata"].__setitem__("task_type", "advisory-calibration")
         )

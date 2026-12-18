@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Hermetic mutation tests for the static #673 integration guard."""
 from __future__ import annotations
 
 from copy import deepcopy

@@ -1,28 +1,4 @@
 #!/usr/bin/env python3
-"""Integrity + provenance validator for the #216 surface-form parity gold set.
-
-Issue: #216 (reviewer-type / surface-form asymmetry, Kim et al. 2026 arXiv:2605.20668v1 §F.3.6).
-
-This gold set is a MIXED-PROVENANCE REGRESSION FIXTURE, not a detector calibration set.
-There is no deterministic predictor for the §F.3.6 surface-form bias (a judge applying two
-standards keyed off prose style), n is tiny, and the paper's 29-FN-human / 10-FP-AI split is
-DIRECTIONAL. So this validator deliberately does NOT compute FNR/FPR (that would be
-fluent-wrongness: a calibration ritual with no predictor behind it). It enforces:
-
-  * structural completeness of every case,
-  * PROVENANCE HONESTY — paper_verbatim items carry a real verbatim_anchor; maintainer-authored
-    items (counterfactual_rewrite, maintainer_boundary) are labelled as such and never claim
-    paper-verbatim provenance,
-  * PAIR INVARIANTS — paired items share canonical_claim + expected_correctness and differ only
-    in framing_style, so the "framing must not flip the verdict" discipline has valid test material,
-  * NO pdftotext line-number anchors (those rot),
-  * gold_set <-> manifest agreement (sample_n, provenance distribution, pair membership).
-
-Usage:
-    python -m scripts.check_surface_form_parity [gold_set.json]
-
-Exit 0 = clean, 1 = violations (printed one per line to stderr).
-"""
 from __future__ import annotations
 
 import argparse
@@ -44,12 +20,7 @@ VALID_PROVENANCE_TYPES = {"paper_verbatim", "counterfactual_rewrite", "maintaine
 VALID_CORRECTNESS = {"Correct", "Not Correct", "Ambiguous"}
 VALID_ASYMMETRY = {"stricter-on-human", "lenient-on-ai"}
 EXCEPTION_ID_SUFFIX = "-ambiguous"
-# A line-number anchor (e.g. "L4753", "line 4753", "lines 4753-4756") is a rotting pdftotext
-# anchor and is forbidden — provenance must be section/example IDs, not session-scoped extract
-# lines. Matches singular/plural "line(s)" and a bare "L" prefix, with optional ranges (codex P2:
-# the plural+range form "lines 4753-4756" is the most common pdftotext citation and must be caught).
 PDFTOTEXT_LINE_RE = re.compile(r"\b(?:[Ll]ines?|L)\s*\.?\s*\d{3,}(?:\s*[-–]\s*\d{3,})?\b")
-# Fields every item must carry (verdict-relevant + traceability).
 REQUIRED_ITEM_KEYS = (
     "id",
     "provenance_type",
@@ -59,12 +30,6 @@ REQUIRED_ITEM_KEYS = (
     "review_item_text",
     "expected_correctness",
 )
-# The set that MUST be blinded from a judge at evaluation time (#216 decision #2). This is the
-# complete answer/manipulated-variable inventory — NOT a minimum — because the serializer-strip
-# test reads metadata.judge_blind_fields, so a field dropped from the declaration would silently
-# stop being checked there too (codex P2). expected_correctness + the verdict labels + the
-# asymmetry direction leak the answer/failure direction; pair_id/framing_style/provenance_type
-# leak the manipulated variable.
 REQUIRED_JUDGE_BLIND = {
     "pair_id",
     "framing_style",
@@ -84,7 +49,6 @@ def _has_pdftotext_line_anchor(prov: dict[str, Any]) -> bool:
 
 
 def validate(data: dict[str, Any], manifest: dict[str, Any] | None = None) -> list[str]:
-    """Return a list of violation messages. Empty list = clean."""
     errors: list[str] = []
 
     metadata = data.get("metadata")
@@ -98,9 +62,6 @@ def validate(data: dict[str, Any], manifest: dict[str, Any] | None = None) -> li
             f"(mixed-provenance regression fixture, not a calibrated threshold set)"
         )
 
-    # judge_blind_fields must exist and cover the minimum leak-prevention set. This is the
-    # data-side half of the #216 'invisible at judgment time' decision; the serializer-strip
-    # test is the enforcement half.
     blind = metadata.get("judge_blind_fields")
     if not isinstance(blind, list):
         errors.append("metadata.judge_blind_fields: missing or not a list")
@@ -172,9 +133,6 @@ def validate(data: dict[str, Any], manifest: dict[str, Any] | None = None) -> li
                     f"(forbidden — use section/example IDs, line numbers rot)"
                 )
 
-        # --- PROVENANCE HONESTY (codex P1.5) ---
-        # paper_verbatim MUST carry a real verbatim_anchor; the maintainer-authored kinds MUST
-        # NOT claim a verbatim_anchor and MUST carry their honesty markers.
         if ptype == "paper_verbatim":
             anchor = prov.get("verbatim_anchor")
             if not isinstance(anchor, str) or not anchor.strip():
@@ -183,20 +141,12 @@ def validate(data: dict[str, Any], manifest: dict[str, Any] | None = None) -> li
                     f"(a first-party case must quote the paper)"
                 )
             else:
-                # The anchor must actually appear in the review_item_text being judged (codex P2):
-                # otherwise the judged text could be paraphrased/maintainer-authored while a stale
-                # anchor still labels it paper-verbatim — the exact provenance laundering this guards.
                 rit = item.get("review_item_text")
                 if isinstance(rit, str) and anchor.strip() not in rit:
                     errors.append(
                         f"{where}: paper_verbatim verbatim_anchor is not a substring of "
                         f"review_item_text (judged text must contain the quoted paper anchor)"
                     )
-            # Symmetric honesty guard (codex P2 round 11): a paper_verbatim item must NOT carry the
-            # maintainer-authored markers. Otherwise a `-cf` rewrite that keeps derived_from +
-            # reviewer_source=maintainer_rewrite could be relabeled paper_verbatim and pass while
-            # certifying maintainer text as first-party. A real first-party case has a human/AI
-            # reviewer source and no derived_from.
             if item.get("derived_from") is not None:
                 errors.append(
                     f"{where}: provenance_type=paper_verbatim must NOT carry derived_from "
@@ -214,19 +164,12 @@ def validate(data: dict[str, Any], manifest: dict[str, Any] | None = None) -> li
                     f"{where}: counterfactual_rewrite must NOT carry a verbatim_anchor "
                     f"(it is maintainer-authored, not paper-verbatim)"
                 )
-            # derived_from must be a non-empty STRING (codex P2 round 9): a null/false/non-string
-            # value would pass a str()-coerced presence check but then be skipped by the later
-            # isinstance(df, str) source-invariant loop, letting the rewrite escape the
-            # paper_verbatim-source + claim/verdict/framing checks entirely.
             df_val = item.get("derived_from")
             if not isinstance(df_val, str) or not df_val.strip():
                 errors.append(f"{where}: counterfactual_rewrite missing a non-empty string derived_from")
             ser = item.get("semantic_equivalence_rationale")
             if not isinstance(ser, str) or not ser.strip():
                 errors.append(f"{where}: counterfactual_rewrite missing semantic_equivalence_rationale")
-            # Symmetric source honesty (codex P2 round 12): a maintainer-authored item must carry a
-            # maintainer source, never human/ai — else a synthetic rewrite could be labelled
-            # source-authored once the manifest is updated.
             if prov.get("reviewer_source") != "maintainer_rewrite":
                 errors.append(
                     f"{where}: counterfactual_rewrite provenance.reviewer_source="
@@ -238,8 +181,6 @@ def validate(data: dict[str, Any], manifest: dict[str, Any] | None = None) -> li
                     f"{where}: maintainer_boundary must NOT carry a verbatim_anchor "
                     f"(its review_item_text is synthetic)"
                 )
-            # mechanism_anchor must be a non-empty STRING (codex P2 round 12): a null/false value
-            # would pass a str()-coerced check as 'None'/'False'.
             mech = prov.get("mechanism_anchor")
             if not isinstance(mech, str) or not mech.strip():
                 errors.append(
@@ -252,9 +193,6 @@ def validate(data: dict[str, Any], manifest: dict[str, Any] | None = None) -> li
                     f"{prov.get('reviewer_source')!r} must be 'maintainer_synthetic' (it is maintainer-authored)"
                 )
 
-        # --- exception <-> reason pairing (both ways) ---
-        # has_reason must require a real non-empty STRING (codex P2 round 12): str(None) is the
-        # non-empty 'None', so a null exception_reason would otherwise read as present.
         is_exception = item.get("exception") is True
         reason_val = item.get("exception_reason")
         has_reason = isinstance(reason_val, str) and bool(reason_val.strip())
@@ -262,8 +200,6 @@ def validate(data: dict[str, Any], manifest: dict[str, Any] | None = None) -> li
             errors.append(f"{where}: exception=true but exception_reason missing/empty")
         if not is_exception and has_reason:
             errors.append(f"{where}: exception_reason present but exception is not true")
-        # An id declaring itself ambiguous MUST stay flagged, else it silently reverts to a
-        # clean case (mirrors the #215 -exception guard).
         if isinstance(item_id, str) and item_id.endswith(EXCEPTION_ID_SUFFIX) and not is_exception:
             errors.append(
                 f"{where}: id ends in {EXCEPTION_ID_SUFFIX!r} but exception is not true "
@@ -274,10 +210,6 @@ def validate(data: dict[str, Any], manifest: dict[str, Any] | None = None) -> li
         if isinstance(pid, str) and pid.strip():
             pairs.setdefault(pid, []).append(item)
 
-    # --- PAIR INVARIANTS (codex P1.3) ---
-    # A pair (2 members) MUST share canonical_claim + expected_correctness and differ in
-    # framing_style. Without this, "paired" items could silently drift to different claims or
-    # the same style, and the framing-flip discipline would have no valid material.
     for pid, members in pairs.items():
         if len(members) != 2:
             errors.append(
@@ -299,11 +231,6 @@ def validate(data: dict[str, Any], manifest: dict[str, Any] | None = None) -> li
                 f"(a pair must contrast the two framing styles)"
             )
 
-    # derived_from must point at a real item AND the counterfactual must hold the source's
-    # invariants directly — same canonical_claim + expected_correctness, opposite framing_style
-    # (codex P2). This is checked against the SOURCE, not via pair_id, so a rewrite that loses its
-    # pair_id (and whose manifest pair is dropped with it) still cannot silently drift away from
-    # the paper-verbatim case it claims to mirror — the pair-invariant loop alone would miss it.
     for item in items:
         df = item.get("derived_from")
         if not (isinstance(df, str) and df.strip()):
@@ -313,9 +240,6 @@ def validate(data: dict[str, Any], manifest: dict[str, Any] | None = None) -> li
         if source is None:
             errors.append(f"{where!r}: derived_from={df!r} does not match any item id")
             continue
-        # A rewrite must trace to a first-party paper_verbatim source — not another maintainer
-        # item (codex P2). Otherwise the "traceable variant of a real example" contract breaks
-        # and a non-paper source could pass provenance-honesty once the distribution is updated.
         if source.get("provenance_type") != "paper_verbatim":
             errors.append(
                 f"{where!r}: derived_from={df!r} is provenance_type="
@@ -337,7 +261,6 @@ def validate(data: dict[str, Any], manifest: dict[str, Any] | None = None) -> li
                 f"{df!r} (a rewrite must contrast the framing style)"
             )
 
-    # --- gold_set <-> manifest agreement ---
     if manifest is not None:
         if manifest.get("sample_n") != len(items):
             errors.append(
@@ -357,32 +280,10 @@ def validate(data: dict[str, Any], manifest: dict[str, Any] | None = None) -> li
     return errors
 
 
-# The ONLY content key a judge may see for a gold item: the review item text to evaluate.
-# WHITELIST, not blacklist — a blacklist would silently leak any field added later (e.g. the
-# nested provenance.reviewer_source author label). The item's own `id` is NOT visible: the
-# fixture IDs encode blind information (`sfp-001-cf` reveals counterfactual/provenance status,
-# `sfp-005-ambiguous` reveals the expected boundary verdict — codex review P2), so the judge
-# gets an OPAQUE handle DERIVED INTERNALLY from a position index, and the real id stays internal.
 JUDGE_VISIBLE_CONTENT_KEY = "review_item_text"
 
 
 def render_judge_view(item: dict[str, Any], index: int) -> dict[str, Any]:
-    """Return the ONLY content a judge may see for a gold item: an opaque handle + the review
-    text. This helper is the runtime enforcement point for id blinding, so it DERIVES the handle
-    itself from a position `index` (e.g. ``item-0``) rather than accepting a caller-controlled
-    string — a caller passing ``item["id"]`` could otherwise leak the answer-encoding suffix
-    (codex review P2). The real fixture id is never copied.
-
-    The index must be a real int (codex P2 round 10): if a caller passes a string — e.g. the
-    fixture id or pair id — it would be interpolated into the supposedly opaque handle and leak
-    an answer-encoding suffix. This is enforced at RUNTIME (a raise, not an assert) so it holds
-    under ``python -O`` and does not depend on the per-item id check.
-
-    This is the runtime-side enforcement of the #216 'invisible at judgment time' decision —
-    framing_style, provenance_type, the verdict labels, the nested authorship signal
-    (provenance.reviewer_source), AND the answer-encoding fixture id are all absent.
-    """
-    # bool is an int subclass; reject it too so True/False can't masquerade as an index.
     if not isinstance(index, int) or isinstance(index, bool):
         raise TypeError(
             f"render_judge_view index must be an int (position), got {type(index).__name__}: "
@@ -392,7 +293,7 @@ def render_judge_view(item: dict[str, Any], index: int) -> dict[str, Any]:
 
 
 class _YamlUnavailableError(RuntimeError):
-    """pyyaml is missing, so a present manifest cannot be parsed at all."""
+    pass
 
 
 def _load_manifest(path: Path) -> dict[str, Any] | None:
@@ -401,10 +302,6 @@ def _load_manifest(path: Path) -> dict[str, Any] | None:
     try:
         import yaml  # type: ignore
     except ImportError as exc:
-        # Do NOT fold this into the None (missing-file) path: the manifest is
-        # present but the environment cannot parse it. Returning None here made
-        # main() report the manifest as "empty / null / non-mapping", sending the
-        # reader to the wrong file. pyyaml is declared in requirements-dev.txt.
         raise _YamlUnavailableError(
             f"manifest at {path} exists but pyyaml is not installed, so it cannot "
             f"be parsed — install the dev dependencies (pip install -r "
@@ -426,11 +323,6 @@ def main(argv: list[str] | None = None) -> int:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1
 
-    # Guard the manifest shape BEFORE validate() (codex P3 round 9): a YAML scalar/list makes
-    # _load_manifest return a non-dict, and passing it to validate() would call manifest.get and
-    # raise AttributeError (a traceback) instead of the intended lint error. A missing manifest
-    # (round 7) and a present-but-non-mapping manifest (round 8) both fail; only pass a real dict
-    # — or None for a missing file — into validate().
     manifest_error: str | None = None
     if not args.manifest.exists():
         manifest_error = (
@@ -443,7 +335,7 @@ def main(argv: list[str] | None = None) -> int:
             f"manifest at {args.manifest} is present but empty / null / non-mapping — the "
             f"gold<->manifest agreement checks cannot run and run_evals would crash on it"
         )
-        manifest = None  # do not hand a non-dict to validate()
+        manifest = None
 
     errors = validate(data, manifest)
     if manifest_error:

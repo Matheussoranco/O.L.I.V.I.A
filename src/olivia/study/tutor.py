@@ -1,11 +1,3 @@
-"""Socratic tutor — a stateful conversation, one focused question at a time.
-
-The tutor never lectures unprompted (see TUTOR_SYSTEM): it diagnoses from the
-learner's own explanations, Feynman-style, offers incremental hints on demand,
-surfaces misconceptions through targeted questions, tracks session state across
-turns, and closes gracefully with a structured summary.  Offline it degrades to
-an honest notice rather than canned pseudo-tutoring.
-"""
 
 from __future__ import annotations
 
@@ -56,7 +48,6 @@ TUTOR_HELP_TEXT = (
 
 @dataclass
 class TutorState:
-    """Mutable progress metadata tracked across turns of a tutoring session."""
 
     topic: str
     turns: int = 0
@@ -67,7 +58,6 @@ class TutorState:
 
 @dataclass
 class TutorSummary:
-    """Structured summary emitted on `/summary` or graceful session exit."""
 
     topic: str
     turns: int
@@ -95,7 +85,6 @@ def _clean_str_list(value: Any) -> list[str]:
 
 
 class TutorSession:
-    """One Socratic tutoring conversation about a fixed topic."""
 
     def __init__(
         self,
@@ -126,7 +115,6 @@ class TutorSession:
         return window
 
     def suggest_question(self) -> str:
-        """One Socratic opener for the topic."""
         question = ""
         if self.client.available:
             question = self.client.ask(
@@ -143,7 +131,6 @@ class TutorSession:
         return question
 
     def respond(self, user_message: str) -> str:
-        """Add the learner's message and return the tutor's Socratic reply."""
         self.state.turns += 1
         self.messages.append({"role": "user", "content": user_message})
         if not self.client.available:
@@ -160,7 +147,6 @@ class TutorSession:
         return reply
 
     def request_hint(self, focus: str = "") -> str:
-        """Offer one small Socratic hint without spoiling the full answer."""
         self.state.hints_used += 1
         focus_clean = focus.strip()
         prompt = (
@@ -176,8 +162,6 @@ class TutorSession:
             reply = _OFFLINE_HINT_NOTICE
         else:
             window = self._history_window()
-            # Replace the synthetic marker in the last message with the explicit hint instruction
-            # while keeping the stored transcript concise.
             call_messages = [*window[:-1], {"role": "user", "content": prompt}]
             response = self.client.complete(call_messages, system=self._system_with_state())
             reply = response.text.strip() or (
@@ -187,7 +171,6 @@ class TutorSession:
         return reply
 
     def summarize(self) -> TutorSummary:
-        """Produce a structured summary of progress, misconceptions, and next steps."""
         if self.client.available and self.messages:
             transcript = "\n".join(
                 f"{m['role'].upper()}: {m['content']}" for m in self.messages[-self.max_history :]
@@ -219,7 +202,6 @@ class TutorSession:
                         or [f"Reinforce {self.topic} with active recall flashcards or a quiz."],
                     )
 
-        # Deterministic honest fallback (offline, zero-turn exit, or malformed LLM JSON).
         fallback_mode = "offline" if not self.client.available else "deterministic_fallback"
         user_turns = [
             m["content"].strip()
@@ -266,7 +248,6 @@ class TutorSession:
         )
 
     def handle_input(self, raw_input: str) -> tuple[str, bool]:
-        """Process one interactive input line."""
         text = raw_input.strip()
         if not text:
             return ("", False)
@@ -290,7 +271,6 @@ class TutorSession:
 
 
 def summary_to_markdown(summary: TutorSummary) -> str:
-    """Render a :class:`TutorSummary` as clean Markdown."""
     lines = [
         f"## Tutor Session Summary: {summary.topic}",
         "",

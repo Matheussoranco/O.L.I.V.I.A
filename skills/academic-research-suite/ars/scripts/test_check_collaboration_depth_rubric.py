@@ -1,4 +1,3 @@
-"""Unit tests for check_collaboration_depth_rubric.py (ARS v3.5)."""
 from __future__ import annotations
 
 import textwrap
@@ -147,12 +146,6 @@ class TestCollaborationDepthRubric(unittest.TestCase):
             self.assertIn("rubric_ref", r.stdout)
 
     def test_agent_with_drifted_frontmatter_but_correct_body_fails(self) -> None:
-        """Frontmatter is the machine-readable contract; body text is not.
-
-        Regression for codex-review P2 (rubric_ref drift): if `rubric_ref:`
-        points to the wrong path but the body still mentions the real path
-        (copy-paste artefact), the lint must still fail.
-        """
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
             _make_repo(root)
@@ -161,7 +154,6 @@ class TestCollaborationDepthRubric(unittest.TestCase):
                 "rubric_ref: shared/collaboration_depth_rubric.md",
                 "rubric_ref: nope.md",
             )
-            # Sanity: the drifted text still has the right path in the body.
             assert "shared/collaboration_depth_rubric.md" in drifted
             agent.write_text(drifted)
             r = _run(root)
@@ -201,19 +193,10 @@ class TestCollaborationDepthRubric(unittest.TestCase):
             self.assertIn("pipeline-completion", r.stdout)
 
     def test_orchestrator_keyword_only_without_dispatch_fails(self) -> None:
-        """Keyword presence without dispatch semantics must not pass.
-
-        Regression for codex-review P2 (keyword-only lint): a real orchestrator
-        file contains the substrings 'checkpoint' and 'stage 6' in many
-        unrelated sections. If the actual dispatch anchor were removed, the
-        lint must still fail.
-        """
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
             _make_repo(root)
             orch = root / "academic-pipeline" / "agents" / "pipeline_orchestrator_agent.md"
-            # Mentions the agent, checkpoints, and stage 6 — but no dispatch
-            # verb anywhere near the agent name. Must fail.
             orch.write_text(
                 "# pipeline_orchestrator_agent\n\n"
                 "Checkpoints exist. Stage 6 is the last stage.\n\n"

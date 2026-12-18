@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Mutation tests for the #610 receipt closed-enum defrift lint."""
 from __future__ import annotations
 
 import shutil
@@ -126,8 +125,6 @@ def test_fragment_missing_enum_spelling_fails(tree: Path) -> None:
 
 
 def test_pre_section4_decoy_cannot_mask_spec_drift(tree: Path) -> None:
-    # #610 round-2: a complete historical example placed BEFORE §4 must not
-    # satisfy the parse while the real §4 drifts.
     decoy = (
         "\nHistorical example (non-normative): the closed v1 enum: was\n\n"
         "- `missing_reported_value`\n"

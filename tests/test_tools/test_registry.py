@@ -1,4 +1,3 @@
-"""Tool registry — schema validation and guarded execution."""
 
 from __future__ import annotations
 
@@ -40,10 +39,8 @@ def test_validate_arguments_handles_union_and_unsupported_types():
             "nullable_str": {"type": ["string", "null"]},
         }
     }
-    # Positive cases: untyped accepts values; union accepts declared members only.
     assert validate_arguments(schema, {"untyped": 42, "nullable_str": "ok"}) is None
     assert validate_arguments(schema, {"nullable_str": None}) is None
-    # Negative cases: union rejects undeclared types (e.g. int, bool).
     assert (
         validate_arguments(schema, {"nullable_str": 42})
         == "argument 'nullable_str' must be one of types ['string', 'null']"
@@ -52,7 +49,6 @@ def test_validate_arguments_handles_union_and_unsupported_types():
         validate_arguments(schema, {"nullable_str": True})
         == "argument 'nullable_str' must be one of types ['string', 'null']"
     )
-    # Unsupported or malformed union / non-string type declarations fail closed.
     assert "unsupported schema type" in (
         validate_arguments({"properties": {"x": {"type": []}}}, {"x": "a"}) or ""
     )

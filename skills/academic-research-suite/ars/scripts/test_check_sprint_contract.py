@@ -1,4 +1,3 @@
-"""Schema 13.2 validator tests."""
 from __future__ import annotations
 
 import json
@@ -33,13 +32,6 @@ def test_shipped_templates_validate(path):
 
 
 def test_reviewer_re_review_mode_rejected():
-    """#576 Spec B §5.4: `reviewer_re_review` left the Schema 13 enum.
-
-    Re-review is governed by the dedicated contract family under
-    shared/contracts/re_review/ (+ scripts/check_re_review_synthesis.py),
-    not by a Schema 13 sprint contract — a contract claiming the mode
-    must fail validation.
-    """
     contract = full()
     contract["mode"] = "reviewer_re_review"
     errors = checker.validate(contract)
@@ -180,7 +172,6 @@ def test_full_and_mf_exact_eligibility_maps():
 
 
 def test_writer_evaluator_byte_unchanged_against_hardcoded_baseline():
-    """Spec A zero-touch pair, with non-self-referential byte witnesses."""
     import hashlib
 
     expected = {

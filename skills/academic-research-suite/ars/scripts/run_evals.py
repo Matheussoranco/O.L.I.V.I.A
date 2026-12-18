@@ -1,33 +1,4 @@
 #!/usr/bin/env python3
-"""ARS multi-task eval harness (#184 Delta 2, Phase 1b).
-
-Discovers every ``evals/gold/<task>/manifest.yaml``, runs the measurement for
-each task, and emits a report shaped by ``shared/evals_lift_report.schema.json``.
-
-Per-task measurement dispatch:
-
-* ``citation_extraction`` (outcome-gradable) — the harness computes the predicted
-  ``lookup_verified`` 3-class enum from each tuple's ``resolver_outcomes`` via the
-  shipped #182 Delta 4 reducer ``citation_verification_summary.reduce_lookup_verified``
-  (the SINGLE source of truth — re-exported here for back-compat). The reducer uses
-  the v3.11 narrowed-false definition (C-V6(a)): ``false`` requires an ID-keyed
-  unmatched, never a title-only one.
-* ``rq_framing_patterns`` (advisory-calibration) — dispatches to the existing
-  ``scripts.check_rq_framing_patterns`` runner and adapts its FNR / FPR /
-  balanced-accuracy output into the per-task lift-report shape.
-
-CLI::
-
-    python -m scripts.run_evals [--task <name>] [--baseline <path>]
-                                [--compare <path>] [--output <report.json>]
-
-* no ``--task``        — discover + run all tasks under ``evals/gold/``
-* ``--baseline`` + ``--compare`` — read two prior report JSONs and emit a
-  side-by-side report carrying ``lift_pre`` / ``lift_post`` per task.
-
-A missing entrypoint module (or a missing gold set for a Phase-2 task) produces
-a ``status: pending``/``skipped`` notice rather than a traceback.
-"""
 from __future__ import annotations
 
 import argparse
@@ -46,15 +17,8 @@ HARNESS_VERSION = "1.0.0"
 
 
 class TaskExecutionError(RuntimeError):
-    """An IMPLEMENTED task (one with a native measurer) failed to run.
+    pass
 
-    Raised — never downgraded to ``pending`` — when a task that the harness
-    knows how to measure cannot be measured because its gold artifact is
-    missing/corrupt or its runner import fails. A genuinely not-yet-shipped
-    Phase-2 task (no native measurer) is still a legitimate ``pending``.
-    """
-
-# Resolver-outcome status enum (mirrors #182 Delta 4 / check_evals_gold_set).
 STATUS_MATCHED = "matched"
 STATUS_UNMATCHED = "unmatched"
 STATUS_UNREACHABLE = "unreachable"
@@ -63,37 +27,18 @@ STATUS_SKIPPED = "skipped"
 CITATION_LABELS = ("true", "false", "unresolvable")
 
 
-# ---------------------------------------------------------------------------
-# #182 Delta 4 reducer — single source of truth lives in
-# citation_verification_summary.py. Re-exported here so existing callers
-# (and tests) that import run_evals.reduce_lookup_verified keep working.
-# The reducer uses the v3.11 narrowed-false definition (C-V6(a)): `false`
-# requires an ID-keyed unmatched (resolver_outcomes[r].queried_by == "id"),
-# never a title-only unmatched.
-# ---------------------------------------------------------------------------
 try:
     from citation_verification_summary import reduce_lookup_verified
 except ImportError:
     from scripts.citation_verification_summary import reduce_lookup_verified
 
 
-# ---------------------------------------------------------------------------
-# Manifest / gold-set loading
-# ---------------------------------------------------------------------------
 def load_manifest(task_dir: Path) -> dict[str, Any]:
     manifest_path = task_dir / "manifest.yaml"
     return yaml.safe_load(manifest_path.read_text(encoding="utf-8"))
 
 
 def discover_tasks(gold_root: Path = GOLD_ROOT) -> list[str]:
-    """Return sorted task names to run: every discovered ``<task>/manifest.yaml``
-    UNION the implemented (native) tasks.
-
-    Native tasks are always included even if their manifest is absent — that
-    way a vanished native manifest surfaces as a ``TaskExecutionError`` in
-    ``run_task`` instead of being silently dropped from the run. Phase-2 tasks
-    (no native measurer) are only run when their manifest is actually present.
-    """
     discovered: set[str] = set()
     if gold_root.is_dir():
         discovered = {
@@ -104,29 +49,14 @@ def discover_tasks(gold_root: Path = GOLD_ROOT) -> list[str]:
     return sorted(discovered | set(_NATIVE_MEASURERS))
 
 
-# ---------------------------------------------------------------------------
-# citation_extraction measurement (self-reducer)
-# ---------------------------------------------------------------------------
 def _accuracy(correct: int, total: int) -> float:
     return correct / total if total else 0.0
 
 
 def measure_citation_extraction(task_dir: Path, manifest: dict[str, Any]) -> dict[str, Any]:
-    """Self-reduce every tuple's resolver_outcomes and score vs expected_outcomes.
-
-    The predicted label is computed by ``reduce_lookup_verified`` directly from
-    each tuple's pre-recorded ``resolver_outcomes`` (no live network in CI).
-    ``verification_gate.verify_citation`` (#182 Delta 5) runs the resolvers live
-    and feeds the SAME reducer, so the harness and the shipped API agree by
-    construction — they share one reducer (the single source of truth).
-    """
     target = manifest.get("target", {})
     expected_path = task_dir / target.get("expected_outcomes_path", "expected_outcomes.json")
     tuples_dir = task_dir / target.get("tuple_dir", "tuples")
-    # Validate declared gold artifacts up front: a missing expected_outcomes.json
-    # or tuples/ dir is a real defect for this implemented task, not a 0-tuple
-    # "measured" run that silently scores nothing. (run_task wraps these into
-    # TaskExecutionError.)
     if not expected_path.is_file():
         raise FileNotFoundError(f"expected_outcomes not found: {expected_path}")
     if not tuples_dir.is_dir():
@@ -142,8 +72,6 @@ def measure_citation_extraction(task_dir: Path, manifest: dict[str, Any]) -> dic
     agg_correct = 0
     agg_total = 0
 
-    # Expert concordance: agreement of human_expert_verdict vs expected_outcomes,
-    # bucketed by the expected (synthetic ground-truth) class. Advisory only.
     concordance_total: dict[str, int] = {c: 0 for c in CITATION_LABELS}
     concordance_agree: dict[str, int] = {c: 0 for c in CITATION_LABELS}
 
@@ -222,18 +150,7 @@ def measure_citation_extraction(task_dir: Path, manifest: dict[str, Any]) -> dic
     return result
 
 
-# ---------------------------------------------------------------------------
-# rq_framing_patterns measurement (dispatch to existing runner)
-# ---------------------------------------------------------------------------
 def measure_rq_framing_patterns(task_dir: Path, manifest: dict[str, Any]) -> dict[str, Any]:
-    """Dispatch to scripts.check_rq_framing_patterns and adapt its output.
-
-    The existing runner returns ``metrics: {fnr, fpr, balanced_accuracy}``. We
-    map ``balanced_accuracy`` -> the per-task ``aggregate_metric`` (it is the
-    single higher-is-better headline number) and emit fnr / fpr / balanced_accuracy
-    as per-class entries keyed by the metric name (the advisory-calibration task
-    has no class axis, so each manifest threshold metric becomes one per_class row).
-    """
     from scripts import check_rq_framing_patterns as rq
 
     target = manifest.get("target", {})
@@ -253,7 +170,6 @@ def measure_rq_framing_patterns(task_dir: Path, manifest: dict[str, Any]) -> dic
         aggregate_metric["comparison"] = ba_thr.get("comparison", ">=")
         aggregate_metric["passed"] = metrics["balanced_accuracy"] >= ba_thr["threshold_value"]
 
-    # Direction per metric: fnr / fpr are lower-is-better; balanced_accuracy higher.
     metric_directions = {
         "fnr": "lower_is_better",
         "fpr": "lower_is_better",
@@ -291,11 +207,7 @@ def measure_rq_framing_patterns(task_dir: Path, manifest: dict[str, Any]) -> dic
     }
 
 
-# ---------------------------------------------------------------------------
-# Task dispatch
-# ---------------------------------------------------------------------------
 def _pending_result(task_dir: Path, manifest: dict[str, Any], notice: str) -> dict[str, Any]:
-    """A task whose entrypoint / gold set is unavailable: skip, never traceback."""
     return {
         "task_name": manifest.get("task_name", task_dir.name),
         "manifest_version": str(manifest.get("manifest_version", "0.0.0")),
@@ -309,8 +221,6 @@ def _pending_result(task_dir: Path, manifest: dict[str, Any], notice: str) -> di
     }
 
 
-# Tasks whose measurement is implemented natively in this harness keyed by
-# task_name. Anything else falls back to entrypoint-module probing.
 _NATIVE_MEASURERS = {
     "citation_extraction": measure_citation_extraction,
     "rq_framing_patterns": measure_rq_framing_patterns,
@@ -321,9 +231,6 @@ def run_task(task_name: str, gold_root: Path = GOLD_ROOT) -> dict[str, Any]:
     task_dir = gold_root / task_name
     manifest_path = task_dir / "manifest.yaml"
     if not manifest_path.is_file():
-        # A native (implemented) task's manifest is a fixed repo asset. If it has
-        # vanished, that is a real defect — raise, do not silently skip. An
-        # unknown / non-native task with no manifest is a legitimate skip.
         if task_name in _NATIVE_MEASURERS:
             raise TaskExecutionError(
                 f"implemented task {task_name!r} has no manifest.yaml under {task_dir}"
@@ -343,18 +250,12 @@ def run_task(task_name: str, gold_root: Path = GOLD_ROOT) -> dict[str, Any]:
 
     measurer = _NATIVE_MEASURERS.get(task_name)
     if measurer is None:
-        # Phase-2 / unknown task: guard the entrypoint module so a PR that
-        # touches an upstream prompt before its gold set lands is not blocked.
         return _pending_result(
             task_dir,
             manifest,
             f"no native measurer for task {task_name!r}; entrypoint not yet wired",
         )
 
-    # An IMPLEMENTED task (native measurer present) MUST measure. If its gold
-    # set is corrupt/missing or its runner import fails, that is a real defect —
-    # raise rather than masquerade as a schema-valid "pending" and hide the bug.
-    # (A not-yet-shipped Phase-2 task takes the measurer-is-None branch above.)
     try:
         return measurer(task_dir, manifest)
     except (ModuleNotFoundError, FileNotFoundError, json.JSONDecodeError,
@@ -365,9 +266,6 @@ def run_task(task_name: str, gold_root: Path = GOLD_ROOT) -> dict[str, Any]:
         ) from exc
 
 
-# ---------------------------------------------------------------------------
-# Report assembly + compare mode
-# ---------------------------------------------------------------------------
 def _new_run_id() -> str:
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     return f"{stamp}-{secrets.token_hex(4)}"
@@ -379,11 +277,6 @@ def _gold_set_version(per_task: list[dict[str, Any]]) -> str:
 
 
 def _metric_entries(task_result: dict[str, Any]) -> list[dict[str, Any]]:
-    """Flatten a task result into [{class_name, metric, value, direction}] entries.
-
-    The aggregate is exposed under class_name "aggregate". Per-class metrics are
-    exposed under their class_name. This is the shape the lift gate reads.
-    """
     entries: list[dict[str, Any]] = []
     agg = task_result.get("aggregate_metric")
     if agg:
@@ -431,13 +324,6 @@ def build_report(task_names: list[str], gold_root: Path = GOLD_ROOT) -> dict[str
 
 
 def build_compare_report(baseline: dict[str, Any], compare: dict[str, Any]) -> dict[str, Any]:
-    """Emit a side-by-side report carrying lift_pre / lift_post per task.
-
-    ``baseline`` and ``compare`` are previously-emitted run_evals reports. The
-    compare report's per_task list is the union of task names; each entry carries
-    the compare-side metrics plus ``lift_pre`` (baseline metric values) and
-    ``lift_post`` (compare metric values) for every metric present on both sides.
-    """
     base_idx = _report_task_index(baseline)
     cmp_idx = _report_task_index(compare)
     task_names = sorted(set(base_idx) | set(cmp_idx))
@@ -476,9 +362,6 @@ def build_compare_report(baseline: dict[str, Any], compare: dict[str, Any]) -> d
     }
 
 
-# ---------------------------------------------------------------------------
-# CLI
-# ---------------------------------------------------------------------------
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="ARS multi-task eval harness (#184).")
     parser.add_argument("--task", default=None, help="Run only this task (default: all discovered).")

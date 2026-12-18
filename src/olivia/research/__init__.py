@@ -1,9 +1,3 @@
-"""Research package: the scientific discovery cycle, step by step.
-
-literature → hypothesis → experiment → analysis → critique → report.
-Orchestration lives in :mod:`olivia.core.graph`; each step here is pure and
-independently testable.
-"""
 
 from olivia.research.analysis import run_analysis
 from olivia.research.critic import critique_research

@@ -1,24 +1,4 @@
 #!/usr/bin/env python3
-"""Validate literature_corpus_entry.schema.json and rejection_log.schema.json
-self-consistency, and validate adapter example output against them.
-
-Usage:
-    python scripts/check_literature_corpus_schema.py
-        Scans scripts/adapters/examples/**/expected_passport.yaml and
-        **/expected_rejection_log.yaml. Validates each against its schema.
-        Enforces citation_key uniqueness per passport.
-
-    python scripts/check_literature_corpus_schema.py --passport PATH
-        Validate one passport YAML only.
-
-    python scripts/check_literature_corpus_schema.py --rejection-log PATH
-        Validate one rejection log YAML only.
-
-Exit codes:
-    0 - all validations passed
-    1 - one or more validations failed
-    2 - invocation error (e.g., schema file missing)
-"""
 from __future__ import annotations
 import argparse
 import json
@@ -37,10 +17,6 @@ except ImportError as e:
     )
     sys.exit(2)
 
-# Dual-path imports: package mode must stay anchored to this repository's
-# ``scripts`` namespace so an earlier PYTHONPATH entry cannot shadow either
-# policy dependency. Direct-script mode has no package context and therefore
-# uses the sibling modules exposed by the script directory on sys.path.
 if __package__:
     from .check_v3_10_policy import assert_venue_type_source_clean
     from .tortured_phrase_screening import (
@@ -80,20 +56,12 @@ def load_schema(path: Path) -> dict[str, Any]:
 
 
 def _build_validator(schema: dict[str, Any]) -> Draft202012Validator:
-    """Construct a validator wired with FORMAT_CHECKER so format keywords
-    (date-time on generated_at and obtained_at) are actually enforced.
-    Without this, malformed timestamps validate silently — a hole codex
-    flagged in the T3 review (plan §901/§922 referenced this script's
-    validators)."""
     return Draft202012Validator(
         schema, format_checker=Draft202012Validator.FORMAT_CHECKER
     )
 
 
 def _safe_load_yaml(path: Path) -> tuple[Any, str | None]:
-    """Parse a YAML file. Returns (data, error_message). On success
-    error_message is None; on parse failure data is None and the
-    message names the file and the parser error. Does not raise."""
     try:
         with path.open("r", encoding="utf-8") as f:
             return yaml.safe_load(f), None
@@ -122,12 +90,6 @@ def validate_passport(
             f"{path}: passport YAML must be a mapping (got {type(data).__name__})"
         )
         return errors
-    # v3.10 (spec §3 PR-B item 1, R2-P1): validate the passport-level
-    # terminal_policies block BEFORE iterating entries. An absent block is the
-    # all-advisory backward-compat default (Invariant 7) — nothing to check.
-    # A present block must validate against terminal_policies.schema.json; a
-    # non-mapping value (null / list / string) is an error, never silently
-    # ignored (codex Q3).
     if terminal_policies_schema is not None and "terminal_policies" in data:
         tp = data["terminal_policies"]
         if not isinstance(tp, dict):
@@ -158,14 +120,6 @@ def validate_passport(
             errors.append(
                 f"{path}: literature_corpus[{i}] schema validation error: {err.message}"
             )
-        # v3.10 laundering guard (R2-P1, #329): the schema types venue_type_source
-        # as a non-empty string but cannot express the lookup-index exclusion, so
-        # the semantic check runs here over real entries. A trusted_source_declared
-        # entry whose venue_type_source names a lookup index (OpenAlex / Crossref /
-        # Semantic Scholar) is laundering a k=3-unmatched signal into declared trust.
-        # Only run on string fields — a non-string venue_type_source / provenance is
-        # already a schema-type error (reported above); the semantic guard must not
-        # crash on it (.strip() on a non-str), so let the schema error stand alone.
         if isinstance(entry, dict):
             if signal_validator is not None:
                 signals = entry.get("bibliographic_integrity_signals", [])

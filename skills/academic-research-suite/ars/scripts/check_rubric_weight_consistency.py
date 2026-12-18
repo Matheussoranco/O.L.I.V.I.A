@@ -1,9 +1,4 @@
 #!/usr/bin/env python3
-"""Compatibility entrypoint for the retired rubric-weight lint.
-
-Reviewer weights and aggregate scores no longer exist. Keep this filename so
-older CI invocations fail closed through the replacement honesty contract.
-"""
 from __future__ import annotations
 
 import argparse

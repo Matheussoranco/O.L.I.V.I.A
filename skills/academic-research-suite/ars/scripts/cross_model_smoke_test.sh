@@ -1,41 +1,4 @@
 #!/usr/bin/env bash
-# Live smoke test for the OpenAI grounded cross-model verifier route.
-#
-# Purpose: validate that a given OpenAI verifier model (ARS_CROSS_MODEL, gpt-* id)
-# behaves correctly against the documented call pattern in
-# shared/cross_model_verification.md BEFORE it is used in a real pipeline run.
-# Primary use case: vetting a newly released model id (e.g. gpt-5.6-sol, listed
-# as provisional) whose response shape / grounding behavior has no ARS operating
-# history yet.
-#
-# This is a LIVE test: it issues one real Responses API call (with hosted
-# web_search) against a stable, known-good reference. It costs a fraction of a
-# cent and needs OPENAI_API_KEY, so it is NOT wired into CI — run it manually:
-#
-#   export OPENAI_API_KEY="sk-..."
-#   export ARS_CROSS_MODEL="gpt-5.6-sol"            # model under test
-#   export ARS_CROSS_MODEL_REASONING_EFFORT="medium" # optional (default: medium)
-#   bash scripts/cross_model_smoke_test.sh
-#
-# Checks (exit 0 only if all hard checks pass):
-#   1. HTTP 2xx (transport)
-#   2. completed web_search_call present  — canonical jq guard, fail-closed
-#   3. non-empty verdict text carrying exactly ONE whole-word verdict token —
-#      single occurrence enforced (a substring hit inside e.g. "UNVERIFIED"
-#      does not count; a repeated token FAILS: the fixture prompt demands
-#      exactly one verdict, and a model that cannot comply with that
-#      instruction is itself a gate signal)
-#   4. a VERIFIED verdict carries at least one url_citation source
-#   5. response model echo matches the requested model id (prefix match on
-#      snapshot suffixes, e.g. gpt-5.5 -> gpt-5.5-2026-xx-xx)
-#   6. when ARS_CROSS_MODEL_REASONING_EFFORT is set: the response must echo the
-#      requested effort — a missing or mismatched echo FAILS (fail-closed; a
-#      provisional model silently ignoring the setting is exactly what this
-#      gate exists to catch). Skipped when the variable is unset (the request
-#      omits the field, so there is nothing to confirm).
-#
-# The known-good reference is deliberately famous and stable so a NOT_FOUND /
-# MISMATCH verdict indicates a broken search path or parser, not a bad fixture.
 set -u
 
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -46,7 +9,6 @@ note() { printf '%s\n' "$*"; }
 pass() { printf 'PASS: %s\n' "$*"; }
 fail() { printf 'FAIL: %s\n' "$*"; FAILURES=$((FAILURES + 1)); }
 
-# --- Preconditions -----------------------------------------------------------
 command -v jq >/dev/null 2>&1 || { echo "ERROR: jq is required"; exit 1; }
 command -v curl >/dev/null 2>&1 || { echo "ERROR: curl is required"; exit 1; }
 [ -n "${OPENAI_API_KEY:-}" ] || { echo "ERROR: OPENAI_API_KEY is not set"; exit 1; }
@@ -61,7 +23,6 @@ esac
 EFFORT="${ARS_CROSS_MODEL_REASONING_EFFORT:-}"
 note "model=$ARS_CROSS_MODEL effort=${EFFORT:-(provider default — reasoning field omitted)}"
 
-# --- One real call against a stable reference --------------------------------
 PROMPT='Verify this academic reference. Check: Does it exist? Are the author
 names, year, title, and venue correct? Search the web to confirm — do not
 answer from memory.
@@ -91,7 +52,6 @@ resp="$(curl -sS -w '\n%{http_code}' https://api.openai.com/v1/responses \
 
 http="${resp##*$'\n'}"; body="${resp%$'\n'*}"
 
-# --- Check 1: transport -------------------------------------------------------
 if [ "$http" -ge 200 ] 2>/dev/null && [ "$http" -lt 300 ]; then
   pass "HTTP $http"
 else
@@ -101,20 +61,16 @@ else
   exit 1
 fi
 
-# --- Check 2: grounding guard (canonical, fail-closed) ------------------------
 if jq -e -f "$GUARD/openai_has_completed_web_search.jq" <<<"$body" >/dev/null; then
   pass "completed web_search_call present (grounding guard)"
 else
   fail "no completed web_search_call — the model did not search; a real run would emit NOT_SEARCHED"
 fi
 
-# --- Check 3: verdict text ----------------------------------------------------
 text="$(jq -r -f "$GUARD/openai_text.jq" <<<"$body")"
 if [ -z "$text" ]; then
   fail "empty verdict text"
 else
-  # Whole-word match: a bare substring hit would extract VERIFIED out of
-  # "UNVERIFIED" and false-pass an invalid status.
   all_hits="$(printf '%s' "$text" | grep -oE '\b(VERIFIED|MISMATCH|NOT_FOUND|NOT_SEARCHED)\b')"
   verdicts="$(printf '%s' "$all_hits" | sort -u | grep . || true)"
   distinct="$(printf '%s' "$verdicts" | grep -c . || true)"
@@ -133,7 +89,6 @@ else
   fi
 fi
 
-# --- Check 4: VERIFIED must carry a source ------------------------------------
 cites="$(jq -r -f "$GUARD/openai_sources.jq" <<<"$body")"
 if [ "${verdicts:-}" = "VERIFIED" ]; then
   if [ -n "$cites" ]; then
@@ -143,12 +98,9 @@ if [ "${verdicts:-}" = "VERIFIED" ]; then
   fi
 else
   note "SKIP: source check (verdict was '${verdicts:-none}', not VERIFIED — expected VERIFIED for this fixture)"
-  # A famous, indexed reference should verify; anything else means the search
-  # or parse path is off even if individual guards passed.
   [ "${verdicts:-}" = "" ] || fail "fixture reference did not come back VERIFIED (got '${verdicts}')"
 fi
 
-# --- Check 5: model echo -------------------------------------------------------
 resp_model="$(jq -r '.model // empty' <<<"$body")"
 case "$resp_model" in
   "$ARS_CROSS_MODEL"|"$ARS_CROSS_MODEL"-*)
@@ -159,7 +111,6 @@ case "$resp_model" in
     fail "model echo '$resp_model' does not match requested '$ARS_CROSS_MODEL' (silent rerouting?)" ;;
 esac
 
-# --- Check 6: reasoning effort accepted (fail-closed when requested) -----------
 if [ -z "$EFFORT" ]; then
   note "SKIP: effort echo check (ARS_CROSS_MODEL_REASONING_EFFORT unset — reasoning field omitted from the request)"
 else
@@ -173,7 +124,6 @@ else
   fi
 fi
 
-# --- Result --------------------------------------------------------------------
 if [ "$FAILURES" -eq 0 ]; then
   echo "RESULT: PASS — $ARS_CROSS_MODEL behaves correctly against the documented verifier pattern"
   exit 0

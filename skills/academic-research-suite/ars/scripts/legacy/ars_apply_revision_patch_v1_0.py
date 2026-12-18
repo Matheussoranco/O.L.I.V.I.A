@@ -1,57 +1,4 @@
 #!/usr/bin/env python3
-"""Apply a revision patch to an anchored draft — two-phase, fail-closed.
-
-#89 Item 7 Slice A. Normative source:
-`docs/design/2026-06-10-390-diff-patch-revision-mode-spec.md` §3.3
-(deterministic apply), §3.2 (patch document constraints).
-
-**Phase 1 — validate everything, touch nothing.** Schema-validate the
-patch; verify `base_draft_hash` against the base file's raw bytes; parse
-the base with the shared parser; check every op (target exists,
-`old_hash` matches the current normalized block text, each block ID in
-at most one op in any role — the `DOC-BODY-START` sentinel included,
-no `<!--block:` in `new_text`, `new_text` segments cleanly). ANY failure
-rejects the whole patch with a structured report and no output artifact:
-a stale-base or hallucinated-target patch cannot half-land.
-
-**Phase 2 — apply all, by byte-span splicing.** The original byte stream
-is spliced at the validated spans; every byte outside them — untouched
-blocks' marker lines and inter-block separator bytes included — is
-copied verbatim from the base. Hash normalization is read-side only and
-never appears in the output. Fresh IDs are assigned by this script alone
-(`max(existing) + 1`, base-document encounter order). Output is written
-to a temp file and atomically renamed; a post-write self-check re-parses
-the result and asserts marker uniqueness + grammar.
-
-**Structural-shape triggers** (§3.3, deterministic): heading-block ops,
-net section-count change, and `blocks_touched / blocks_total` strictly
-above `--touched-ratio-threshold` (default 0.6 — the #424 Slice B ship
-decision; pass 1.0 to disable, since the ratio never exceeds 1.0 and the
-comparator is strict per the spec's "above a threshold"). The ratio is
-computed and recorded in every report regardless. Any raised flag
-refuses the apply unless `--acknowledge-structural` is set (the §3.6
-escalation checkpoint owns that decision; this script only enforces it).
-`blocks_touched` counts replace/delete targets; an `insert_after`
-anchor's content is not touched, so it does not count. Heading-anchor
-exemption (#424): an `insert_after` whose anchor is a heading raises NO
-heading flag when its segmented `new_text` contains no heading blocks —
-inserting body text after a section heading leaves every heading byte
-untouched; heading-bearing `new_text` still flags via its segments.
-
-**Pure-move check** (§3.3): an inserted segment whose normalized-text
-hash equals a same-patch deleted block's `old_hash` is recorded as a
-machine-verified `pure_move` pair. No similarity heuristics for
-moved-and-reworded text — that lands as ordinary touched-block exposure.
-
-Exit codes: 0 = applied; 2 = Phase 1 rejection (structured report on
-stdout); 3 = structural-shape refusal (unacknowledged); 4 = post-write
-self-check failure (bug, not user error).
-
-Usage:
-    python scripts/ars_apply_revision_patch.py base.md patch.json \
-        --output base.rev2.md [--report-out R.json] \
-        [--acknowledge-structural] [--touched-ratio-threshold 0.6]
-"""
 from __future__ import annotations
 
 import argparse
@@ -88,27 +35,11 @@ PATCH_SCHEMA_PATH = (
     / "revision_patch.schema.json"
 )
 DOC_BODY_START = "DOC-BODY-START"
-# 1.1: adds `output_draft_hash` (12-hex, same format as `base_draft_hash`),
-# binding the report to the exact revised-draft bytes it describes.
-# Additive; consumers reading 1.0 fields are unaffected.
-# 1.2: adds `patch_digest` (full 64-hex sha256 over the exact patch-file
-# bytes applied), the #576 Spec B §11 content-binding for positional
-# manifest pairing — it must equal the paired `revision_patches[i]`
-# entry's `sha256`, so a substituted same-base patch cannot pass as the
-# diff that produced the draft. Additive; consumers reading 1.0/1.1
-# fields are unaffected.
 REPORT_FORMAT_VERSION = "1.2"
-# #424 Slice B ship decision (spec §3.3 required it; recorded in the spec's
-# amendment log). Strict `>` comparator per the spec's "above a threshold":
-# 1.0 disables the trigger because touched/total never exceeds 1.0.
 DEFAULT_TOUCHED_RATIO_THRESHOLD = 0.6
 
 
 def _ratio_threshold(raw: str) -> float:
-    """argparse type for --touched-ratio-threshold: a finite value in
-    [0.0, 1.0]. Rejects NaN (which makes `touched_ratio > NaN` silently
-    False, disabling the trigger off the documented 1.0 path), inf, and
-    out-of-range values."""
     try:
         value = float(raw)
     except ValueError:
@@ -123,7 +54,6 @@ def _ratio_threshold(raw: str) -> float:
 
 
 class ApplyRejection(Exception):
-    """Phase 1 rejection carrying the structured failure list."""
 
     def __init__(self, failures: list[dict]):
         self.failures = failures
@@ -131,7 +61,6 @@ class ApplyRejection(Exception):
 
 
 class StructuralRefusal(Exception):
-    """Unacknowledged structural-shape flags (§3.3 / §3.6)."""
 
     def __init__(self, flags: dict):
         self.flags = flags
@@ -155,7 +84,6 @@ def validate_patch(
     *,
     touched_ratio_threshold: float | None,
 ) -> dict:
-    """Phase 1. Returns the analysis dict Phase 2 consumes, or raises."""
     failures: list[dict] = []
 
     validator = jsonschema.Draft202012Validator(_load_patch_schema())
@@ -197,7 +125,7 @@ def validate_patch(
             seen_targets[block_id] = idx
 
         if block_id == DOC_BODY_START:
-            pass  # position sentinel, no anchor block to precondition on
+            pass
         elif block_id not in by_id:
             _fail(failures, idx, "unknown_block_id", f"block {block_id} does not exist in the base")
         else:
@@ -234,8 +162,6 @@ def validate_patch(
     if failures:
         raise ApplyRejection(failures)
 
-    # Structural-shape flags (§3.3) — deterministic, computed on the
-    # validated patch only.
     heading_op_indexes: list[int] = []
     headings_before = sum(1 for b in base.blocks if b.kind == "heading")
     headings_delta = 0
@@ -246,14 +172,6 @@ def validate_patch(
         segments: list[Block] | None = analysis["segments"]
         seg_headings = sum(1 for s in (segments or []) if s.kind == "heading")
         target_is_heading = target is not None and target.kind == "heading"
-        # §3.3 heading rule with the #424 heading-anchor exemption: an op
-        # that REWRITES or DELETES a heading block, or whose segmented
-        # new_text CONTAINS a heading, flags. An insert_after merely
-        # ANCHORED on a heading does not — the heading's bytes are
-        # untouched, and "insert body text after a section heading" is the
-        # most common legitimate insertion; flagging it daily would erode
-        # the checkpoint (alarm fatigue). Heading-bearing new_text still
-        # flags via seg_headings whatever the anchor is.
         if op["op"] == "replace_block":
             touched += 1
             headings_delta += seg_headings - (1 if target_is_heading else 0)
@@ -262,7 +180,7 @@ def validate_patch(
             touched += 1
             headings_delta -= 1 if target_is_heading else 0
             flags_heading = target_is_heading
-        else:  # insert_after
+        else:
             headings_delta += seg_headings
             flags_heading = bool(seg_headings)
         if flags_heading:
@@ -282,7 +200,6 @@ def validate_patch(
         "any": bool(heading_op_indexes) or headings_delta != 0 or ratio_exceeded,
     }
 
-    # Pure-move pairs (§3.3): inserted segment hash == deleted block hash.
     deleted_hashes = {
         a["op"]["old_hash"]: a["op"]["block_id"]
         for a in analyses
@@ -317,12 +234,6 @@ def _render_segments(
     first_keeps_marker: bool,
     fresh_ids: list[str],
 ) -> str:
-    """Render fragment segments with marker lines, joined by blank lines.
-
-    ``fresh_ids`` supplies the IDs for every segment that needs one
-    (all of them, except the first when ``first_keeps_marker``). Each
-    rendered segment ends with exactly one newline.
-    """
     rendered: list[str] = []
     fresh_iter = iter(fresh_ids)
     for seg_idx, seg in enumerate(segments):
@@ -337,7 +248,6 @@ def _render_segments(
 
 
 def apply_patch(base_text: str, base: ParsedDocument, analysis: dict) -> tuple[str, dict]:
-    """Phase 2: splice. Returns (output_text, phase2_report_fields)."""
     blocks = base.blocks
     n = len(blocks)
     text = base_text
@@ -352,7 +262,7 @@ def apply_patch(base_text: str, base: ParsedDocument, analysis: dict) -> tuple[s
 
     next_num = base.next_fresh_id_num()
     fresh_assigned: list[str] = []
-    seg_id_map: dict[tuple[int, int], str] = {}  # (op_index, seg_index) -> fresh id
+    seg_id_map: dict[tuple[int, int], str] = {}
     ops_applied: list[dict] = []
 
     def _take_fresh(op_index: int, seg_indexes: list[int]) -> list[str]:
@@ -366,19 +276,11 @@ def apply_patch(base_text: str, base: ParsedDocument, analysis: dict) -> tuple[s
             seg_id_map[(op_index, seg_idx)] = fid
         return ids
 
-    # Splicing model: a block's unit is [full_start, next.full_start); the
-    # "gap" is the separator bytes between its content end and the next
-    # block's full_start, copied verbatim (§3.3 byte-span splicing). The
-    # gap must be RECOMPUTED instead of copied only where its boundary
-    # disappears (everything after it deleted) or never existed (an
-    # insertion lands where the base had zero inter-block bytes).
     deleted = {
         a["op"]["block_id"]
         for a in analysis["analyses"]
         if a["op"]["op"] == "delete_block"
     }
-    # Highest index that survives the patch; `i >= last_kept` ⇔ every
-    # block after i is deleted (O(1) per block instead of a tail scan).
     last_kept = max(
         (j for j in range(n) if blocks[j].block_id not in deleted),
         default=-1,
@@ -424,10 +326,8 @@ def apply_patch(base_text: str, base: ParsedDocument, analysis: dict) -> tuple[s
                     "new_block_ids": [],
                 }
             )
-            continue  # marker, content, and following separator all dropped
+            continue
 
-        # Suppress the separator when everything after this block is
-        # deleted (a last-block delete must not leave trailing blanks).
         rest_all_deleted = i + 1 < n and i >= last_kept
 
         if a is None:
@@ -446,7 +346,7 @@ def apply_patch(base_text: str, base: ParsedDocument, analysis: dict) -> tuple[s
             )
             content = text[block.span[0] : block.span[1]]
             if not content.endswith("\n") and rendered.endswith("\n"):
-                rendered = rendered[:-1]  # final block without EOL stays EOL-less
+                rendered = rendered[:-1]
             out.append(rendered)
             out.append("" if rest_all_deleted else gap)
             ops_applied.append(
@@ -458,7 +358,7 @@ def apply_patch(base_text: str, base: ParsedDocument, analysis: dict) -> tuple[s
                     "new_block_ids": ids,
                 }
             )
-        else:  # insert_after
+        else:
             segments = a["segments"]
             ids = _take_fresh(a["op_index"], list(range(len(segments))))
             out.append(text[block.full_start : content_end])
@@ -469,7 +369,7 @@ def apply_patch(base_text: str, base: ParsedDocument, analysis: dict) -> tuple[s
             )
             out.append(prefix + rendered)
             if gap == "" and i + 1 < n and not rest_all_deleted:
-                out.append("\n")  # keep a blank line before an adjacent next block
+                out.append("\n")
             out.append("" if rest_all_deleted else gap)
             ops_applied.append(
                 {
@@ -492,7 +392,6 @@ def apply_patch(base_text: str, base: ParsedDocument, analysis: dict) -> tuple[s
     for seed in analysis["pure_move_seeds"]:
         to_id = seg_id_map.get((seed["op_index"], seed["segment_index"]))
         if to_id is None and seed["segment_index"] == 0:
-            # replace_block keeps the target's ID on the head segment.
             to_id = target_id_by_op_index.get(seed["op_index"])
         pure_move_pairs.append(
             {
@@ -518,15 +417,6 @@ def run(
     acknowledge_structural: bool,
     touched_ratio_threshold: float | None,
 ) -> dict:
-    """Full two-phase apply. Raises ApplyRejection / StructuralRefusal /
-    BlockParseError; returns the success report dict.
-
-    `touched_ratio_threshold`: the CLI defaults this to
-    DEFAULT_TOUCHED_RATIO_THRESHOLD (0.6, the #424 ship decision); a
-    programmatic caller may pass `None` for record-only mode — the ratio is
-    still computed and recorded in the report, but never triggers a
-    structural refusal (for callers that own their own escalation policy).
-    """
     resolved = {
         "base": base_path.resolve(),
         "output": output_path.resolve(),
@@ -545,9 +435,6 @@ def run(
             ]
         )
 
-    # The output is a NEW versioned artifact (§3.3 supersession): refusing
-    # to overwrite an existing file is what makes the report-failure
-    # cleanup below safe — any file at output_path is one this run created.
     exists = [
         {"op_index": None, "kind": "artifact_already_exists", "message": msg}
         for p, msg in (
@@ -588,8 +475,6 @@ def run(
 
     output_text, phase2 = apply_patch(base_text, base, analysis)
 
-    # Post-write self-check (marker uniqueness + grammar): a failure here
-    # is a splicer bug — no artifact may land.
     reparsed = parse_document(output_text)
     ids = [b.block_id for b in reparsed.blocks if b.block_id is not None]
     if len(ids) != len(set(ids)):  # pragma: no cover - parser already rejects
@@ -609,8 +494,6 @@ def run(
         "output_path": str(output_path),
         "base_draft_hash": patch["base_draft_hash"],
         "output_draft_hash": base_draft_hash(output_bytes),
-        # Full 64-hex (not the 12-hex draft-hash form): it pairs with the
-        # §11 manifest's `revision_patches[i].sha256`, which is full-width.
         "patch_digest": hashlib.sha256(patch_raw).hexdigest(),
         "revision_round": patch["revision_round"],
         "ops_applied": phase2["ops_applied"],
@@ -625,17 +508,12 @@ def run(
         },
     }
     try:
-        # allow_nan=False: a non-finite counter would serialize as bare
-        # `NaN`/`Infinity` (invalid JSON for strict readers). The threshold
-        # is range-validated upstream, so this is belt-and-suspenders.
         atomic_write_bytes(
             report_path,
             (json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False)
              + "\n").encode("utf-8"),
         )
     except BaseException:
-        # The output and its apply report land as a pair: a report-write
-        # failure must not leave a revised draft with no provenance record.
         output_path.unlink(missing_ok=True)
         raise
     return report

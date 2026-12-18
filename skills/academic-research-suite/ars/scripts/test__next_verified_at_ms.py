@@ -1,26 +1,3 @@
-"""Unit tests for scripts/_next_verified_at_ms.py (ARS v3.6.7 Step 6 Phase 6.4).
-
-Per spec §5.4 strict-monotonic helper:
-
-  def _next_verified_at_ms(passport_audit_artifacts: list) -> str:
-      now_ms = utc_now_ms()
-      if not passport_audit_artifacts:
-          return now_ms
-      latest_ms = max(entry["verdict"]["verified_at"] for entry in passport_audit_artifacts)
-      return max(now_ms, increment_ms(latest_ms, 1))
-
-§10 Phase 6.4 verification gate: "_next_verified_at_ms() always returns a
-string strictly greater than every prior verified_at; verified by
-property-based test."
-
-Cases per §10:
-  (a) empty ledger
-  (b) clock fresh (now > latest+1ms)
-  (c) clock stale (now <= latest, helper bumps by 1 ms)
-  (d) multiple prior entries (max selected, not last)
-
-Plus property-based monotonic test and RFC 3339 ms shape test.
-"""
 from __future__ import annotations
 
 import re
@@ -70,20 +47,16 @@ def _persisted_entry(verified_at: str) -> dict[str, Any]:
 
 
 class TestNextVerifiedAtMs(unittest.TestCase):
-    """Pure-function behaviour per §5.4 / §10 cases (a)-(d)."""
 
-    # Case (a)
     def test_empty_ledger_returns_now(self) -> None:
         with patch("scripts._next_verified_at_ms.utc_now_ms", return_value="2026-04-30T15:30:00.000Z"):
             self.assertEqual(next_verified_at_ms([]), "2026-04-30T15:30:00.000Z")
 
-    # Case (b)
     def test_clock_fresh_returns_now(self) -> None:
         prior = [_persisted_entry("2026-04-30T15:22:04.123Z")]
         with patch("scripts._next_verified_at_ms.utc_now_ms", return_value="2026-04-30T15:30:00.000Z"):
             self.assertEqual(next_verified_at_ms(prior), "2026-04-30T15:30:00.000Z")
 
-    # Case (c)
     def test_clock_stale_bumps_latest_by_one_ms(self) -> None:
         prior = [_persisted_entry("2026-04-30T15:30:00.000Z")]
         with patch("scripts._next_verified_at_ms.utc_now_ms", return_value="2026-04-30T15:30:00.000Z"):
@@ -94,7 +67,6 @@ class TestNextVerifiedAtMs(unittest.TestCase):
         with patch("scripts._next_verified_at_ms.utc_now_ms", return_value="2026-04-30T15:29:59.500Z"):
             self.assertEqual(next_verified_at_ms(prior), "2026-04-30T15:30:00.001Z")
 
-    # Case (d)
     def test_multi_entries_picks_max_not_last(self) -> None:
         prior = [
             _persisted_entry("2026-04-30T15:22:04.123Z"),
@@ -116,7 +88,6 @@ class TestNextVerifiedAtMs(unittest.TestCase):
 
 
 class TestStrictMonotonicProperty(unittest.TestCase):
-    """§10 verification gate: result strictly greater than every prior entry."""
 
     def test_property_strictly_greater_than_every_prior(self) -> None:
         scenarios: list[tuple[list[str], str]] = [
@@ -145,7 +116,6 @@ class TestStrictMonotonicProperty(unittest.TestCase):
 
 
 class TestPrimitives(unittest.TestCase):
-    """parse_rfc3339_ms / rfc3339_ms / bump_ms round-trip and edge cases."""
 
     def test_parse_round_trip(self) -> None:
         for s in [
@@ -169,7 +139,6 @@ class TestPrimitives(unittest.TestCase):
         )
 
     def test_utc_now_ms_real_clock_shape(self) -> None:
-        # Sanity: real clock returns the expected shape.
         self.assertRegex(utc_now_ms(), RFC3339_MS_RE)
 
     def test_parse_rejects_non_ms_format(self) -> None:
@@ -186,7 +155,6 @@ class TestPrimitives(unittest.TestCase):
 
 
 class TestCli(unittest.TestCase):
-    """CLI invocation per §10 Phase 6.4 deliverables (--passport <path>)."""
 
     def test_cli_with_empty_passport_yaml_returns_now_shape(self) -> None:
         with TemporaryDirectory() as td:
@@ -214,9 +182,6 @@ class TestCli(unittest.TestCase):
         self.assertGreater(parse_rfc3339_ms(out), parse_rfc3339_ms("2099-12-31T23:59:58.000Z"))
 
     def test_cli_with_unquoted_timestamps_does_not_crash(self) -> None:
-        # Spec §3.1 example uses unquoted timestamps. PyYAML's default loader
-        # would coerce these to datetime objects and break parse_rfc3339_ms.
-        # CLI must keep them as strings (BaseLoader path).
         with TemporaryDirectory() as td:
             passport = Path(td) / "passport.yaml"
             passport.write_text(

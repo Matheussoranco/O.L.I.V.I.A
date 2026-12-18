@@ -1,4 +1,3 @@
-"""Mutation tests for the hermetic #660 integration guard."""
 from __future__ import annotations
 
 import ast

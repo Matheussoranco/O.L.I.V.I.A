@@ -1,10 +1,4 @@
 #!/usr/bin/env python3
-"""Render the monthly harness-retirement tracking issue (#617).
-
-The Bucket A inventory comes only from ``ars_phase_scope_manifest.json``.
-Keeping scope assembly out of the workflow prevents the generated issue from
-silently drifting when an agent is added, renamed, or moved between skills.
-"""
 from __future__ import annotations
 
 import argparse

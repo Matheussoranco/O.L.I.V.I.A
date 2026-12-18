@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Deterministic venue-track contract coverage for issue #615."""
 from __future__ import annotations
 
 import shutil
@@ -212,7 +211,6 @@ def _mutate(root: Path, rel: str, old: str, new: str) -> None:
     path.write_text(text.replace(old, new, 1), encoding="utf-8")
 
 
-# Static database and vocabulary regression coverage.
 
 
 def test_existing_15_venue_structural_checker_passes() -> None:
@@ -274,7 +272,6 @@ def test_selector_surface_drift_is_detected(tmp_path: Path) -> None:
     assert any("ars-disclosure.md" in error for error in surface_sync_errors(tree))
 
 
-# Intake, dispatch, halt, and four-outcome fixtures.
 
 
 def test_citation_checking_is_a_first_class_used_category() -> None:
@@ -395,7 +392,6 @@ def test_multi_placement_blocks_are_distinct_and_purpose_specific() -> None:
     assert len({block.purpose for block in result.blocks}) == 2
 
 
-# Record binding and venue-specific fixtures from the accepted #599 vocabulary.
 
 
 def test_per_record_facts_cannot_be_borrowed_across_tools_or_figures() -> None:

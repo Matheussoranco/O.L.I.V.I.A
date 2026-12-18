@@ -1,4 +1,3 @@
-"""Tests for the #678 canonical bibliographic-integrity signal carrier."""
 from __future__ import annotations
 
 import copy

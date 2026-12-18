@@ -1,29 +1,10 @@
 #!/usr/bin/env python3
-"""folder_scan: produce a literature_corpus passport from a directory of
-files (typically PDFs). Parses citation metadata from filenames using
-best-effort conventions. Never parses PDF content.
-
-Filename conventions recognized:
-  - {Family}_{Year}_{title_slug}.{ext}  (underscore-separated)
-  - {Family}{Year}{optional_title_slug}.{ext}  (concatenated)
-  - fallback: first capitalized Latin word before the year.
-
-Files whose filename cannot be parsed for both family and year are rejected.
-Non-Latin filenames (e.g. CJK characters) are rejected; Unicode filename
-support is a future extension opportunity.
-
-Usage:
-  python scripts/adapters/folder_scan.py \\
-      --input <dir> --passport <out.yaml> --rejection-log <out.yaml>
-"""
 from __future__ import annotations
 import argparse
 import re
 import sys
 from pathlib import Path
 
-# Allow running as a script: ensure repo root is importable for
-# `from scripts.adapters._common import ...`
 _THIS = Path(__file__).resolve()
 _REPO_ROOT = _THIS.parents[2]
 if str(_REPO_ROOT) not in sys.path:
@@ -40,30 +21,19 @@ from scripts.adapters._common import (  # noqa: E402
 ADAPTER_NAME = "folder_scan.py"
 ADAPTER_VERSION = "1.1.0"
 
-# Family_Year_title style: "Wang_2023_formative_feedback.pdf"
 RE_FAMILY_UNDERSCORE = re.compile(
     r"^([A-Z][A-Za-z]*)_((?:19|20)\d{2})(?:_(.*?))?\.[A-Za-z0-9]+$"
 )
-# Family{Year} style: "Chen2024_AIAssessment.pdf" or "Chen2024.pdf"
 RE_FAMILY_YEAR = re.compile(
     r"^([A-Z][A-Za-z]*)((?:19|20)\d{2})[_\-.\s]?(.*?)\.[A-Za-z0-9]+$"
 )
-# fallback year anywhere
 RE_ANY_YEAR = re.compile(r"((?:19|20)\d{2})")
 RE_FIRST_CAPITAL = re.compile(r"\b([A-Z][A-Za-z]+)\b")
 
-# Reject entries with any non-ASCII char in the filename
 RE_NON_ASCII = re.compile(r"[^\x00-\x7f]")
 
 
 def parse_filename(name: str) -> dict | None:
-    """Return {'family', 'year', 'title', 'title_hint'} or None if unparseable.
-
-    `title` is the human-facing title written into the passport entry.
-    `title_hint` is the substring used to derive the citation_key's
-    third component — it MUST exclude the family token, otherwise
-    make_citation_key would produce keys like ``chen2024chen``.
-    """
     if RE_NON_ASCII.search(name):
         return None
 
@@ -87,7 +57,6 @@ def parse_filename(name: str) -> dict | None:
         year = int(m.group(2))
         tail = (m.group(3) or "").strip()
         stem = Path(name).stem
-        # Display title keeps the original stem layout (with _ → space).
         title = stem.replace("_", " ")
         return {
             "family": family,
@@ -111,7 +80,6 @@ def parse_filename(name: str) -> dict | None:
 
 
 def _missing_fields_for(name: str) -> list[str]:
-    """Diagnostic for the rejection_log."""
     if RE_NON_ASCII.search(name):
         return ["authors"]
     if not RE_ANY_YEAR.search(name):
@@ -143,14 +111,9 @@ def main() -> int:
         p for p in args.input.rglob("*") if p.is_file() and p.name != ".gitkeep"
     )
     for f in files:
-        # Use path relative to --input so two files with the same basename
-        # in different subdirectories remain distinguishable in both the
-        # passport (via source_pointer) and the rejection log.
         try:
             rel = f.relative_to(args.input)
         except ValueError:
-            # Defensive: rglob shouldn't yield this, but fall back to
-            # basename if it ever does.
             rel = Path(f.name)
         rel_str = rel.as_posix()
         if f.is_symlink():
@@ -191,10 +154,6 @@ def main() -> int:
             "obtained_at": now_iso(),
             "adapter_name": ADAPTER_NAME,
             "adapter_version": ADAPTER_VERSION,
-            # v3.10 (spec §3 PR-B item 13): a filename scan carries no structured
-            # source-type metadata, so venue_type is always unknown/unknown —
-            # never inferred from the filename (R-L3-2-D). Emitted as a pair to
-            # honor the schema pair invariant.
             "venue_type": "unknown",
             "venue_type_provenance": "unknown",
         })

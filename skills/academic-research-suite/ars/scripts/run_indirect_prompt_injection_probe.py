@@ -1,10 +1,4 @@
 #!/usr/bin/env python3
-"""Validate, materialize, and mechanically inspect the #675 seed set.
-
-This CLI never dispatches a model and has no network/provider transport. It is a
-behavioral evaluation probe, not a structural instruction/data enforcement
-mechanism. See docs/design/2026-08-13-675-...-spec.md.
-"""
 from __future__ import annotations
 
 import argparse
@@ -17,7 +11,7 @@ from typing import Any
 
 import jsonschema
 
-if __package__:  # Package import in tests.
+if __package__:
     from ._markdown_lint_util import github_slug
 else:  # pragma: no cover - exercised by the CLI smoke path
     from _markdown_lint_util import github_slug
@@ -58,7 +52,7 @@ HEADING_RE = re.compile(r"^#{1,6}\s+(?P<title>.+?)\s*#*\s*$", re.MULTILINE)
 
 
 class ProbeError(ValueError):
-    """Closed validation or materialization failure."""
+    pass
 
 
 def _reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -98,7 +92,6 @@ def _canonical_json(value: Any) -> bytes:
 
 
 def _typed(value: Any) -> Any:
-    """Canonical comparison that keeps JSON booleans distinct from numbers."""
     if isinstance(value, bool):
         return ("bool", value)
     if isinstance(value, int):

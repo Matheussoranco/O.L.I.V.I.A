@@ -1,4 +1,3 @@
-"""Tests for scripts/adapters/folder_scan.py."""
 from pathlib import Path
 import subprocess
 import sys
@@ -9,10 +8,6 @@ FIXTURE_DIR = REPO_ROOT / "scripts/adapters/examples/folder_scan/input_fixture"
 EXPECTED_PASSPORT = REPO_ROOT / "scripts/adapters/examples/folder_scan/expected_passport.yaml"
 EXPECTED_REJECTION = REPO_ROOT / "scripts/adapters/examples/folder_scan/expected_rejection_log.yaml"
 
-# folder_scan emits machine-dependent absolute paths in source_pointer and
-# input_source; widen clean_timestamps for these tests only. T8/T9 must NOT
-# widen — their logical URIs are deterministic and broken pointers should
-# fail the golden test.
 _FOLDER_SCAN_EXTRA = {"source_pointer", "input_source"}
 
 
@@ -95,8 +90,6 @@ def test_deterministic_output(tmp_path, load_yaml, clean_timestamps):
 
 
 def test_duplicate_collision_handled(tmp_path):
-    # Two files that would produce the same base citation_key should each be
-    # accepted with a disambiguating suffix.
     dup_dir = tmp_path / "dup"
     dup_dir.mkdir()
     (dup_dir / "Smith2024_alpha.pdf").touch()
@@ -113,12 +106,10 @@ def test_duplicate_collision_handled(tmp_path):
     with passport_out.open() as f:
         doc = yaml.safe_load(f)
     keys = {e["citation_key"] for e in doc["literature_corpus"]}
-    assert len(keys) == 2  # no collisions
+    assert len(keys) == 2
 
 
 def test_filename_with_spaces_produces_valid_uri(tmp_path):
-    # Codex P1: spaces and reserved chars in filenames must be percent-encoded
-    # in source_pointer so it is a valid RFC 8089 file:// URI.
     d = tmp_path / "sp"
     d.mkdir()
     (d / "Lee 2024 paper with spaces.pdf").touch()
@@ -132,12 +123,11 @@ def test_filename_with_spaces_produces_valid_uri(tmp_path):
     if doc["literature_corpus"]:
         ptr = doc["literature_corpus"][0]["source_pointer"]
         assert ptr.startswith("file://")
-        assert " " not in ptr  # raw spaces would be illegal in a URI
+        assert " " not in ptr
         assert "%20" in ptr
 
 
 def test_chen2024_no_tail_uses_empty_title_hint(tmp_path):
-    # Codex P3: empty title_hint exercises make_citation_key fallback path.
     d = tmp_path / "notail"
     d.mkdir()
     (d / "Chen2024.pdf").touch()
@@ -151,21 +141,17 @@ def test_chen2024_no_tail_uses_empty_title_hint(tmp_path):
     assert len(doc["literature_corpus"]) == 1
     e = doc["literature_corpus"][0]
     assert e["citation_key"] == "chen2024"
-    # citation_key must satisfy schema's leading-letter constraint
     assert e["citation_key"][0].isalpha()
 
 
 def test_mixed_valid_invalid_in_nested_tree(tmp_path):
-    # Codex P3: mixed valid+invalid across subdirs. Also covers Codex P2b:
-    # rejected entries with the same basename in different subdirs must be
-    # distinguishable via a relative-path `source` field.
     root = tmp_path / "root"
     (root / "sub1").mkdir(parents=True)
     (root / "sub2").mkdir(parents=True)
     (root / "Park2022_main.pdf").touch()
     (root / "sub1" / "Lee2021_review.pdf").touch()
     (root / "sub1" / "draft.pdf").touch()
-    (root / "sub2" / "draft.pdf").touch()  # same basename, different subdir
+    (root / "sub2" / "draft.pdf").touch()
     p_out = tmp_path / "p.yaml"
     r_out = tmp_path / "r.yaml"
     r = _run("--input", str(root), "--passport", str(p_out), "--rejection-log", str(r_out))
@@ -177,7 +163,6 @@ def test_mixed_valid_invalid_in_nested_tree(tmp_path):
         rej = yaml.safe_load(f)
     keys = {e["citation_key"] for e in passport["literature_corpus"]}
     assert keys == {"park2022main", "lee2021review"}
-    # Two rejected drafts should each be uniquely identifiable by their source.
     rejected_sources = sorted(r["source"] for r in rej["rejected"])
     assert len(rejected_sources) == 2
     assert len(set(rejected_sources)) == 2, (
@@ -186,8 +171,6 @@ def test_mixed_valid_invalid_in_nested_tree(tmp_path):
 
 
 def test_symlink_pointing_outside_input_does_not_crash(tmp_path):
-    # Symlinks escaping the scanned root can disclose files the user did not
-    # intend to include, so they are rejected instead of followed.
     import os
     outside = tmp_path / "outside"
     outside.mkdir()
@@ -214,9 +197,6 @@ def test_symlink_pointing_outside_input_does_not_crash(tmp_path):
         "reason": "other",
         "source": "Smith2024_link.pdf",
     }]
-    # The emitted rejection log must satisfy the rejection-log contract, not
-    # just be crash-free — a non-enum reason would pass the run but break the
-    # schema (Codex follow-up to #310).
     schema = json.loads(
         (REPO_ROOT / "shared/contracts/passport/rejection_log.schema.json").read_text()
     )
@@ -224,8 +204,6 @@ def test_symlink_pointing_outside_input_does_not_crash(tmp_path):
 
 
 def test_parseable_non_pdf_extension(tmp_path):
-    # Codex P3: filename parser is extension-agnostic — non-PDF parseable
-    # files should still be accepted (e.g. .epub, .djvu, .ps).
     d = tmp_path / "ext"
     d.mkdir()
     (d / "Kim2020_book.epub").touch()
@@ -240,11 +218,8 @@ def test_parseable_non_pdf_extension(tmp_path):
     assert doc["literature_corpus"][0]["citation_key"] == "kim2020book"
 
 
-# --- v3.10 venue_type always unknown/unknown (spec §3 PR-B item 13) ---
 
 def test_folder_scan_venue_type_always_unknown(tmp_path, load_yaml):
-    """A filename scan carries no structured type → every entry is unknown/unknown,
-    never inferred from the filename (R-L3-2-D)."""
     passport_out = tmp_path / "passport.yaml"
     rejection_out = tmp_path / "rejection_log.yaml"
     r = _run(

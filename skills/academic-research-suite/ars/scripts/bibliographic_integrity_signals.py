@@ -1,10 +1,4 @@
 #!/usr/bin/env python3
-"""Canonical #678 bibliographic-integrity signal helpers and migration CLI.
-
-The migration is deliberately additive. It writes
-``bibliographic_integrity_signals`` while preserving every legacy field that
-currently drives marker projection or terminal policy.
-"""
 from __future__ import annotations
 
 import argparse
@@ -108,7 +102,6 @@ def _canonical_json(value: Any) -> str:
 
 
 def _validate_tortured_phrase_projection(signal: dict[str, Any]) -> None:
-    """Validate v1.2 invariants that do not require the source corpus entry."""
 
     if signal.get("schema_version") != "bibliographic-integrity-signal/1.2":
         return
@@ -433,11 +426,6 @@ def _signal(
 def migrate_legacy_entry(
     entry: dict[str, Any], *, recorded_at: str
 ) -> list[dict[str, Any]]:
-    """Project declared legacy fields into canonical v1 records.
-
-    No missing value is synthesized as ``not_detected``. Existing canonical
-    records win by ``signal_id`` so the operation is idempotent.
-    """
     citation_key = entry.get("citation_key") or entry.get("id")
     if not isinstance(citation_key, str) or not citation_key:
         raise ValueError("legacy entry requires citation_key or id")
@@ -591,7 +579,6 @@ def migrate_legacy_entry(
 
 
 def render_advisory_section(signals: list[dict[str, Any]]) -> str:
-    """Compose one complete, injection-safe canonical provenance summary."""
     if not signals:
         return ""
 

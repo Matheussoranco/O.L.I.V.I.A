@@ -1,20 +1,4 @@
 #!/usr/bin/env python3
-"""Deterministic presentation of a #655 claim-standing probe (design §5.3/§5.4).
-
-Renders the three inseparable parts — consent/recorded-search metadata, the
-complete candidate ledger including culled records and failures, and the
-selected-candidate distribution with per-source rows — as inert Markdown.
-Every stance statement uses the search-bounded vocabulary; every category
-renders even when empty, with the fixed empty wording; the primary denominator
-is always all selected work families, and a performed-only distribution may
-appear only beside it, marked secondary. Provider-controlled text is escaped
-and line-break-flattened before rendering so it can neither forge a bounded
-sentence nor smuggle active Markdown. A stance record is re-verified against
-the exact plan and ledger before rendering, so a stale record cannot be
-presented as current. Persisting the view requires the same
-`explicit_local_export` consent and hash-bound output path discipline as every
-other Track A artifact.
-"""
 from __future__ import annotations
 
 import argparse
@@ -28,7 +12,7 @@ from typing import Any
 try:
     from scripts import build_claim_standing_candidate_ledger as substrate
     from scripts import claim_standing_stance_runner as stance_runner
-except ImportError:  # direct script execution
+except ImportError:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     import build_claim_standing_candidate_ledger as substrate  # noqa: E402
     import claim_standing_stance_runner as stance_runner  # noqa: E402
@@ -56,14 +40,9 @@ def _fail(message: str) -> None:
 
 
 def _inert(value: Any) -> str:
-    """Escape and flatten provider-controlled text so rendered Markdown stays
-    inert: no HTML, no backticks, no links/images, and no injected lines that
-    could forge a bounded sentence."""
     if value is None:
         return "(none)"
     text = _LINE_BREAKS.sub(" ", str(value))
-    # Every control (Cc) and format (Cf) character is stripped — terminal
-    # escapes, bidi controls, zero-width marks — with tab flattened to space.
     text = "".join(
         " " if ch == "\t" else ch
         for ch in text

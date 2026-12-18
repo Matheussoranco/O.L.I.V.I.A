@@ -1,4 +1,3 @@
-"""Unit tests for check_392_citation_verification_intake.py (#392 lint)."""
 from __future__ import annotations
 
 import subprocess

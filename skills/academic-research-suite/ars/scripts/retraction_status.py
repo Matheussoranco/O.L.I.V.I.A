@@ -1,9 +1,4 @@
 #!/usr/bin/env python3
-"""Deterministic #651 retraction-status resolver and policy helper.
-
-The module consumes already-returned OpenAlex/Crossref metadata.  It performs
-no network I/O and never judges whether citing a retracted work is legitimate.
-"""
 from __future__ import annotations
 
 import hashlib
@@ -260,7 +255,6 @@ def resolve_retraction_signal(
     claim_impacts: Mapping[str, str] | None = None,
     declaration: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Resolve one v1.1 canonical retraction signal from normalized envelopes."""
     citation_key = entry.get("citation_key")
     if not isinstance(citation_key, str) or not citation_key:
         raise ValueError("entry requires citation_key")
@@ -388,7 +382,6 @@ def resolve_retraction_signal(
 
 
 def evaluate_retraction_policy(signal: Mapping[str, Any], policy: str | None) -> str | None:
-    """Return the finalizer token for an eligible strict row, else None."""
     resolved = policy or "advisory"
     if resolved not in {"advisory", "strict"}:
         raise ValueError("retraction policy must be advisory or strict")
@@ -405,7 +398,6 @@ def citation_policy_slug(policies: Mapping[str, Any]) -> str | None:
 
 
 class RetractionStatusCache:
-    """Separate, versioned cache namespace for mutable retraction status."""
 
     _SCHEMA = """
     CREATE TABLE IF NOT EXISTS retraction_status_cache_v1 (

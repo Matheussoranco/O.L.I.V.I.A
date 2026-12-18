@@ -1,4 +1,3 @@
-"""Mutation tests for check_workflow_classification.py (#755)."""
 from __future__ import annotations
 
 import shutil
@@ -17,7 +16,6 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 
 @pytest.fixture()
 def repo(tmp_path: Path) -> Path:
-    """Real doc + real workflow inventory, copied so mutations are isolated."""
     dst_doc = tmp_path / DOC_RELPATH
     dst_doc.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(REPO_ROOT / DOC_RELPATH, dst_doc)
@@ -100,22 +98,16 @@ def test_off_vocabulary_class_fires(repo: Path) -> None:
     assert any(
         "WC-2" in e and "Mandatory" in e for e in errors
     )
-    # The count line still says 1 administrative; the reclassified table
-    # has 0 — WC-3 must fire alongside.
     assert any("WC-3" in e for e in errors)
 
 
 def test_typo_suffix_class_fires(repo: Path) -> None:
-    # `Blockingg` must not pass on a prefix match — the vocabulary term is
-    # matched as a whole word (codex R1 finding).
     _mutate_doc(repo, "| Administrative |", "| Administrativee |")
     errors = run_all_checks(repo)
     assert any("WC-2" in e and "Administrativee" in e for e in errors)
 
 
 def test_class_with_qualifier_still_passes(repo: Path) -> None:
-    # Qualifiers after a boundary are in-vocabulary; the count is unchanged,
-    # so WC-3 stays quiet too.
     _mutate_doc(
         repo,
         "| Administrative |",
@@ -125,8 +117,6 @@ def test_class_with_qualifier_still_passes(repo: Path) -> None:
 
 
 def test_yaml_extension_workflow_fires(repo: Path) -> None:
-    # GitHub Actions also reads *.yaml — a completeness lint bypassable by a
-    # file extension fails open in the exact direction it exists to prevent.
     (repo / WORKFLOWS_DIR / "alt-ext.yaml").write_text(
         "name: Alt\non:\n  push:\n", encoding="utf-8"
     )
@@ -143,8 +133,6 @@ def test_count_line_drift_fires(repo: Path) -> None:
 
 
 def test_renamed_bypass_token_fires(repo: Path) -> None:
-    # The table's `[skip-cooldown]` must exist verbatim in the workflow —
-    # renaming it there cannot leave the table stale with CI green.
     wf = repo / WORKFLOWS_DIR / "release-cooldown.yml"
     wf.write_text(
         wf.read_text(encoding="utf-8").replace(
@@ -159,8 +147,6 @@ def test_renamed_bypass_token_fires(repo: Path) -> None:
 
 
 def test_token_surviving_only_in_comment_fires(repo: Path) -> None:
-    # Renaming the executable token while an old comment still mentions it
-    # must not satisfy WC-4 (codex R2 finding).
     wf = repo / WORKFLOWS_DIR / "release-cooldown.yml"
     text = wf.read_text(encoding="utf-8")
     text = text.replace("[skip-cooldown]", "[cooldown-override]")
@@ -175,8 +161,6 @@ def test_token_surviving_only_in_comment_fires(repo: Path) -> None:
 
 
 def test_malformed_token_spelling_fires(repo: Path) -> None:
-    # `[skip_cooldown]` (underscore typo) must fail loudly, not silently
-    # fall out of the token grammar (codex R4 finding).
     _mutate_doc(repo, "[skip-cooldown]", "[skip_cooldown]")
     errors = run_all_checks(repo)
     assert any(
@@ -186,7 +170,6 @@ def test_malformed_token_spelling_fires(repo: Path) -> None:
 
 
 def test_whitespace_token_spelling_fires(repo: Path) -> None:
-    # `[skip cooldown]` (space typo) must also fail loudly (codex R5).
     _mutate_doc(repo, "[skip-cooldown]", "[skip cooldown]")
     errors = run_all_checks(repo)
     assert any(
@@ -196,9 +179,6 @@ def test_whitespace_token_spelling_fires(repo: Path) -> None:
 
 
 def test_bogus_unbackticked_row_fires(repo: Path) -> None:
-    # A data row whose first cell is not a backticked workflow filename
-    # must fail WC-1, not silently drop out of the inventory and count
-    # (codex R6 finding).
     _mutate_doc(
         repo,
         "| `tag-version-match.yml` |",

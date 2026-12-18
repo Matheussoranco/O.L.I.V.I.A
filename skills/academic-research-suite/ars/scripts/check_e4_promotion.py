@@ -1,9 +1,4 @@
 #!/usr/bin/env python3
-"""Verify that an E4 record and raw bundle were promoted byte-for-byte.
-
-This checker validates only the copy boundary. It never reinterprets model
-output, checker verdicts, adjudication, or the four closed status fields.
-"""
 from __future__ import annotations
 
 import argparse

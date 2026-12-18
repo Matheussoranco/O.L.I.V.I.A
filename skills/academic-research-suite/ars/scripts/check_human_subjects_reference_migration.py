@@ -1,11 +1,4 @@
 #!/usr/bin/env python3
-"""Lint the bounded #680 human-subjects reference migration.
-
-This checker reads only the named migration references/consumers and the local
-#666 registry.  It is a hermetic prose/registry contract lint, not an authority
-resolver, legal opinion, review-pathway classifier, or submission-readiness
-checker.
-"""
 from __future__ import annotations
 
 import argparse
@@ -96,9 +89,6 @@ REQUIREMENT_TABLE_HEADER = (
 )
 REQUIREMENT_TABLE_SEPARATOR = "|---|---|---|---|---|---|"
 
-# These namespaces are deliberately narrower than the general registry id
-# grammar.  They identify only V1 requirement ids, not profile ids or ordinary
-# dotted prose.
 REQUIREMENT_ID = re.compile(
     r"(?<![A-Za-z0-9_.-])"
     r"(?:us\.45cfr46\.|tw\.hsra\.|eu\.gdpr\.article-)"
@@ -151,7 +141,7 @@ class RequirementTableRow:
 
 
 class MigrationInputError(RuntimeError):
-    """The fixed migration inputs cannot be read or structurally trusted."""
+    pass
 
 
 def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -243,7 +233,6 @@ def _normalized(line: str) -> str:
 
 
 def _assertion_clauses(paragraph: str) -> tuple[str, ...]:
-    """Split assertions after Markdown line wrapping has been joined."""
 
     return tuple(
         clause.strip()
@@ -363,7 +352,6 @@ def _parse_requirement_table(
 
 
 def _paragraph_contexts(text: str) -> dict[int, tuple[int, str]]:
-    """Map each line to (owner line, Markdown paragraph text)."""
 
     lines = text.splitlines()
     contexts: dict[int, tuple[int, str]] = {}
@@ -470,7 +458,6 @@ def _committee_promotion_is_negated(line: str, requirement_id: str) -> bool:
 
 
 def _active_lines(text: str) -> Iterable[tuple[int, str, tuple[str, ...]]]:
-    """Yield lines outside explicitly historical/forbidden Markdown sections."""
 
     headings: list[tuple[int, str]] = []
     explanatory_level: int | None = None
@@ -704,7 +691,6 @@ def _forbidden_reason(paragraph: str, headings: tuple[str, ...]) -> str | None:
 
 
 def run_checks(root: Path) -> list[str]:
-    """Return deterministic #680 contract errors; raise on unusable inputs."""
 
     root = root.resolve()
     texts = {rel: _read_text(root / rel) for rel in TEXT_FILES}

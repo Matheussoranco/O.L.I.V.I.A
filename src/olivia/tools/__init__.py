@@ -1,10 +1,8 @@
-"""Tooling package: registry + concrete research tools."""
 
 from olivia.tools.registry import Tool, ToolRegistry, default_registry
 
 
 def build_default_registry() -> ToolRegistry:
-    """Return :data:`default_registry` with every built-in tool registered."""
     from olivia.tools import chemistry, literature, physics, science, units
 
     if default_registry.get("literature_search") is None:

@@ -1,4 +1,3 @@
-"""Static regression contract for #737 coverage-bounded claims language."""
 from __future__ import annotations
 
 import unittest

@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Regression and adversarial tests for #737 Claim Registry coverage."""
 from __future__ import annotations
 
 import copy

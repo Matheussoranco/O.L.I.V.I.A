@@ -1,8 +1,3 @@
-"""O.L.I.V.I.A. command-line interface.
-
-``olivia ask | research | study … | tutor | lab | mcp-serve | info`` — thin
-wrappers over the cognitive graph; all real logic lives in the packages.
-"""
 
 from __future__ import annotations
 
@@ -25,7 +20,6 @@ console = Console()
 
 @app.command()
 def ask(question: str) -> None:
-    """Answer a question through the Mixture-of-Experts."""
     from olivia.core.graph import run_cycle
 
     state = run_cycle(question, mode="ask")
@@ -38,7 +32,6 @@ def solve(
     problem: str,
     subject: str = typer.Option("auto", help="math | chemistry | physics | units | auto."),
 ) -> None:
-    """Solve a STEM problem step by step (GPAI-style worked solution)."""
     from olivia.study import solution_to_markdown, solve_problem
 
     solution = solve_problem(problem, subject=subject)
@@ -55,7 +48,6 @@ def research(
         False, "--network", help="Explicitly enable outbound literature requests for this run."
     ),
 ) -> None:
-    """Run a full scientific discovery cycle."""
     from pathlib import Path
 
     from olivia.config import settings
@@ -83,7 +75,6 @@ def academic_route(
     ),
     show_workflow: bool = typer.Option(False, "--show-workflow", help="Print the selected recipe."),
 ) -> None:
-    """Route an academic request through the vendored ARS-Codex workflows."""
     from olivia.academic_research import manifest, route_request, workflow_text
 
     try:
@@ -107,7 +98,6 @@ def study_plan(
     weeks: int = typer.Option(4, min=1),
     hours: float = typer.Option(5.0, help="Hours per week."),
 ) -> None:
-    """Create a week-by-week study plan."""
     from olivia.study import make_study_plan, plan_to_markdown
 
     plan = make_study_plan(topic, goal=goal, weeks=weeks, hours_per_week=hours)
@@ -126,7 +116,6 @@ def study_cards(
         False, "--network", help="Explicitly enable outbound requests (for --arxiv)."
     ),
 ) -> None:
-    """Generate flashcards and add them to the topic's SM-2 deck."""
     from olivia.study import Deck, StudySourceError, generate_flashcards, load_study_content
 
     try:
@@ -164,7 +153,6 @@ def study_quiz(
         False, "--network", help="Explicitly enable outbound requests (for --arxiv)."
     ),
 ) -> None:
-    """Take an interactive quiz on a topic."""
     from olivia.study import StudySourceError, generate_quiz, grade_quiz, load_study_content
 
     try:
@@ -221,7 +209,6 @@ def study_worksheet(
     ),
     output: str = typer.Option("", "--output", "-o", help="Write the worksheet here."),
 ) -> None:
-    """Generate a practice worksheet with a worked-solution answer key."""
     from pathlib import Path
 
     from olivia.study import (
@@ -264,7 +251,6 @@ def study_worksheet(
 
 @study_app.command("review")
 def study_review(topic: str) -> None:
-    """Spaced-repetition review of the cards due today (SM-2)."""
     from olivia.study import Deck
 
     deck = Deck(topic)
@@ -293,7 +279,6 @@ def tutor(
         0, "--max-turns", min=0, help="End automatically after N learner turns (0 = unlimited)."
     ),
 ) -> None:
-    """Interactive Socratic tutoring session (/hint, /summary, /exit or Ctrl-C)."""
     from pathlib import Path
 
     from olivia.study import TutorSession, summary_to_markdown
@@ -336,7 +321,6 @@ def lab(
     question: str,
     rounds: int = typer.Option(1, min=1, help="Draft→critique iterations."),
 ) -> None:
-    """Multi-agent seminar: researcher drafts, critic attacks, writer synthesises."""
     from olivia.agents import ResearchLab
 
     with console.status("the lab is in session...", spinner="line"):
@@ -350,7 +334,6 @@ def lab(
 
 @app.command("mcp-serve")
 def mcp_serve() -> None:
-    """Run the MCP stdio server (for Claude Code / Claude Desktop)."""
     from olivia.mcp import serve
 
     serve()
@@ -358,7 +341,6 @@ def mcp_serve() -> None:
 
 @app.command()
 def info() -> None:
-    """Show backend and configuration status."""
     from olivia.config import settings
     from olivia.llm.client import backend_availability, get_client
     from olivia.tools import build_default_registry
@@ -388,13 +370,6 @@ def experts(
     action: str = typer.Argument("list", help="'list' or 'route'."),
     question: str = typer.Argument("", help="Question to route (for 'route')."),
 ) -> None:
-    """List the Mixture-of-Experts panel, or show how a question would route.
-
-    Example::
-
-        olivia experts list
-        olivia experts route "why does entropy increase?"
-    """
     from olivia.experts import get_experts, route
 
     act = (action or "list").strip().lower()
@@ -437,14 +412,6 @@ def tools(
         False, "--allow-risky", help="Explicitly allow tools marked as code-execution risk."
     ),
 ) -> None:
-    """Inspect and invoke the science tool registry.
-
-    Example::
-
-        olivia tools list
-        olivia tools show sample_size
-        olivia tools run convert_units --args '{"value": 1, "from_unit": "eV", "to_unit": "J"}'
-    """
     import json as _json
 
     from olivia.tools import build_default_registry
@@ -499,14 +466,6 @@ def notebook(
     tags: str = typer.Option("", "--tags", help="Comma-separated tags (for 'add')."),
     limit: int = typer.Option(20, "--limit", "-n", min=1, help="Max entries to show."),
 ) -> None:
-    """Read and append to the research notebook (long-term memory).
-
-    Example::
-
-        olivia notebook list
-        olivia notebook search "diffusion" --kind hypothesis
-        olivia notebook add "recheck the 2019 replication" --kind todo
-    """
     from olivia.memory.notebook import Notebook
 
     nb = Notebook()
@@ -562,13 +521,6 @@ def agents(
     action: str = typer.Argument("list", help="'list' or 'show <role>'."),
     role: str = typer.Argument("", help="Role name for 'show'."),
 ) -> None:
-    """List the sub-agent roles the research lab can staff.
-
-    Example::
-
-        olivia agents list
-        olivia agents show critic
-    """
     from olivia.agents.roles import ROLES
 
     act = (action or "list").strip().lower()
@@ -610,13 +562,6 @@ def learn(
     action: str = typer.Argument("stats", help="'stats' or 'rank <task_kind>'."),
     task_kind: str = typer.Argument("", help="Task kind for 'rank'."),
 ) -> None:
-    """Show what the meta-learner has learned about strategy win-rates.
-
-    Example::
-
-        olivia learn stats
-        olivia learn rank research
-    """
     from olivia.meta.learner import get_meta_learner
 
     learner = get_meta_learner()
@@ -627,8 +572,6 @@ def learn(
         if not stats:
             console.print("[dim]no recorded outcomes yet[/dim]")
             return
-        # stats() returns {"total": int, "by_task": {kind: {strategy: {...}}}};
-        # flatten it so the numbers are comparable at a glance.
         by_task = stats.get("by_task", {})
         if not by_task:
             console.print(f"[dim]no recorded outcomes yet (total={stats.get('total', 0)})[/dim]")
@@ -677,16 +620,6 @@ def config(
     action: str = typer.Argument("show", help="'show', 'get <dotted.key>', or 'paths'."),
     key: str = typer.Argument("", help="Dotted key for 'get' (e.g. llm.model)."),
 ) -> None:
-    """Inspect the effective configuration.
-
-    Read-only by design: settings resolve per-process from the environment and
-    ``.env``, so a write here would not survive the process.
-
-    Example::
-
-        olivia config show
-        olivia config get llm.model
-    """
     import json as _json
 
     from olivia.config import settings
@@ -745,18 +678,6 @@ def eval_command(
     markdown_out: str = typer.Option("", "--markdown", help="Write the scoreboard markdown here."),
     verbose: bool = typer.Option(False, "--verbose", "-v", help="List the failing cases."),
 ) -> None:
-    """Score O.L.I.V.I.A. against the held-out eval suites.
-
-    Everything runs offline by default. ``--llm`` additionally scores the
-    fallback solver, the LLM critic, and LLM-generated cards; without a backend
-    those are reported as skipped, never as failures.
-
-    Example::
-
-        olivia eval
-        olivia eval --suite symbolic,study --check
-        olivia eval --llm --json results.json
-    """
     import json as _json
     from pathlib import Path
 
@@ -779,9 +700,6 @@ def eval_command(
             "LLM-dependent metrics will be reported as skipped.[/yellow]"
         )
 
-    # No spinner here on purpose: rich's default spinner glyphs are braille,
-    # which a cp1252 Windows console cannot encode, and this command has to be
-    # runnable on the machine that develops it.
     console.print("[dim]running eval suites…[/dim]")
     run = run_all(client=client, suites=chosen)
 

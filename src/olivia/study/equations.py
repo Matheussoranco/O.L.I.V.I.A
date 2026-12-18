@@ -1,28 +1,3 @@
-"""Equations as people write them → worked symbolic solutions.
-
-``solve_equations`` is the single entry point the solver uses for anything that
-is an equation or a system of equations.  It owns the whole path:
-
-1. **Notation** — Unicode maths (``x²``, ``−``, ``×``, ``÷``, ``√``, ``π``),
-   caret powers, ``==`` and indexed unknowns (``x1`` → ``x_1``) are rewritten to
-   the ASCII form ``safe_sympify`` accepts.
-2. **Instruction** — ``solve``, ``the system``, ``solve for x and y:`` and a
-   trailing ``for t`` are stripped; requested unknowns are remembered.
-3. **Splitting** — equations are separated on top-level ``,`` ``;`` newlines
-   and ``and``; commas inside brackets (``log(x, 2)``) are left alone.
-4. **Prose guard** — every identifier must be a variable, a known function or
-   constant, or a juxtaposition of variables used elsewhere (``xy``).  Without
-   this, implicit multiplication reads ``the value 2x = 4`` as
-   ``t*h*e*v*a*l*u*e*2*x = 4`` and "solves" it confidently and wrongly.
-5. **Solving** — sympy, with worked steps: elimination for square linear
-   systems, discriminant for quadratics, and a substitution check of every
-   reported solution.
-
-Contract with ``solve_problem``: return ``None`` when the text is not an
-equation problem (another solver may own it); raise ``SolverParseError`` when it
-clearly *is* one — an explicit instruction, or nothing but maths — and the
-expression is broken; otherwise return a ``WorkedSolution``.
-"""
 
 from __future__ import annotations
 
@@ -60,7 +35,6 @@ MAX_ELIMINATION_UNKNOWNS = 4
 
 @dataclass(frozen=True)
 class Equation:
-    """One equation, both sides already in ``safe_sympify`` notation."""
 
     lhs: str
     rhs: str
@@ -71,7 +45,6 @@ class Equation:
 
 @dataclass(frozen=True)
 class EquationProblem:
-    """What the user asked: equations, plus unknowns if they named any."""
 
     equations: tuple[Equation, ...]
     unknowns: tuple[str, ...] = ()
@@ -84,20 +57,20 @@ class EquationProblem:
 
 _CHAR_MAP = str.maketrans(
     {
-        "−": "-",  # minus sign
-        "–": "-",  # en dash (pasted from word processors)
-        "‒": "-",  # figure dash
-        "﹣": "-",  # small hyphen-minus
-        "－": "-",  # fullwidth hyphen-minus
-        "＋": "+",  # fullwidth plus
-        "×": "*",  # multiplication sign
-        "⋅": "*",  # dot operator
-        "·": "*",  # middle dot
-        "∙": "*",  # bullet operator
-        "∗": "*",  # asterisk operator
-        "÷": "/",  # division sign
-        "∕": "/",  # division slash
-        "＝": "=",  # fullwidth equals
+        "−": "-",
+        "–": "-",
+        "‒": "-",
+        "﹣": "-",
+        "－": "-",
+        "＋": "+",
+        "×": "*",
+        "⋅": "*",
+        "·": "*",
+        "∙": "*",
+        "∗": "*",
+        "÷": "/",
+        "∕": "/",
+        "＝": "=",
         "π": " pi ",
         " ": " ",
         " ": " ",
@@ -121,11 +94,6 @@ def _sqrt(match: re.Match[str]) -> str:
 
 
 def normalise_notation(text: str) -> str:
-    """Rewrite everyday/Unicode maths notation into ASCII sympy notation.
-
-    ``**`` is left alone; ``^`` is kept because it reads better in worked
-    steps and ``safe_sympify`` converts it.  ``==`` collapses to ``=``.
-    """
     text = text.translate(_CHAR_MAP)
     text = _SUPERSCRIPT_RUN.sub(_superscript, text)
     text = _SQRT_RE.sub(_sqrt, text)
@@ -163,7 +131,6 @@ _AND_RE = re.compile(r"\s+and\s+", re.IGNORECASE)
 
 
 def _split_equations(body: str) -> list[str]:
-    """Split on top-level ``,``/``;``/newline/``and`` — never inside brackets."""
     parts: list[str] = []
     depth = 0
     start = 0
@@ -238,7 +205,6 @@ def _tokenise(side: str) -> list[tuple[str, str]] | None:
     return tokens
 
 
-# Growth guard: bound every number *before* sympy evaluates anything
 
 _NUMBER_CONSTRUCTORS = frozenset({"Integer", "Float", "Rational", "Number"})
 _SYMBOLIC_CONSTRUCTORS = frozenset({"Symbol", "Function", "Dummy", "Wild"})
@@ -254,7 +220,7 @@ _COMBINATORIAL = frozenset(
 
 
 class _TooLarge(Exception):
-    """The expression denotes a number or degree beyond the offline limits."""
+    pass
 
 
 @lru_cache(maxsize=1)
@@ -265,19 +231,11 @@ def _parser_context() -> tuple[dict, tuple]:
         standard_transformations,
     )
 
-    # Exactly what ``from sympy import *`` binds (parse_expr's default), with no exec.
     namespace = {name: getattr(sympy, name) for name in sympy.__all__}
     return namespace, (*standard_transformations, implicit_multiplication_application)
 
 
 def _magnitude(node: ast.AST) -> float | None:
-    """Upper bound on ``|value|`` of a numeric subtree; ``None`` if symbolic.
-
-    Walks the code sympy *would* evaluate, so the bound sees exactly what the
-    evaluator would: right-associative towers, any parenthesis depth, unary
-    signs, products in exponents.  Raises ``_TooLarge`` where evaluation would
-    explode.  A numeric subtree whose size cannot be bounded is ``inf``.
-    """
     if isinstance(node, ast.Expression):
         return _magnitude(node.body)
     if isinstance(node, ast.Constant):
@@ -295,7 +253,7 @@ def _magnitude(node: ast.AST) -> float | None:
         return _binop_magnitude(node)
     if isinstance(node, ast.Call):
         return _call_magnitude(node)
-    for child in ast.iter_child_nodes(node):  # anything else: still inspect inside
+    for child in ast.iter_child_nodes(node):
         _magnitude(child)
     return None
 
@@ -304,14 +262,14 @@ def _binop_magnitude(node: ast.BinOp) -> float | None:
     left, right = _magnitude(node.left), _magnitude(node.right)
     if isinstance(node.op, ast.Pow):
         if right is None:
-            return None  # symbolic exponent (2^x): sympy cannot evaluate it
+            return None
         if left is None:
             if right > MAX_EXPONENT:
                 raise _TooLarge(f"a power of {right:g} exceeds the limit of {MAX_EXPONENT}")
             return None
         if left in (0.0, 1.0):
             return left
-        scale = max(left, 1.0 / left)  # a negative exponent inverts a small base
+        scale = max(left, 1.0 / left)
         digits = right * math.log10(scale)
         if digits > MAX_RESULT_DIGITS:
             raise _TooLarge(f"a number of about 10^{digits:.3g} exceeds {MAX_RESULT_DIGITS} digits")
@@ -324,29 +282,29 @@ def _binop_magnitude(node: ast.BinOp) -> float | None:
         return left * right
     if isinstance(node.op, ast.Div) and _is_literal(node.right) and right >= 1:
         return left / right
-    return math.inf  # numeric but not boundable here (e.g. 1/(1/10^9))
+    return math.inf
 
 
 def _call_magnitude(node: ast.Call) -> float | None:
     name = node.func.id if isinstance(node.func, ast.Name) else ""
-    args = [_magnitude(arg) for arg in node.args]  # always descend: checks nested powers
+    args = [_magnitude(arg) for arg in node.args]
     if name in _SYMBOLIC_CONSTRUCTORS:
         return None
     if name in _NUMBER_CONSTRUCTORS:
         if name == "Rational" and len(args) == 2 and None not in args:
-            return args[0]  # |p/q| <= |p| for integer q
+            return args[0]
         return args[0] if args else None
     known = [arg for arg in args if arg is not None]
     if not known or len(known) != len(args):
-        return None  # a symbolic argument: sympy keeps the call unevaluated
+        return None
     largest = max(known)
     if name in _COMBINATORIAL:
         if largest > MAX_COMBINATORIAL_ARGUMENT:
             raise _TooLarge(
                 f"{name}({largest:g}) exceeds the limit of {MAX_COMBINATORIAL_ARGUMENT}"
             )
-        return math.exp(min(math.lgamma(largest + 1), 700.0))  # n! bounds every listed one
-    return largest  # value-preserving or unevaluated (Abs, floor, sqrt, sin, log, exp…)
+        return math.exp(min(math.lgamma(largest + 1), 700.0))
+    return largest
 
 
 def _is_literal(node: ast.AST) -> bool:
@@ -372,7 +330,6 @@ def _check_growth(machine_text: str) -> None:
 
 
 def check_expression_growth(expression: str) -> None:
-    """Refuse expressions whose evaluation would explode before sympy runs."""
     try:
         _check_growth(expression)
     except _TooLarge as exc:
@@ -387,12 +344,6 @@ def _is_known_word(name: str) -> bool:
 
 
 def _prose_free(sides: list[list[tuple[str, str]]]) -> bool:
-    """True when every identifier is maths, not an English word.
-
-    Multi-letter identifiers that are not functions/constants/Greek are allowed
-    only as juxtaposed variables already used on their own (``xy`` next to a
-    standalone ``x`` and ``y``) — that is how ``the``/``value`` are caught.
-    """
     names = [text for tokens in sides for kind, text in tokens if kind == "name"]
     standalone = {name for name in names if _VARIABLE_RE.fullmatch(name)}
     for name in names:
@@ -404,13 +355,6 @@ def _prose_free(sides: list[list[tuple[str, str]]]) -> bool:
 
 
 def parse_equations(text: str) -> EquationProblem | None:
-    """Recognise an equation or system in ``text``.
-
-    Returns ``None`` when the text is not an equation problem.  Raises
-    ``SolverParseError`` when an explicit instruction (``solve``/``the
-    system``) introduces equations that cannot be read — so the caller can tell
-    "broken maths" from "not maths".
-    """
     if "=" not in text and "＝" not in text:
         return None
     normalised = normalise_notation(text)
@@ -435,11 +379,9 @@ def parse_equations(text: str) -> EquationProblem | None:
         equations = _read_equations(body)
         written = {name for eq in equations for side in (eq.lhs, eq.rhs) for name in _names(side)}
         missing = [name for name in unknowns if name not in written]
-        if missing:  # checked on the text, so it holds even when terms cancel
+        if missing:
             raise _Rejected(f"unknown {', '.join(missing)} does not appear in the equations")
     except _Rejected as rejected:
-        # The one decision point: an instruction makes broken maths an error;
-        # without one, the text was simply never ours.
         if explicit:
             raise SolverParseError(f"cannot parse equations: {rejected}", expression=body) from None
         return None
@@ -447,7 +389,7 @@ def parse_equations(text: str) -> EquationProblem | None:
 
 
 class _Rejected(Exception):
-    """``body`` is not a readable set of equations (reason in the message)."""
+    pass
 
 
 def _read_equations(body: str) -> tuple[Equation, ...]:
@@ -484,8 +426,6 @@ def _names(side: str) -> set[str]:
 
 
 def _new_step(steps: list[SolutionStep], description: str, result: str = "") -> None:
-    # Steps are read by students: show x^2, not Python's x**2.  The final
-    # answer keeps sympy's spelling, which the eval scorer parses.
     steps.append(
         SolutionStep(n=len(steps) + 1, description=description, result=result.replace("**", "^"))
     )
@@ -538,11 +478,6 @@ def _pick_symbol(expr):
 
 
 def _choose_unknowns(parsed: EquationProblem, exprs: list) -> list:
-    """Requested unknowns, else every symbol — or x/y/z/w when that fits better.
-
-    ``solve x + y = a and x - y = b`` has four symbols but two equations; the
-    conventional unknowns are x and y, with a and b as parameters.
-    """
     import sympy
 
     present = set().union(*(expr.free_symbols for expr in exprs))
@@ -599,19 +534,14 @@ def _numeric_linear_system(exprs: list, unknowns: list):
         return None
     try:
         matrix, constants = sympy.linear_eq_to_matrix(exprs, unknowns)
-    except (ValueError, BasePolynomialError):  # NonlinearError is a ValueError
+    except (ValueError, BasePolynomialError):
         return None
     if any(entry.free_symbols for entry in (*matrix, *constants)):
-        return None  # symbolic coefficients: elimination would hide case splits
+        return None
     return matrix, constants
 
 
 def _elimination_steps(matrix, constants, unknowns: list) -> tuple[list[tuple[str, str]], dict]:
-    """Gaussian elimination with back-substitution, as human-readable steps.
-
-    Precondition: ``matrix`` is square and non-singular — the only case where
-    row operations alone tell the whole story.
-    """
     import sympy
 
     n = len(unknowns)
@@ -648,7 +578,6 @@ def _elimination_steps(matrix, constants, unknowns: list) -> tuple[list[tuple[st
 def _verify(exprs: list, roots: list[dict]) -> bool:
     import sympy
 
-    # A parametric family (x = 2 - y) must still cancel identically in y.
     return all(sympy.simplify(expr.subs(root)) == 0 for root in roots for expr in exprs)
 
 
@@ -661,7 +590,7 @@ def _polynomial_steps(expr, var, steps: list[SolutionStep]) -> None:
     except BasePolynomialError:
         return
     if poly.free_symbols - {var}:
-        return  # literal coefficients (a*x + b): the general formula is the answer
+        return
     if poly.degree() == 1:
         a, b = poly.all_coeffs()
         _new_step(steps, f"Isolate {var}", f"{var} = {-b}/{a}" if a != 1 else f"{var} = {-b}")
@@ -723,7 +652,7 @@ def _solve_system(
             ):
                 for description, result in row_steps:
                     _new_step(steps, description, result)
-            else:  # defensive: never show working that disagrees with the answer
+            else:
                 logger.warning("elimination disagrees with sympy for %s", parsed.describe())
     free = [s for s in unknowns if roots and all(s not in root for root in roots)]
     if free:
@@ -738,7 +667,6 @@ def _solve_system(
 
 
 def solve_parsed(problem: str, parsed: EquationProblem) -> WorkedSolution:
-    """Solve an already-parsed equation problem, showing the work."""
     import sympy
 
     try:
@@ -755,15 +683,12 @@ def solve_parsed(problem: str, parsed: EquationProblem) -> WorkedSolution:
 
     steps: list[SolutionStep] = []
     one_equation = len(exprs) == 1
-    # "solve x + y = 5 for x and y" asks for two unknowns: the system path
-    # reports y as a free parameter instead of silently dropping it.
     single = one_equation and len(parsed.unknowns) <= 1
     _new_step(
         steps, "Restate the equation" if one_equation else "Restate the system", parsed.describe()
     )
 
     if not any(expr.free_symbols for expr in exprs):
-        # Everything cancelled: an identity (0 = 0) or a contradiction (1 = 0).
         holds = all(sympy.simplify(expr) == 0 for expr in exprs)
         answer = "every value is a solution (identity)" if holds else "no solution"
         _new_step(
@@ -785,13 +710,11 @@ def solve_parsed(problem: str, parsed: EquationProblem) -> WorkedSolution:
             answer, verified = _solve_single(parsed, exprs[0], steps)
         else:
             answer, verified = _solve_system(parsed, exprs, steps)
-    except NotImplementedError as exc:  # sympy: no algorithm for this form
+    except NotImplementedError as exc:
         raise SolverParseError(
             f"no symbolic method for: {parsed.describe()}", expression=parsed.describe()
         ) from exc
     except ValueError as exc:
-        # Defence in depth behind _check_growth: Python refuses to print an int
-        # of more than 4300 digits.  Never let that escape as a bare ValueError.
         if "integer string conversion" not in str(exc):
             raise
         raise SolverParseError(
@@ -815,7 +738,6 @@ def solve_parsed(problem: str, parsed: EquationProblem) -> WorkedSolution:
 
 
 def solve_equations(problem: str) -> WorkedSolution | None:
-    """Solve ``problem`` if it is an equation or system; ``None`` if it is not."""
     parsed = parse_equations(problem.strip())
     if parsed is None:
         return None

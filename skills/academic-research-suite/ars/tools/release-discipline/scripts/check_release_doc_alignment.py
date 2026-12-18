@@ -1,17 +1,10 @@
 #!/usr/bin/env python3
-"""Validate release-doc alignment per a per-repo manifest TOML.
-
-Cross-repo agnostic per INVARIANT 12. See docs/design/2026-05-21-manifest-validator-spec.md
-for the full design (in the toolkit repo). Pure stdlib; deterministic; read-only.
-"""
 
 from __future__ import annotations
 
 import sys
 from pathlib import Path
 
-# Ensure repo root is on sys.path so `scripts.*` is importable when the script
-# is invoked directly (e.g. python scripts/check_release_doc_alignment.py).
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import argparse
@@ -90,7 +83,6 @@ def _structural_error(kind: str, message: str, manifest_path: Path) -> dict[str,
 
 
 def _sort_checks(checks: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    # INVARIANT 18: deterministic order.
     return sorted(checks, key=lambda c: (c.get("file") or "", c["kind"], c.get("version") or ""))
 
 
@@ -103,8 +95,6 @@ def _run_pipeline(args: argparse.Namespace) -> dict[str, Any]:
         return _structural_error(exc.kind, str(exc), manifest_path)
 
     cs = changelog_settings(data)
-    # Pattern validity + named groups are guaranteed by load_manifest
-    # (_check_changelog_pattern); the default pattern is known-good.
     pattern_text = data.get("changelog_entry_pattern") or _DEFAULT_CHANGELOG_PATTERN
     pattern = re.compile(pattern_text, re.MULTILINE)
 
@@ -121,7 +111,6 @@ def _run_pipeline(args: argparse.Namespace) -> dict[str, Any]:
     except ScannerError as exc:
         return _structural_error(exc.kind, str(exc), manifest_path)
 
-    # Version resolution
     try:
         resolution = resolve_authoritative_version(
             manifest=data,
@@ -130,18 +119,11 @@ def _run_pipeline(args: argparse.Namespace) -> dict[str, Any]:
             ci=args.ci,
         )
     except (ResolutionError, PackageError) as exc:
-        # Both are structural cascades. PackageError is only reachable when
-        # --expected-version is absent (the resolver returns early on the CLI
-        # flag before reading any package file), so it always means the
-        # package authority source died. With --expected-version supplied,
-        # package parse failures surface as regular per-package check
-        # failures in the loop below instead.
         return _structural_error(exc.kind, str(exc), manifest_path)
 
     av = resolution.version
     av_src = resolution.source
 
-    # Find authoritative_date by matching CHANGELOG
     av_date = None
     av_date_src = None
     for e in entries:
@@ -155,7 +137,6 @@ def _run_pipeline(args: argparse.Namespace) -> dict[str, Any]:
 
     checks: list[dict[str, Any]] = []
 
-    # CHANGELOG ↔ authoritative
     if any(e["version"] == av for e in entries):
         checks.append({"kind": "changelog_authoritative_match", "status": "pass"})
     else:
@@ -166,7 +147,6 @@ def _run_pipeline(args: argparse.Namespace) -> dict[str, Any]:
             "message": f"authoritative version {av!r} has no CHANGELOG entry",
         })
 
-    # Package matches
     for entry in data.get("package", []):
         path = entry["path"]
         try:
@@ -193,7 +173,6 @@ def _run_pipeline(args: argparse.Namespace) -> dict[str, Any]:
             }
         checks.append(check)
 
-    # File checks
     for entry in data.get("file", []):
         path = entry["path"]
         try:

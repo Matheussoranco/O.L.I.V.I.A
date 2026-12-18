@@ -1,4 +1,3 @@
-"""Mutation tests for the #630 integration guard."""
 
 from __future__ import annotations
 

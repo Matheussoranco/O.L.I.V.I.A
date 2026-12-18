@@ -1,41 +1,4 @@
 #!/usr/bin/env python3
-"""ARS v3.7.1 trust-chain frontmatter lint (spec § 3.1 firm rules).
-
-Spec: docs/design/2026-04-30-ars-v3.6.8-trust-provenance-and-drift-transparency-spec.md
-      § 3.1 D1 — Frontmatter trust-strength conflation
-      § Step 1 — Frontmatter schema split
-
-Validates the three firm rules across all literature_corpus[] entries in a
-passport (or, with --fixture, against an arbitrary YAML / JSON file). Rules:
-
-  Rule #1 (round-2 R2-007 amend):
-      source_verified_against_original=true
-      ⟹ source_acquired=true
-        AND source_verification_method ∈ {codex_audit, manual_grep, vision_check}
-      The literal 'none' verification method is enumerated for shape
-      uniformity but is FORBIDDEN in conjunction with verified=true.
-
-  Rule #2:
-      source_acquired=false
-      ⟹ description_last_audit is null or the literal string 'none'.
-      (No original source means an audit cannot be substantive.)
-
-  Rule #3 (round-1 codex F-005 amend):
-      A literature_corpus[] entry MUST NOT carry a literal
-      `human_read_source` or `human_read_at` field. These keys are derived
-      at read-time from the §3.6 peer file `<session>_human_read_log.yaml`
-      and are USER-OWNED. Adapters and consumer agents emitting these
-      keys would mutate `literature_corpus[]` (which is
-      `additionalProperties: false` and adapter-owned per
-      `academic-pipeline/references/literature_corpus_consumers.md`).
-
-Defense-in-depth: the same rules are encoded in the JSON Schema's `allOf`
-branches (rules #1 and #2) and via `additionalProperties: false` (rule #3).
-This lint produces friendlier error messages, cites spec sections, and
-runs over passport corpora — a level above per-entry schema validation.
-
-Exit codes: 0 on pass, 1 on any rule violation.
-"""
 
 from __future__ import annotations
 
@@ -60,11 +23,6 @@ EXAMPLES_ROOT = REPO_ROOT / "scripts" / "adapters" / "examples"
 VALID_VERIFICATION_METHODS = {"codex_audit", "manual_grep", "vision_check", "none"}
 TRUE_VERIFICATION_METHODS = {"codex_audit", "manual_grep", "vision_check"}
 
-# Per spec §3.6 firm rule #1 + §3.1 firm rule #3: literal `human_read_*`
-# fields are forbidden on entries; they live in the peer file derived at
-# read-time. Both keys are caught here for symmetry (the peer file carries
-# `marked_at`; downstream join produces `human_read_source` and
-# `human_read_at` as derived fields).
 FORBIDDEN_HUMAN_READ_KEYS = ("human_read_source", "human_read_at")
 
 
@@ -79,21 +37,15 @@ def _load_yaml_or_json(path: Path) -> Any:
 
 
 def _iter_entries(payload: Any) -> Iterable[dict[str, Any]]:
-    """Yield entries from common shapes:
-    - {literature_corpus: [...entries...]}  (passport shape)
-    - [...entries...]                         (bare entry list)
-    - {... entry fields ...}                  (single entry)
-    """
     if isinstance(payload, dict):
         if "literature_corpus" in payload and isinstance(payload["literature_corpus"], list):
             for entry in payload["literature_corpus"]:
                 if isinstance(entry, dict):
                     yield entry
             return
-        if "citation_key" in payload:  # bare single entry
+        if "citation_key" in payload:
             yield payload
             return
-        # Otherwise: nothing to scan.
         return
     if isinstance(payload, list):
         for entry in payload:
@@ -106,10 +58,8 @@ def _entry_label(entry: dict[str, Any], idx: int) -> str:
 
 
 def check_entry(entry: dict[str, Any], label: str) -> list[str]:
-    """Return a list of human-readable rule-violation messages."""
     errors: list[str] = []
 
-    # Rule #3: forbidden human_read_* keys.
     for key in FORBIDDEN_HUMAN_READ_KEYS:
         if key in entry:
             errors.append(
@@ -120,7 +70,6 @@ def check_entry(entry: dict[str, Any], label: str) -> list[str]:
                 f"literature_corpus[] entries. Remove the field."
             )
 
-    # Rule #1: source_verified_against_original=true triggers preconditions.
     verified = entry.get("source_verified_against_original")
     if verified is True:
         acquired = entry.get("source_acquired")
@@ -148,14 +97,6 @@ def check_entry(entry: dict[str, Any], label: str) -> list[str]:
                 f"enumerated for shape uniformity but is FORBIDDEN here."
             )
 
-    # Rule #2: source_acquired=false ⇒ description_last_audit MUST be present
-    # AND its value MUST be the literal string "none". Round-1 codex P2 closure
-    # made the field strictly required (a missing field is NOT equivalent to
-    # null). Round-6 codex P2 closure tightened the value to the literal
-    # sentinel "none" only — null is rejected — because spec §3.1 firm rule #2
-    # reads "REQUIRES description_last_audit: none" (literal sentinel), and the
-    # spec's value vocabulary at §3.1 line 111 lists `<round_id> | none` with
-    # no null alternative.
     if entry.get("source_acquired") is False:
         if "description_last_audit" not in entry:
             errors.append(
@@ -177,8 +118,6 @@ def check_entry(entry: dict[str, Any], label: str) -> list[str]:
                     f"rule-#2 case (round-6 codex P2 closure)."
                 )
 
-    # Optional sanity for verification_method enumeration (catches typos
-    # the schema would also catch, but with friendlier message + spec cite).
     method = entry.get("source_verification_method")
     if method is not None and method not in VALID_VERIFICATION_METHODS:
         errors.append(
@@ -201,7 +140,6 @@ def check_payload(payload: Any, source: str) -> list[str]:
 
 
 def _scan_examples() -> int:
-    """Scan all expected_passport.yaml fixtures under scripts/adapters/examples."""
     if not EXAMPLES_ROOT.exists():
         print(f"[ARS-V3.7.1 LINT ERROR: examples root missing at {EXAMPLES_ROOT}]")
         return 1

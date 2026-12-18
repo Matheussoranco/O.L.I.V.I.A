@@ -1,9 +1,3 @@
-"""Analysis — execute the experiment and read off the statistics.
-
-Measurement beats reasoning: when the plan carries simulation code we run it
-in the sandbox and parse the JSON it prints; the LLM is only consulted for
-codeless plans, and its output is explicitly labelled reasoning, not data.
-"""
 
 from __future__ import annotations
 
@@ -35,12 +29,6 @@ def _extract_ci(
     effect_size: float | None,
     statistics: dict[str, float],
 ) -> tuple[float | None, float | None, bool]:
-    """Return ``(low, high, derived)`` for the 95% CI of the effect size.
-
-    Reported bounds are used as given. Otherwise a Hedges-Olkin interval is
-    derived, but only from a per-group count that the run itself reports: a bare
-    ``n`` is often the total, and a planned sample size was never observed.
-    """
     ci_low = _as_float(payload.get("ci_low"))
     ci_high = _as_float(payload.get("ci_high"))
     if ci_low is None or ci_high is None:
@@ -153,7 +141,6 @@ def run_analysis(
     plan: ExperimentPlan,
     client: LLMClient | None = None,
 ) -> AnalysisResult:
-    """Analyse one experiment plan: execute code, or reason, or abstain."""
     client = client or get_client()
 
     if plan.code.strip():

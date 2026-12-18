@@ -1,13 +1,4 @@
 #!/usr/bin/env python3
-"""Tests for the verification_gate API (Delta 5).
-
-Spec: docs/design/2026-05-21-v3.10-182-promote-citation-gate-spec.md §2 Delta 5.
-
-verify_citation composes the four resolvers, maps each resolver's execution to a
-{status, queried_by} outcome, derives lookup_verified via the Delta 4 reducer
-(narrowed-false, C-V6(a)), reads anchor_present, and stamps verification_timestamp.
-Clients are dependency-injected so tests run without network.
-"""
 from __future__ import annotations
 
 import sys
@@ -19,9 +10,6 @@ import pytest
 
 @pytest.fixture(autouse=True)
 def _isolated_default_cache(tmp_path, monkeypatch):
-    """#541: gate cache-through is default-ON (omitted-argument sentinel) — point
-    every test at a per-test tmp DB so no test touches the user's real cache or
-    another test's rows, and keep revalidation env-clean."""
     monkeypatch.setenv("ARS_VERIFICATION_CACHE_PATH", str(tmp_path / "gate-v.db"))
     monkeypatch.delenv("ARS_CACHE_REVALIDATE", raising=False)
 
@@ -34,12 +22,6 @@ _DEFAULT_REF_SLUG = "vaswani-2017-attention"
 
 
 def _entry(**overrides):
-    # Production-shaped corpus entry: schema-valid against
-    # literature_corpus_entry.schema.json (additionalProperties:False). It carries
-    # NEITHER ref_slug NOR anchor — both live in writer prose and are passed to
-    # verify_citation as explicit params, never read off the corpus entry. Carries
-    # all five required corpus fields (citation_key/title/authors/year/source_pointer)
-    # so the fixture matches the real shape the gate sees in production.
     base = {
         "citation_key": "vaswani2017",
         "title": "Attention Is All You Need",
@@ -57,8 +39,6 @@ _PAGE_ANCHOR = {"kind": "page", "value": "1"}
 
 
 def _clients(*, crossref=None, openalex=None, semantic_scholar=None, arxiv=None):
-    """Build a clients dict of MagicMocks. Pass a configured mock per resolver,
-    or None to get a default (all lookups miss)."""
     def default():
         m = MagicMock()
         m.doi_lookup_with_title_check.return_value = None
@@ -74,14 +54,13 @@ def _clients(*, crossref=None, openalex=None, semantic_scholar=None, arxiv=None)
     }
 
 
-# ---------- verify_citation ----------
 
 
 def test_matched_yields_true_and_id_queried():
     from verification_gate import verify_citation
 
     cr = MagicMock()
-    cr.doi_lookup_with_title_check.return_value = {"title": ["X"]}  # match
+    cr.doi_lookup_with_title_check.return_value = {"title": ["X"]}
     outcome = verify_citation(_entry(), _clients(crossref=cr), ref_slug=_DEFAULT_REF_SLUG)
 
     assert outcome["lookup_verified"] == "true"
@@ -91,7 +70,6 @@ def test_matched_yields_true_and_id_queried():
 
 def test_id_keyed_unmatched_yields_false():
     from verification_gate import verify_citation
-    # All resolvers miss; entry has a DOI → ID-keyed unmatched → false.
     outcome = verify_citation(_entry(), _clients(), ref_slug=_DEFAULT_REF_SLUG)
     assert outcome["lookup_verified"] == "false"
     assert outcome["resolver_outcomes"]["crossref"]["queried_by"] == "id"
@@ -99,7 +77,6 @@ def test_id_keyed_unmatched_yields_false():
 
 def test_title_only_unmatched_yields_unresolvable():
     from verification_gate import verify_citation
-    # No DOI → title-only unmatched everywhere → unresolvable (C-V6(a)).
     outcome = verify_citation(_entry(doi=None), _clients(), ref_slug=_DEFAULT_REF_SLUG)
     assert outcome["lookup_verified"] == "unresolvable"
     assert outcome["resolver_outcomes"]["crossref"]["queried_by"] == "title"
@@ -111,7 +88,6 @@ def test_resolver_outage_is_unreachable():
 
     cr = MagicMock()
     cr.doi_lookup_with_title_check.side_effect = CrossrefUnavailable("down")
-    # other three also miss (id-keyed) → false stands (anti-fabrication bias).
     outcome = verify_citation(_entry(), _clients(crossref=cr), ref_slug=_DEFAULT_REF_SLUG)
     assert outcome["resolver_outcomes"]["crossref"]["status"] == "unreachable"
     assert outcome["resolver_outcomes"]["crossref"]["queried_by"] is None
@@ -150,13 +126,12 @@ def test_manual_entry_all_skipped_unresolvable():
 def test_arxiv_skipped_on_non_arxiv_citation():
     from verification_gate import verify_citation
     cr = MagicMock(); cr.doi_lookup_with_title_check.return_value = {"title": ["X"]}
-    outcome = verify_citation(_entry(), _clients(crossref=cr), ref_slug=_DEFAULT_REF_SLUG)  # no arxiv_id
+    outcome = verify_citation(_entry(), _clients(crossref=cr), ref_slug=_DEFAULT_REF_SLUG)
     assert outcome["resolver_outcomes"]["arxiv"]["status"] == "skipped"
 
 
 def test_anchor_present_true_for_page_kind():
     from verification_gate import verify_citation
-    # anchor is an EXPLICIT param (prose-sourced, joined by ref_slug upstream).
     outcome = verify_citation(_entry(), _clients(), ref_slug=_DEFAULT_REF_SLUG, anchor=_PAGE_ANCHOR)
     assert outcome["anchor_present"] is True
 
@@ -171,20 +146,14 @@ def test_anchor_present_false_for_none_kind():
 
 def test_anchor_present_false_when_anchor_omitted():
     from verification_gate import verify_citation
-    # No anchor param (the prose join found no anchor for this ref_slug) → False.
     outcome = verify_citation(_entry(), _clients(), ref_slug=_DEFAULT_REF_SLUG)
     assert outcome["anchor_present"] is False
 
 
 def test_anchor_is_not_read_off_the_corpus_entry():
-    """Anti-regression for the latent shape mismatch: even if a corpus entry
-    erroneously carries an 'anchor' key, it MUST be ignored — anchor_present
-    derives ONLY from the explicit param. This pins that we don't silently
-    resurrect the entry.get('anchor') path (the anchor lives in writer prose,
-    not in literature_corpus)."""
     from verification_gate import verify_citation
-    e = _entry(anchor={"kind": "page", "value": "99"})  # decoy on the entry
-    outcome = verify_citation(e, _clients(), ref_slug=_DEFAULT_REF_SLUG)  # no anchor param
+    e = _entry(anchor={"kind": "page", "value": "99"})
+    outcome = verify_citation(e, _clients(), ref_slug=_DEFAULT_REF_SLUG)
     assert outcome["anchor_present"] is False
 
 
@@ -193,17 +162,10 @@ def test_outcome_carries_keys_and_timestamp():
     outcome = verify_citation(_entry(), _clients(), ref_slug=_DEFAULT_REF_SLUG)
     assert outcome["citation_key"] == "vaswani2017"
     assert outcome["ref_slug"] == "vaswani-2017-attention"
-    assert outcome["verification_timestamp"]  # never null/empty
+    assert outcome["verification_timestamp"]
 
 
 def test_outcome_validates_against_summary_schema():
-    """The outcome must validate against citation_verification_summary.schema.
-
-    The fixture (_entry) is schema-valid against literature_corpus_entry.schema
-    (no ref_slug — additionalProperties:False), so ref_slug comes ONLY from the
-    explicit param. Before #332 this passed spuriously because the fixture stuffed
-    an illegal ref_slug into the entry; with a production-shaped entry it now
-    actually exercises the contract (ref_slug must be a non-null string)."""
     import json
     from jsonschema import Draft202012Validator
     from verification_gate import verify_citation
@@ -218,23 +180,13 @@ def test_outcome_validates_against_summary_schema():
 
 
 def test_ref_slug_is_not_read_off_the_corpus_entry():
-    """Anti-regression for #332: even if a corpus entry erroneously carries a
-    'ref_slug' key, it MUST be ignored — the emitted ref_slug derives ONLY from
-    the explicit param (the ref_slug lives in writer prose, not in
-    literature_corpus, whose schema forbids the field). Pins that we don't
-    resurrect the entry.get('ref_slug') path that emitted ref_slug: None on every
-    schema-valid passport."""
     from verification_gate import verify_citation
-    e = _entry(ref_slug="decoy-off-the-entry")  # illegal decoy on the entry
+    e = _entry(ref_slug="decoy-off-the-entry")
     outcome = verify_citation(e, _clients(), ref_slug="from-prose")
     assert outcome["ref_slug"] == "from-prose"
 
 
 def test_corpus_fixture_is_schema_valid():
-    """Guard the guard: the _entry fixture must itself validate against
-    literature_corpus_entry.schema.json (the masking bug in #332 was a fixture
-    that carried a field the corpus schema forbids). If this fails, the schema
-    tests above are testing a shape production never sees."""
     import json
     from jsonschema import Draft202012Validator
     schema = json.loads((
@@ -245,7 +197,6 @@ def test_corpus_fixture_is_schema_valid():
     assert errors == [], f"_entry fixture must be a valid corpus entry: {errors}"
 
 
-# ---------- verify_passport ----------
 
 
 def test_verify_passport_runs_each_entry():
@@ -267,9 +218,6 @@ def test_verify_passport_runs_each_entry():
 
 
 def test_verify_passport_joins_anchors_by_ref_slug():
-    """verify_passport performs the prose-marker join: a {ref_slug: anchor} map
-    is threaded so each entry's anchor_present reflects ITS ref_slug's anchor.
-    Entry 'a' has a page anchor; entry 'b' has none → False."""
     from verification_gate import verify_passport
     passport = {
         "literature_corpus": [
@@ -278,7 +226,7 @@ def test_verify_passport_joins_anchors_by_ref_slug():
         ]
     }
     ref_slug_by_key = {"a": "slug-a", "b": "slug-b"}
-    anchors = {"slug-a": _PAGE_ANCHOR}  # slug-b absent → anchor_present False
+    anchors = {"slug-a": _PAGE_ANCHOR}
     outcomes = verify_passport(
         passport, clients=_clients(),
         ref_slug_by_key=ref_slug_by_key, anchors=anchors)
@@ -295,10 +243,6 @@ def test_verify_passport_empty_corpus():
 
 
 def test_verify_passport_raises_on_missing_join():
-    """An entry whose citation_key has no joined ref_slug is a caller error: the
-    summary contract requires a non-null string ref_slug, so verify_passport
-    raises rather than emitting a contract-invalid summary (#332). No silent
-    default to citation_key or empty string."""
     from verification_gate import verify_passport
     passport = {"literature_corpus": [_entry(citation_key="orphan")]}
     with pytest.raises(ValueError, match="orphan"):
@@ -306,9 +250,6 @@ def test_verify_passport_raises_on_missing_join():
 
 
 def test_verify_passport_outputs_are_schema_valid():
-    """End-to-end: a schema-valid passport + a proper join map produces summaries
-    that ALL validate against citation_verification_summary.schema (the #332 P1
-    was that the normal passport path produced schema-invalid ref_slug: None)."""
     import json
     from jsonschema import Draft202012Validator
     from verification_gate import verify_passport
@@ -334,10 +275,6 @@ def _tmp_cache(tmp_path, monkeypatch):
 
 
 def test_cache_through_miss_populates_then_hit_skips_network(tmp_path, monkeypatch):
-    """#541 (closes the Delta-2 forward-decl): first run with a cache populates
-    it (network runs); second run with FRESH clients is served from cache and
-    makes no resolver call; the fresh-hit summary carries the #541 advisory
-    fields with a young age and no advisory flag."""
     from verification_gate import verify_citation
 
     cache = _tmp_cache(tmp_path, monkeypatch)
@@ -359,8 +296,6 @@ def test_cache_through_miss_populates_then_hit_skips_network(tmp_path, monkeypat
 
 
 def test_explicit_cache_none_is_the_live_opt_out():
-    """EXPLICIT cache=None keeps the historical live path (no #541 fields);
-    omission means default cache-through per the sentinel semantics."""
     from verification_gate import verify_citation
 
     s = verify_citation(_entry(), _clients(), ref_slug=_DEFAULT_REF_SLUG,
@@ -370,9 +305,6 @@ def test_explicit_cache_none_is_the_live_opt_out():
 
 
 def test_omitted_cache_defaults_on_and_env_drives_revalidation(tmp_path, monkeypatch):
-    """#541 sentinel: omitting cache constructs the default VerificationCache
-    (env-pathed) — a second omitted-arg call is served from cache; and
-    ARS_CACHE_REVALIDATE=1 alone (no explicit argument) bypasses a stale row."""
     import sqlite3
     from datetime import datetime, timedelta, timezone
     from verification_gate import verify_citation
@@ -395,9 +327,6 @@ def test_omitted_cache_defaults_on_and_env_drives_revalidation(tmp_path, monkeyp
 
 
 def test_malformed_typed_payload_is_a_miss_for_the_gate(tmp_path, monkeypatch):
-    """#541 typed-hit validation: a current-version row with a string
-    "matched" or an invalid queried_by never serves the gate (live recompute
-    runs), so it cannot launder into lookup_verified."""
     from verification_gate import verify_citation
     from verification_cache import VerificationCache
     from contamination_signals import RESOLVER_DECISION_VERSION
@@ -416,9 +345,6 @@ def test_malformed_typed_payload_is_a_miss_for_the_gate(tmp_path, monkeypatch):
 
 
 def test_revalidate_stale_bypasses_old_rows(tmp_path, monkeypatch):
-    """#541 ARS_CACHE_REVALIDATE: a hit older than the threshold is recomputed
-    live (network runs again) and re-cached; without the flag the old row is
-    served with the stale advisory set."""
     import sqlite3
     from datetime import datetime, timedelta, timezone
     from verification_gate import verify_citation
@@ -441,21 +367,11 @@ def test_revalidate_stale_bypasses_old_rows(tmp_path, monkeypatch):
     s2 = verify_citation(_entry(), revalidated, ref_slug=_DEFAULT_REF_SLUG,
                          cache=cache, revalidate_stale=True)
     assert revalidated["crossref"].doi_lookup_with_title_check.called
-    # rows were re-populated fresh -> no advisory (fields present only if any
-    # outcome was cache-served; a full live recompute may omit them entirely)
     assert not s2.get("cache_stale_advisory", False)
 
 
 @pytest.mark.parametrize("bad", [None, "", 0, 123, ["slug"], {"slug": 1}])
 def test_verify_citation_rejects_non_string_or_empty_ref_slug(bad):
-    """#332 hardening: ref_slug is the prose-join key that the summary schema
-    requires as a non-empty string. verify_citation is the single emission point
-    (verify_passport routes through it), so the contract is enforced here once:
-    a non-string or empty ref_slug would stamp a summary that the caller cannot
-    join to any <!--ref:slug--> marker (empty) or that fails the schema's
-    type:string (non-string). Both are caller errors — raise rather than emit a
-    join-broken / contract-invalid summary. Guarding at the entry also closes the
-    verify_passport `is None`-only gap (it now rejects "" and non-str too)."""
     from verification_gate import verify_citation
     with pytest.raises((ValueError, TypeError)):
         verify_citation(_entry(), _clients(), ref_slug=bad)

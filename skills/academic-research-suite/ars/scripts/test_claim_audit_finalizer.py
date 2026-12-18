@@ -1,43 +1,3 @@
-"""Finalizer integration tests for v3.8 claim_ref_alignment_audit_agent (T-F1a..h + T-F2..T-F5).
-
-Per spec §7.5 in
-docs/design/2026-05-15-issue-103-claim-alignment-audit-spec.md.
-
-These tests pin the contract of `scripts/claim_audit_finalizer.py`, the
-Python module that implements the §5 orchestrator §3.6 8-row matrix and
-the Stage 6 reflection-report histogram. The matrix discriminates the
-three `(RETRIEVAL_FAILED, not_applicable)` paths by `ref_retrieval_method`
-— anchorless (not_attempted) is HIGH-WARN gate-refuse defense-in-depth,
-paywall (failed) is LOW-WARN advisory pass, audit_tool_failure is
-MED-WARN advisory pass. A test keyed only on (judgment, defect_stage)
-would let an implementation collapse these three into one and apply the
-wrong gate behavior.
-
-In addition to T-F1..T-F5, this file pins the four Step 7 carry-over
-fixes that ride the Step 8 commit cluster (per memory
-`project_ars_v3_8_103_design_shipped`):
-
-- T-CO-1: uncited sentence_text == manifest claim_text MUST suppress the
-  companion INTENDED_NOT_EMITTED drift row (D-INV-4).
-- T-CO-2: drifted-cited claim (EMITTED_NOT_INTENDED with `<!--ref:slug-->`)
-  whose `claim_id` is not in any manifest MUST carry
-  `scoped_manifest_id=SENTINEL_MANIFEST_ID` in the claim_audit_result row
-  so INV-15 passes.
-- T-CO-3: uncited sentence with MNC scope but no `manifest_claim_id` MUST
-  emit `scoped_manifest_id=None` on its uncited_assertion entry (U-INV-4
-  pair rule) while the companion constraint_violation row carries the
-  manifest pointer.
-- T-CO-4: under sampling, `_detect_drifts` MUST use the full
-  `citations` set as the emitted side, not the sampled `audited_citations`
-  subset.
-
-Spec §7 names the file `tests/test_claim_audit_finalizer.py`. Repo
-convention places tests under `scripts/test_*.py` (CI uses
-`python -m unittest scripts.test_*`); the spec-named stem is preserved.
-
-Run:
-    python -m unittest scripts.test_claim_audit_finalizer -v
-"""
 from __future__ import annotations
 
 import unittest
@@ -60,13 +20,6 @@ try:
     )
 
     _FINALIZER_IMPORT_ERR: Exception | None = None
-# Step 8 codex R2 P2-2 closure: narrow the except clause to the genuine
-# RED-phase signal (`ModuleNotFoundError` on the module itself). Once
-# `claim_audit_finalizer` ships, an ImportError caused by a missing
-# export (e.g. a renamed function in the module) or a dependency import
-# failure SHOULD surface as a test-time error rather than silently
-# skipping every test in this file. The annotation-sync lint covers
-# constant-name drift; this except handles only the absent-module case.
 except ModuleNotFoundError as exc:  # pragma: no cover — RED phase only
     _FINALIZER_IMPORT_ERR = exc
 
@@ -113,7 +66,6 @@ def _result(
     scoped_manifest_id: str = MANIFEST_ID,
     rationale: str = "test rationale",
 ) -> dict[str, Any]:
-    """Build a synthetic claim_audit_result row for matrix-row tests."""
     entry: dict[str, Any] = {
         "claim_id": claim_id,
         "scoped_manifest_id": scoped_manifest_id,
@@ -146,9 +98,6 @@ class _FinalizerTestBase(unittest.TestCase):
             )
 
 
-# ---------------------------------------------------------------------------
-# T-F1a — SUPPORTED + null + any → no annotation, pass.
-# ---------------------------------------------------------------------------
 
 
 class TF1aSupported(_FinalizerTestBase):
@@ -163,10 +112,6 @@ class TF1aSupported(_FinalizerTestBase):
                 self.assertFalse(out["gate_refuse"])
 
 
-# ---------------------------------------------------------------------------
-# T-F1b — AMBIGUOUS + {source_description, citation_anchor, synthesis_overclaim, null}
-#         + any → [CLAIM-AUDIT-AMBIGUOUS], LOW-WARN, pass.
-# ---------------------------------------------------------------------------
 
 
 class TF1bAmbiguous(_FinalizerTestBase):
@@ -181,10 +126,6 @@ class TF1bAmbiguous(_FinalizerTestBase):
                 self.assertFalse(out["gate_refuse"])
 
 
-# ---------------------------------------------------------------------------
-# T-F1c — UNSUPPORTED + {source_description, metadata, citation_anchor, synthesis_overclaim}
-#         + any → [HIGH-WARN-CLAIM-NOT-SUPPORTED], HIGH-WARN, gate-refuse.
-# ---------------------------------------------------------------------------
 
 
 class TF1cUnsupportedSourceLevel(_FinalizerTestBase):
@@ -199,10 +140,6 @@ class TF1cUnsupportedSourceLevel(_FinalizerTestBase):
                 self.assertTrue(out["gate_refuse"])
 
 
-# ---------------------------------------------------------------------------
-# T-F1d — UNSUPPORTED + negative_constraint_violation + any
-#         → [HIGH-WARN-NEGATIVE-CONSTRAINT-VIOLATION (id)], HIGH-WARN, gate-refuse.
-# ---------------------------------------------------------------------------
 
 
 class TF1dUnsupportedConstraintViolation(_FinalizerTestBase):
@@ -223,10 +160,6 @@ class TF1dUnsupportedConstraintViolation(_FinalizerTestBase):
         self.assertTrue(out["gate_refuse"])
 
 
-# ---------------------------------------------------------------------------
-# T-F1e — RETRIEVAL_FAILED + retrieval_existence + not_found
-#         → [HIGH-WARN-FABRICATED-REFERENCE], HIGH-WARN, gate-refuse.
-# ---------------------------------------------------------------------------
 
 
 class TF1eFabricated(_FinalizerTestBase):
@@ -244,10 +177,6 @@ class TF1eFabricated(_FinalizerTestBase):
         self.assertTrue(out["gate_refuse"])
 
 
-# ---------------------------------------------------------------------------
-# T-F1f — RETRIEVAL_FAILED + not_applicable + not_attempted
-#         → [HIGH-WARN-CLAIM-AUDIT-ANCHORLESS], HIGH-WARN, gate-refuse.
-# ---------------------------------------------------------------------------
 
 
 class TF1fAnchorless(_FinalizerTestBase):
@@ -268,9 +197,6 @@ class TF1fAnchorless(_FinalizerTestBase):
         self.assertTrue(out["gate_refuse"])
 
 
-# ---------------------------------------------------------------------------
-# T-F1g — RETRIEVAL_FAILED + not_applicable + failed → LOW-WARN, pass (paywall).
-# ---------------------------------------------------------------------------
 
 
 class TF1gPaywall(_FinalizerTestBase):
@@ -291,9 +217,6 @@ class TF1gPaywall(_FinalizerTestBase):
         self.assertFalse(out["gate_refuse"])
 
 
-# ---------------------------------------------------------------------------
-# T-F1h — RETRIEVAL_FAILED + not_applicable + audit_tool_failure → MED-WARN, pass.
-# ---------------------------------------------------------------------------
 
 
 class TF1hAuditToolFailure(_FinalizerTestBase):
@@ -315,9 +238,6 @@ class TF1hAuditToolFailure(_FinalizerTestBase):
         self.assertFalse(out["gate_refuse"])
 
 
-# ---------------------------------------------------------------------------
-# T-F2 — HIGH-WARN-CLAIM-NOT-SUPPORTED triggers terminal gate refuse.
-# ---------------------------------------------------------------------------
 
 
 class TF2TerminalGateRefuse(_FinalizerTestBase):
@@ -349,15 +269,10 @@ class TF2TerminalGateRefuse(_FinalizerTestBase):
         self.assertIn("[HIGH-WARN-CLAIM-NOT-SUPPORTED]", out["gate_refuse_reasons"])
 
 
-# ---------------------------------------------------------------------------
-# T-F3 — /ars-mark-read does NOT clear HIGH-WARN-CLAIM-NOT-SUPPORTED (asymmetry).
-# ---------------------------------------------------------------------------
 
 
 class TF3MarkReadAsymmetry(_FinalizerTestBase):
     def test_mark_read_cannot_clear_high_warn_not_supported(self) -> None:
-        # HIGH-WARN-CLAIM-NOT-SUPPORTED is a structural verdict, not an
-        # acknowledgement-eligible trust state. Mirrors v3.7.3 R-L3-1-A.
         self.assertFalse(
             ars_mark_read_clears(
                 annotation="[HIGH-WARN-CLAIM-NOT-SUPPORTED]",
@@ -372,8 +287,6 @@ class TF3MarkReadAsymmetry(_FinalizerTestBase):
         )
 
     def test_mark_read_clears_low_warn_advisory(self) -> None:
-        # LOW-WARN paywall is acknowledgement-eligible (the user has
-        # accepted the unverifiable state and chosen to ship).
         self.assertTrue(
             ars_mark_read_clears(
                 annotation="[CLAIM-AUDIT-UNVERIFIED — REFERENCE FULL-TEXT NOT RETRIEVABLE]",
@@ -382,9 +295,6 @@ class TF3MarkReadAsymmetry(_FinalizerTestBase):
         )
 
 
-# ---------------------------------------------------------------------------
-# T-F4 — LOW-WARN-CLAIM-AUDIT-UNVERIFIED passes gate.
-# ---------------------------------------------------------------------------
 
 
 class TF4LowWarnPasses(_FinalizerTestBase):
@@ -411,9 +321,6 @@ class TF4LowWarnPasses(_FinalizerTestBase):
         self.assertEqual(out["gate_refuse_reasons"], [])
 
 
-# ---------------------------------------------------------------------------
-# T-F5 — Stage 6 reflection report renders histogram when ≥5 completed entries.
-# ---------------------------------------------------------------------------
 
 
 class TF5Stage6Histogram(_FinalizerTestBase):
@@ -457,11 +364,6 @@ class TF5Stage6Histogram(_FinalizerTestBase):
         self.assertIsNone(report, "<5 completed entries MUST suppress histogram")
 
     def test_histogram_renders_for_all_supported_papers(self) -> None:
-        # Step 8 codex R4 P2-1 closure: spec literal is "≥5 completed
-        # entries". A mostly-SUPPORTED paper (5 completed citations,
-        # zero defect_stages) MUST still emit the histogram block so the
-        # Stage 6 appendix stays consistent. Prior implementation filtered
-        # to completed-with-defect rows, suppressing this common case.
         results = [
             _result(
                 judgment="SUPPORTED",
@@ -481,7 +383,6 @@ class TF5Stage6Histogram(_FinalizerTestBase):
         self.assertIn("No defect stages recorded", report)
 
     def test_histogram_excludes_inconclusive_rows(self) -> None:
-        # 5 inconclusive + 0 completed → still suppressed (spec: "≥5 completed").
         results = [
             _result(
                 judgment="RETRIEVAL_FAILED",
@@ -499,25 +400,9 @@ class TF5Stage6Histogram(_FinalizerTestBase):
         )
 
 
-# ---------------------------------------------------------------------------
-# T-F6 — MANIFEST-MISSING fallback emits a paper-level advisory annotation.
-# ---------------------------------------------------------------------------
 
 
 class TF6ManifestMissingAdvisory(_FinalizerTestBase):
-    """T-F6 (Step 8 codex R1 P2 closure): apply_finalizer surfaces the
-    MANIFEST-MISSING advisory when claim_intent_manifests is empty AND any
-    claim_audit_result row carries the sentinel scoped_manifest_id.
-
-    Spec §9 acceptance bullet: `claim_intent_manifest absent →
-    MANIFEST-MISSING advisory + fallback flow exercised in test`. Step 7
-    T-M2 pinned the pipeline-side invariants (sentinel propagation, all
-    six defect_stage paths still emit); the advisory surface itself lives
-    in the finalizer per spec §13 step 8 deliverable. Before this row, an
-    all-SUPPORTED MANIFEST-MISSING passport produced zero annotations —
-    the user lost the required warning that the audit ran without
-    pre-commitment baseline.
-    """
 
     def test_empty_manifests_with_sentinel_rows_emits_advisory(self) -> None:
         passport = {
@@ -554,10 +439,6 @@ class TF6ManifestMissingAdvisory(_FinalizerTestBase):
         )
 
     def test_present_manifests_suppress_advisory(self) -> None:
-        # When manifests are present, the audit ran with a pre-commitment
-        # baseline — no MANIFEST-MISSING advisory should fire even if
-        # individual rows happen to carry sentinel scope (drifted-cited
-        # claims that the CO-2 fix sentinel-normalizes per row).
         passport = {
             "claim_intent_manifests": [
                 {
@@ -594,10 +475,6 @@ class TF6ManifestMissingAdvisory(_FinalizerTestBase):
         )
 
     def test_empty_manifests_no_results_no_advisory(self) -> None:
-        # MANIFEST-MISSING fires on the (empty manifests + sentinel rows
-        # exist) pair. If there are no audit rows at all, there's nothing
-        # to surface a warning about — the gate just sees an empty
-        # passport.
         passport = {
             "claim_intent_manifests": [],
             "claim_audit_results": [],
@@ -611,9 +488,6 @@ class TF6ManifestMissingAdvisory(_FinalizerTestBase):
         self.assertFalse(out["gate_refuse"])
 
 
-# ---------------------------------------------------------------------------
-# T-CO-1 — uncited sentence_text == manifest claim_text suppresses INTENDED_NOT_EMITTED.
-# ---------------------------------------------------------------------------
 
 
 class _PipelineCarryoverTestBase(unittest.TestCase):
@@ -662,7 +536,7 @@ class TCO1UncitedSuppressesIntendedDrift(_PipelineCarryoverTestBase):
             manifests=[manifest],
             corpus=[],
             config=self._config(),
-            retrieve_fn=lambda c: {},  # never called — no citations
+            retrieve_fn=lambda c: {},
             judge_fn=lambda **k: {"judgment": "SUPPORTED", "rationale": "x"},
             audit_run_id=AUDIT_RUN_ID,
             now_iso=NOW,
@@ -682,9 +556,6 @@ class TCO1UncitedSuppressesIntendedDrift(_PipelineCarryoverTestBase):
         )
 
 
-# ---------------------------------------------------------------------------
-# T-CO-2 — drifted cited claim emits with scoped_manifest_id=SENTINEL.
-# ---------------------------------------------------------------------------
 
 
 class TCO2DriftedCitedScopedToSentinel(_PipelineCarryoverTestBase):
@@ -704,10 +575,6 @@ class TCO2DriftedCitedScopedToSentinel(_PipelineCarryoverTestBase):
             ],
             "manifest_negative_constraints": [],
         }
-        # Drifted cited claim — has a ref marker but claim_id (C-100) is
-        # NOT in manifest. The pipeline currently writes scoped_manifest_id
-        # = MANIFEST_ID to the row; INV-15 then rejects the resulting
-        # passport because (MANIFEST_ID, C-100) is not in the manifest index.
         drifted_citation = {
             "claim_id": "C-100",
             "scoped_manifest_id": MANIFEST_ID,
@@ -737,9 +604,6 @@ class TCO2DriftedCitedScopedToSentinel(_PipelineCarryoverTestBase):
         )
 
 
-# ---------------------------------------------------------------------------
-# T-CO-3 — MNC-only uncited sentence emits scoped_manifest_id=None on uncited row.
-# ---------------------------------------------------------------------------
 
 
 class TCO3MncOnlyUncitedScope(_PipelineCarryoverTestBase):
@@ -749,7 +613,7 @@ class TCO3MncOnlyUncitedScope(_PipelineCarryoverTestBase):
             "manifest_id": MANIFEST_ID,
             "emitted_by": "synthesis_agent",
             "emitted_at": "2026-05-15T09:55:00Z",
-            "claims": [],  # no claim-level entries
+            "claims": [],
             "manifest_negative_constraints": [
                 {"constraint_id": "MNC-1", "rule": "No unqualified causal language."}
             ],
@@ -787,16 +651,12 @@ class TCO3MncOnlyUncitedScope(_PipelineCarryoverTestBase):
         )
         self.assertIsNone(ua["manifest_claim_id"])
 
-        # Companion constraint_violation row still carries the manifest pointer.
         self.assertEqual(len(out["constraint_violations"]), 1)
         cv = out["constraint_violations"][0]
         self.assertEqual(cv["scoped_manifest_id"], MANIFEST_ID)
         self.assertEqual(cv["violated_constraint_id"], "MNC-1")
 
 
-# ---------------------------------------------------------------------------
-# T-CO-4 — sampling does not truncate the emitted set used for drift detection.
-# ---------------------------------------------------------------------------
 
 
 class TCO4SamplingPreservesEmittedSet(_PipelineCarryoverTestBase):
@@ -855,19 +715,10 @@ class TCO4SamplingPreservesEmittedSet(_PipelineCarryoverTestBase):
             f"(Step 7 codex R1 carry-over CO-4); got {len(intended_not_emitted)} false "
             f"INTENDED_NOT_EMITTED rows for N={N} cap={CAP}",
         )
-        # Sampling MUST still produce a summary row.
         self.assertEqual(len(out["audit_sampling_summaries"]), 1)
         self.assertEqual(out["audit_sampling_summaries"][0]["audited_count"], CAP)
 
 
-# ---------------------------------------------------------------------------
-# T-UAF-F1 — v3.8.2 / #118 finalizer wiring for uncited_audit_failures[].
-# Codex cross-model review (2026-05-17) flagged that the UAF aggregate was
-# emitted by the pipeline but never surfaced by apply_finalizer, so the
-# operational signal stayed silent in the final output. This test pins the
-# routing entry + classifier + annotation so a future refactor cannot
-# accidentally drop the UAF row from the finalizer dispatch table.
-# ---------------------------------------------------------------------------
 
 
 class TUAFFinalizerRouting(unittest.TestCase):
@@ -907,7 +758,6 @@ class TUAFFinalizerRouting(unittest.TestCase):
         )
 
     def test_uaf_row_each_fault_class_renders(self) -> None:
-        """Every INV14 fault-class value must render through the annotation template."""
         from scripts._claim_audit_constants import INV14_FAULT_CLASS_TAGS
 
         for fault_class in INV14_FAULT_CLASS_TAGS:
@@ -940,7 +790,6 @@ class TUAFFinalizerRouting(unittest.TestCase):
 
 
 
-# T-512 — SUPPORTED row carrying the PDF read-integrity tag surfaces the advisory.
 
 
 class T512PdfReadIntegrityAdvisory(unittest.TestCase):

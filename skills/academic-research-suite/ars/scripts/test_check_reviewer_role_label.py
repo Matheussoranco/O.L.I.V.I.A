@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Mutation tests for the #611 Journal-Fit Reviewer display-name contract."""
 from __future__ import annotations
 
 import shutil

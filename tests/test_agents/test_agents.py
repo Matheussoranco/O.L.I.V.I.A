@@ -1,4 +1,3 @@
-"""Agents — Hermes tool-calling loop, role filtering, pool, and the lab."""
 
 from __future__ import annotations
 
@@ -67,7 +66,6 @@ def test_hermes_agent_executes_tool_then_answers(fake_client):
     assert result.turns == 2
     assert [c.name for c in result.tool_calls] == ["echo"]
     assert "need the echo" in result.reasoning
-    # The tool's real output was fed back inside a <tool_response> block.
     tool_feedback = result.transcript[2]["content"]
     assert "<tool_response>" in tool_feedback and "echo:hi" in tool_feedback
 
@@ -103,7 +101,7 @@ def test_subagent_registry_is_filtered_by_role():
     }
 
     critic = SubAgent("critic", client=NullClient())
-    assert critic.registry.names() == []  # judgement roles get no tools
+    assert critic.registry.names() == []
 
 
 def test_subagent_offline_run_degrades():
@@ -116,7 +114,7 @@ def test_agent_pool_preserves_order_and_isolates_failures():
     results = pool.run_parallel([("researcher", "a"), ("wizard", "b"), ("critic", "c")])
     assert len(results) == 3
     assert results[0].error == "llm unavailable"
-    assert "unknown role" in results[1].error  # bad slot fails alone
+    assert "unknown role" in results[1].error
     assert results[2].error == "llm unavailable"
     assert pool.run_parallel([]) == []
 
@@ -136,7 +134,6 @@ def test_research_lab_seminar_flow(fake_client):
     assert result["critique"] == "Critique: cite evidence."
     assert result["synthesis"] == "Synthesis: final."
     assert [t["role"] for t in result["transcript"]] == ["researcher", "critic", "writer"]
-    # The writer was shown both the draft and the critique.
     writer_prompt = client.calls[-1][0]["content"]
     assert "Draft: spacing helps." in writer_prompt
     assert "Critique: cite evidence." in writer_prompt
@@ -147,4 +144,4 @@ def test_research_lab_second_round_feeds_critique_back(fake_client):
     result = ResearchLab(client=client).investigate("q", rounds=2)
     assert result["draft"] == "D2" and result["critique"] == "C2"
     revision_prompt = client.calls[2][0]["content"]
-    assert "C1" in revision_prompt  # round-2 researcher saw round-1's critique
+    assert "C1" in revision_prompt

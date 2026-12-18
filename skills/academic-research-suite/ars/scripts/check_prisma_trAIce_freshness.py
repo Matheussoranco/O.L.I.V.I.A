@@ -1,14 +1,4 @@
 #!/usr/bin/env python3
-"""Warn when shared/prisma_trAIce_protocol.md is older than 180 days.
-
-Non-blocking: exit 0 even on stale, but print warning to stderr.
-Exit 1 only on parse error (missing or malformed snapshot_date).
-
-Usage:
-  python scripts/check_prisma_trAIce_freshness.py [path]
-
-Default path: shared/prisma_trAIce_protocol.md (relative to repo root).
-"""
 from __future__ import annotations
 
 import argparse
@@ -23,7 +13,6 @@ STALE_THRESHOLD_DAYS = 180
 
 
 def extract_frontmatter(text: str) -> dict:
-    """Extract YAML frontmatter between opening and closing '---' fences."""
     if not text.startswith("---"):
         raise ValueError("No opening '---' fence")
     lines = text.splitlines()

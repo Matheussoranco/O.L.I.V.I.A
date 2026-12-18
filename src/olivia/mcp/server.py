@@ -1,11 +1,3 @@
-"""MCP stdio server — Claude co-works with O.L.I.V.I.A. over JSON-RPC 2.0.
-
-Zero-dependency implementation of the Model Context Protocol's stdio
-transport (same approach as I.S.A.A.C.): newline-delimited JSON-RPC on
-stdin/stdout, logging strictly to stderr.  Register in Claude Code with::
-
-    {"mcpServers": {"olivia": {"command": "olivia", "args": ["mcp-serve"]}}}
-"""
 
 from __future__ import annotations
 
@@ -24,8 +16,6 @@ logger = logging.getLogger(__name__)
 
 PROTOCOL_VERSION = "2024-11-05"
 _MAX_RESPONSE_CHARS = 50_000
-# Derived, never hardcoded: a literal here silently drifts from the package
-# version on every release and reports a stale version to the MCP client.
 SERVER_INFO = {"name": "olivia", "version": __version__}
 
 
@@ -434,13 +424,6 @@ def _error(request_id: Any, code: int, message: str) -> dict[str, Any]:
 
 
 def serve() -> None:
-    """Blocking stdio loop: one JSON-RPC message per line."""
-    # A subprocess's stdio streams default to the platform's legacy codepage
-    # on Windows (cp1252 etc.), not UTF-8. Tool descriptions, research
-    # reports, and literature abstracts are arbitrary Unicode text (e.g. the
-    # 'olivia_research' description below contains '→'), so the very first
-    # non-ASCII character written would otherwise crash the server with
-    # UnicodeEncodeError before any client ever sees a response.
     for stream in (sys.stdin, sys.stdout, sys.stderr):
         reconfigure = getattr(stream, "reconfigure", None)
         if callable(reconfigure):

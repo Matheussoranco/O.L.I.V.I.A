@@ -1,14 +1,3 @@
-"""Tests for the shared block parser (#89 Item 7 Slice A, spec §8.1).
-
-Covers: segmentation per supported block class, marker attachment, the
-§3.1 malformed-state rejections (duplicate IDs, orphan marker, marker
-stack, marker-in-fence-as-content), the unsupported-construct rejections
-by name (setext underline, raw-HTML opener, footnote definition), and
-the §3.2 hash normalization rules.
-
-Run standalone:
-    python -m unittest scripts/test_block_parser.py -v
-"""
 from __future__ import annotations
 
 import unittest
@@ -157,8 +146,6 @@ class TestMarkers(unittest.TestCase):
         self.assertEqual(doc.next_fresh_id_num(), 8)
 
     def test_marker_grammar_requires_exact_shape(self):
-        # A near-miss marker line (missing the B prefix) is not a marker;
-        # it is text content and merges with the adjacent text run.
         doc = parse_document("<!--block:0001-->\nPara.\n")
         self.assertEqual(len(doc.blocks), 1)
         self.assertIsNone(doc.blocks[0].block_id)
@@ -191,8 +178,6 @@ class TestUnsupportedConstructs(unittest.TestCase):
         self.assertEqual(ctx.exception.kind, "unsupported_construct:footnote_definition")
 
     def test_inline_ref_marker_is_not_html_opener(self):
-        # v3.7.1 citation markers start with <!-- which the raw-HTML
-        # detector (^</?[A-Za-z]) must not catch.
         doc = parse_document("Claim text.<!--ref:smith2024-->\n")
         self.assertEqual([b.kind for b in doc.blocks], ["text"])
 
@@ -213,8 +198,6 @@ class TestFragmentMode(unittest.TestCase):
         self.assertEqual(ctx.exception.kind, "empty_fragment")
 
     def test_fragment_has_no_frontmatter_detection(self):
-        # A leading --- in a fragment is not frontmatter; --- after
-        # nothing is a one-line text block (thematic-break shape).
         spans = segment_fragment("---\n\nPara.\n")
         self.assertEqual(len(spans), 2)
 
@@ -250,7 +233,6 @@ class TestNormalizationAndHashes(unittest.TestCase):
         self.assertEqual(a.norm_hash, b.norm_hash)
 
     def test_split_lines_keepends_no_unicode_linebreak_split(self):
-        # U+2028 must NOT split lines (str.splitlines would).
         lines = split_lines_keepends("a b\nc\n")
         self.assertEqual(lines, ["a b\n", "c\n"])
 

@@ -1,9 +1,3 @@
-"""Physics — CODATA physical constants and natural-language lookup, offline.
-
-A curated constant table with aliases so questions like "what is the speed of
-light" or "value of Planck's constant" resolve deterministically, no LLM
-required.  Values follow the 2018 CODATA set (SI, exact where defined).
-"""
 
 from __future__ import annotations
 
@@ -13,7 +7,6 @@ from dataclasses import dataclass
 
 @dataclass(frozen=True)
 class Constant:
-    """A named physical constant with its SI value and search aliases."""
 
     symbol: str
     name: str
@@ -131,7 +124,6 @@ CONSTANTS: tuple[Constant, ...] = (
     ),
 )
 
-# Case-sensitive: physics symbols distinguish G (gravitation) from g (gravity).
 _BY_SYMBOL = {const.symbol: const for const in CONSTANTS}
 
 
@@ -140,13 +132,11 @@ def _normalise(text: str) -> str:
 
 
 def physical_constant(query: str) -> dict:
-    """Look up a constant by exact symbol, name, or alias phrase; ``ok`` False if unknown."""
     raw = query.strip()
-    if raw in _BY_SYMBOL:  # exact, case-sensitive symbol match
+    if raw in _BY_SYMBOL:
         return _as_dict(_BY_SYMBOL[raw])
 
     text = _normalise(query)
-    # Longest alias/name that appears as a phrase wins (most specific).
     best: Constant | None = None
     best_len = 0
     for const in CONSTANTS:

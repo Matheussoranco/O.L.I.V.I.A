@@ -1,18 +1,4 @@
 #!/usr/bin/env python3
-"""obsidian: produce a literature_corpus passport from an Obsidian vault.
-
-Convention A (preferred): frontmatter carries citekey/title/authors/year/...
-Convention B (Karpathy-style): filename is the citekey, body has an H1 title
-and a "**Authors**: A, B.; C, D." line, year from **Year**: line or frontmatter
-source URL.
-
-Files under _templates/ and .obsidian/ are skipped. Files that match neither
-convention are rejected.
-
-Usage:
-  python scripts/adapters/obsidian.py \\
-      --input <vault_dir> --passport <out.yaml> --rejection-log <out.yaml>
-"""
 from __future__ import annotations
 import argparse
 import re
@@ -23,8 +9,6 @@ from typing import Any
 
 import yaml
 
-# Allow running as a script: ensure repo root is importable for
-# `from scripts.adapters._common import ...`
 _THIS = Path(__file__).resolve()
 _REPO_ROOT = _THIS.parents[2]
 if str(_REPO_ROOT) not in sys.path:
@@ -43,11 +27,6 @@ ADAPTER_VERSION = "1.1.0"
 
 SKIP_DIR_NAMES = {"_templates", ".obsidian"}
 
-# v3.10 (spec §3 PR-B item 13): valid venue_type enum values an obsidian note's
-# frontmatter may declare. A markdown vault carries no structured source-type
-# metadata, so the default is unknown/unknown; an explicit `venue_type` frontmatter
-# field (a deliberate user declaration) is honored as `user_declared` IFF it is a
-# valid enum member. Never inferred from free-form text (R-L3-2-D).
 VALID_VENUE_TYPES = frozenset({
     "journal-article", "conference-paper", "book", "chapter", "dissertation",
     "preprint", "report", "dataset", "other", "unknown",
@@ -55,12 +34,6 @@ VALID_VENUE_TYPES = frozenset({
 
 
 def declare_venue_type(fm: Any) -> tuple[str, str]:
-    """Return (venue_type, venue_type_provenance) for an obsidian note.
-
-    A frontmatter `venue_type` that is a valid enum member is honored as
-    user_declared (with the unknown⟹unknown invariant enforced). Anything else —
-    absent, invalid, or `unknown` — yields unknown/unknown. Honors the pair
-    invariant: the two are always emitted together."""
     declared = fm.get("venue_type") if isinstance(fm, dict) else None
     if isinstance(declared, str) and declared in VALID_VENUE_TYPES and declared != "unknown":
         return declared, "user_declared"
@@ -73,20 +46,10 @@ RE_YEAR_LINE = re.compile(r"^\*\*Year\*\*:\s*((?:19|20)\d{2})\s*$", re.MULTILINE
 RE_YEAR_IN_SOURCE = re.compile(r"((?:19|20)\d{2})")
 
 
-# Sentinel: split_frontmatter uses this when '---' is present but YAML is invalid,
-# so callers can reject malformed files rather than silently falling through to
-# Convention B (which would misclassify the filename stem as a valid citekey).
 _SENTINEL_MALFORMED = object()
 
 
 def split_frontmatter(content: str) -> tuple[Any, str]:
-    """Parse YAML frontmatter from `content`.
-
-    Returns (fm, body) where:
-    - fm is a dict            → valid frontmatter
-    - fm is None              → no leading '---' delimiter (fall through to Convention B)
-    - fm is _SENTINEL_MALFORMED → '---' present but YAML invalid (reject as malformed)
-    """
     m = RE_FRONTMATTER.match(content)
     if not m:
         return None, content
@@ -100,12 +63,6 @@ def split_frontmatter(content: str) -> tuple[Any, str]:
 
 
 def build_pointer(vault_name: str, rel_path: Path) -> str:
-    """Build an obsidian:// URI for a vault file.
-
-    Uses URL percent-encoding for vault name and relative path (without
-    extension), matching the Obsidian URI scheme
-    obsidian://open?vault=NAME&file=RELATIVE_PATH.
-    """
     return (
         "obsidian://open?"
         f"vault={urllib.parse.quote(vault_name)}"
@@ -114,16 +71,9 @@ def build_pointer(vault_name: str, rel_path: Path) -> str:
 
 
 def _coerce_year(raw: Any) -> tuple[int | None, str | None]:
-    """Try to parse year to int.
-
-    Returns (year_int, None) on success, or (None, error_detail) on failure.
-    Accepts int directly, or a string whose first 4 characters parse as a
-    4-digit year (e.g. "2024", "2024-01", "2024-01-15" all yield 2024).
-    """
     if isinstance(raw, int):
         return raw, None
     if isinstance(raw, str):
-        # Accept leading-year patterns: "2024", "2024-01", "2024-01-15" → 2024
         candidate = raw.strip()[:4]
         if len(candidate) == 4 and candidate.isdigit():
             return int(candidate), None
@@ -131,13 +81,6 @@ def _coerce_year(raw: Any) -> tuple[int | None, str | None]:
 
 
 def _coerce_authors(raw: Any) -> tuple[list[dict] | None, str | None]:
-    """Coerce frontmatter authors value to a CSL name list.
-
-    Accepts:
-    - list of dicts, each with 'family' or 'literal'  → validated, returned as-is
-    - str                                               → parsed via parse_semicolon_names
-    Returns (authors_list, None) on success, or (None, error_detail) on failure.
-    """
     if isinstance(raw, str):
         parsed = parse_semicolon_names(raw)
         if not parsed:
@@ -156,11 +99,6 @@ def _coerce_authors(raw: Any) -> tuple[list[dict] | None, str | None]:
 def process_file(
     md_path: Path, vault_root: Path, vault_name: str, existing: set[str]
 ) -> tuple[dict | None, dict | None]:
-    """Return (accepted_entry, rejection) — exactly one is None.
-
-    `existing` is a set of already-chosen citation_key values; it is
-    updated in-place when a new key is allocated.
-    """
     rel = md_path.relative_to(vault_root)
     raw = md_path.read_text(encoding="utf-8")
     fm, body = split_frontmatter(raw)
@@ -173,7 +111,6 @@ def process_file(
             "raw": str(rel),
         }
 
-    # Convention A: frontmatter has citekey
     if fm is not None and "citekey" in fm:
         missing = [k for k in ("citekey", "title", "authors", "year") if not fm.get(k)]
         if missing:
@@ -226,7 +163,6 @@ def process_file(
             entry["user_notes"] = body_stripped + "\n"
         return entry, None
 
-    # Convention B: derive from filename + body H1 + "**Authors**:" line
     citekey = md_path.stem
     title_match = RE_H1.search(body) if body else None
     authors_line = RE_AUTHORS_LINE.search(body) if body else None
@@ -271,13 +207,9 @@ def process_file(
         "adapter_name": ADAPTER_NAME,
         "adapter_version": ADAPTER_VERSION,
     }
-    # Convention B has no structured frontmatter type; honor a frontmatter
-    # venue_type if one is present (fm may exist even in Convention B), else
-    # unknown/unknown.
     vt, vtp = declare_venue_type(fm)
     entry["venue_type"] = vt
     entry["venue_type_provenance"] = vtp
-    # Strip the Authors / Year lines and H1 from user_notes
     body_clean = RE_AUTHORS_LINE.sub("", body) if body else ""
     body_clean = RE_YEAR_LINE.sub("", body_clean)
     body_clean = RE_H1.sub("", body_clean, count=1)
@@ -288,9 +220,7 @@ def process_file(
 
 
 def iter_markdown_files(vault: Path):
-    """Yield .md files under vault, skipping SKIP_DIR_NAMES and hidden dirs."""
     for md in sorted(vault.rglob("*.md")):
-        # Skip files whose relative path includes a skip dir or hidden dir
         parts = md.relative_to(vault).parts[:-1]
         if any(p in SKIP_DIR_NAMES or p.startswith(".") for p in parts):
             continue

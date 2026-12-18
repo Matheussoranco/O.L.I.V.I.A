@@ -1,12 +1,4 @@
 #!/usr/bin/env python3
-"""Tests for check_390_revision_patch_discipline.py (#390 Slice B, #424).
-
-Mutation discipline: every invariant has a passing case against the real
-tree artifacts and a failing case proving the check fires when the guarded
-property is broken. Mutations reproduce the guarded literal EXACTLY
-(case-sensitive) — a probe that mutates a re-cased copy of the anchor
-exercises nothing (the #383 lesson).
-"""
 from __future__ import annotations
 
 import json
@@ -88,13 +80,10 @@ def apply_src():
 
 
 def _mutate(text: str, literal: str) -> str:
-    """Remove the exact (case-sensitive) literal; assert it was present so
-    a drifted probe fails loudly instead of exercising nothing."""
     assert literal in text, f"probe literal drifted: {literal!r}"
     return text.replace(literal, "REDACTED-BY-MUTATION-TEST")
 
 
-# --- invariant 1: writer discipline block -----------------------------------
 
 def test_writer_real_tree_passes(writer_text):
     assert check_writer(writer_text) == []
@@ -120,7 +109,6 @@ def test_writer_lost_sidecar_path_fails(writer_text):
     assert errs and "sidecar emission path" in errs[0]
 
 
-# --- invariant 2: orchestrator sequencing -----------------------------------
 
 def test_orchestrator_real_tree_passes(orchestrator_text):
     assert check_orchestrator(orchestrator_text) == []
@@ -142,7 +130,6 @@ def test_orchestrator_lost_step_fails(orchestrator_text):
     assert errs and any("lost step" in e for e in errs)
 
 def test_orchestrator_steps_out_of_order_fails(orchestrator_text):
-    # Swap the anchorize and apply step labels: same literals, wrong order.
     swapped = orchestrator_text.replace(
         "**Anchorize and chain-start:**", "@@TMP@@").replace(
         "**Apply with full authority arguments:**",
@@ -157,7 +144,6 @@ def test_orchestrator_lost_bundle_completion_fails(orchestrator_text):
     assert errs and any("bundle completion" in e for e in errs)
 
 
-# --- invariant 3: SKILL.md ---------------------------------------------------
 
 def test_skill_real_tree_passes(skill_text):
     assert check_paper_skill(skill_text) == []
@@ -177,7 +163,6 @@ def test_skill_mode_row_regressed_to_full_draft_fails(skill_text):
     assert errs and any("patch document deliverable" in e for e in errs)
 
 
-# --- invariant 4: Schema 8 ---------------------------------------------------
 
 def test_schema8_real_tree_passes(schemas_text):
     assert check_schema8(schemas_text) == []
@@ -191,7 +176,6 @@ def test_schema8_lost_producer_split_fails(schemas_text):
     assert errs and "producer split" in errs[0]
 
 
-# --- invariant 5: protocol doc -----------------------------------------------
 
 def test_protocol_real_tree_passes(protocol_text):
     assert check_protocol_doc(protocol_text) == []
@@ -210,7 +194,6 @@ def test_protocol_lost_marker_lifecycle_fails(protocol_text):
     assert errs and "marker lifecycle" in errs[0]
 
 
-# --- invariant 6: marker rules -----------------------------------------------
 
 def test_marker_rules_real_tree_pass(formatter_text, word_count_text):
     assert check_marker_rules(formatter_text, word_count_text) == []
@@ -229,7 +212,6 @@ def test_word_count_lost_strip_rule_fails(formatter_text, word_count_text):
     assert errs and any("strip-before-count" in e for e in errs)
 
 
-# --- invariant 7: threshold lock ----------------------------------------------
 
 def test_threshold_lock_real_tree_passes(spec_text, apply_src):
     assert check_threshold_lock(spec_text, apply_src) == []
@@ -244,8 +226,6 @@ def test_threshold_constant_is_the_ship_decision():
     assert DEFAULT_TOUCHED_RATIO_THRESHOLD == 0.6
 
 def test_cli_default_regressed_to_none_fails(spec_text, apply_src):
-    # codex P3: the lint must catch a CLI default regression even while
-    # the constant still equals 0.6. Mutate the argparse default to None.
     regressed = apply_src.replace(
         "default=DEFAULT_TOUCHED_RATIO_THRESHOLD,", "default=None,")
     assert regressed != apply_src, "probe literal drifted"
@@ -253,7 +233,6 @@ def test_cli_default_regressed_to_none_fails(spec_text, apply_src):
     assert errs and any("argparse default" in e for e in errs)
 
 
-# --- invariant 8: spec example validates --------------------------------------
 
 def test_spec_example_real_tree_passes(spec_text, patch_schema):
     assert check_spec_example(spec_text, patch_schema) == []
@@ -265,9 +244,6 @@ def test_spec_example_extracted(spec_text):
     assert example["authorization_context"] == "review_roadmap"
 
 def test_spec_example_invalidated_fails(spec_text, patch_schema):
-    # Give the example an op shape the schema forbids (hash-less replace),
-    # splicing a fresh §3.2 block so the probe is independent of the
-    # embedded JSON's exact formatting.
     mutated_example = json.loads(json.dumps(spec_example_patch(spec_text)))
     del mutated_example["ops"][0]["old_hash"]
     head, tail = spec_text.split("### 3.2 Patch document", 1)

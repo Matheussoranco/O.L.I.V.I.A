@@ -1,7 +1,3 @@
-"""Tests for v3.9.4 temporal verification spec lint + schema conformance.
-
-Per docs/design/2026-05-18-ars-v3.9.4-temporal-verification-spec.md §7.
-"""
 from __future__ import annotations
 
 import json
@@ -87,7 +83,6 @@ def test_timeline_schema_validates_canonical_example():
 
 
 def test_timeline_open_ended_only_on_end():
-    """open_ended:true on start date should be a schema violation per spec §3.1 date shape table."""
     schema = _load_schema("timeline.schema.json")
     bad = {
         "schema_version": "1.0",
@@ -149,7 +144,6 @@ def test_citation_provenance_schema_validates_canonical_example():
 
 
 def test_citation_provenance_high_requires_both_sources():
-    """confidence:high MUST have both crossref_issued and pdftotext_cover_first_line populated (per spec §3.4 agreement table row 1)."""
     schema = _load_schema("citation_provenance.schema.json")
     bad = {
         "schema_version": "1.0",
@@ -170,10 +164,6 @@ def test_citation_provenance_high_requires_both_sources():
 
 
 def test_citation_provenance_high_rejects_absent_sources():
-    """v3.9.4.1 hotfix: confidence:high MUST also reject entries that OMIT crossref_issued
-    and pdftotext_cover_first_line entirely. The v3.9.4 allOf used `then.properties` only,
-    which does not fire when the property is absent — so an entry with confidence:high and
-    no source fields silently passed validation. v3.9.4.1 adds `then.required` to enforce presence."""
     schema = _load_schema("citation_provenance.schema.json")
     bad = {
         "schema_version": "1.0",
@@ -181,7 +171,6 @@ def test_citation_provenance_high_rejects_absent_sources():
         "entries": [
             {
                 "citation_key": "x",
-                # Both crossref_issued AND pdftotext_cover_first_line absent.
                 "verification_method": "crossref_and_pdftotext",
                 "confidence": "high",
                 "notes": None,
@@ -240,7 +229,6 @@ def test_temporal_audit_schema_accepts_6_finding_kinds(finding_kind, mode, sever
 
 
 def test_temporal_audit_p2_requires_bound_event():
-    """P2 anachronism MUST have bound_event non-null per spec §3.2 per-kind map."""
     schema = _load_schema("temporal_audit_results.schema.json")
     bad = {
         "schema_version": "1.0",
@@ -256,7 +244,7 @@ def test_temporal_audit_p2_requires_bound_event():
                 "draft_locator": {"file": "x", "line": 1, "sentence": "x"},
                 "matched_span": None,
                 "bound_refs": [{"ref_slug": "x", "timeline_entry": "x"}],
-                "bound_event": None,  # invalid for P2
+                "bound_event": None,
                 "bound_dates": None,
                 "rationale": "r",
                 "suggested_fix": None,
@@ -268,7 +256,6 @@ def test_temporal_audit_p2_requires_bound_event():
 
 
 def test_temporal_audit_p1_requires_bound_dates():
-    """P1 arithmetic MUST have bound_dates non-null."""
     schema = _load_schema("temporal_audit_results.schema.json")
     bad = {
         "schema_version": "1.0",
@@ -285,7 +272,7 @@ def test_temporal_audit_p1_requires_bound_dates():
                 "matched_span": None,
                 "bound_refs": [],
                 "bound_event": None,
-                "bound_dates": None,  # invalid for P1
+                "bound_dates": None,
                 "rationale": "r",
                 "suggested_fix": None,
             }
@@ -302,7 +289,6 @@ SCRIPT = REPO_ROOT / "scripts/check_v3_9_4_temporal_verification.py"
 
 
 def test_lint_exits_zero_on_clean_fixture(tmp_path):
-    """Lint should exit 0 when validating valid sample fixtures."""
     timeline = tmp_path / "timeline.yaml"
     timeline.write_text(yaml.safe_dump({
         "schema_version": "1.0",
@@ -334,7 +320,6 @@ def test_lint_exits_zero_on_clean_fixture(tmp_path):
 
 
 def test_lint_detects_supersession_cycle(tmp_path):
-    """Invariant 2 — supersession chain must have no cycles."""
     timeline = tmp_path / "timeline.yaml"
     timeline.write_text(yaml.safe_dump({
         "schema_version": "1.0",
@@ -370,7 +355,6 @@ def test_lint_detects_supersession_cycle(tmp_path):
 
 
 def test_lint_bibliography_agent_unchanged(tmp_path):
-    """F2 invariant: bibliography_agent.md unmodified passes the lint."""
     timeline = tmp_path / "timeline.yaml"
     timeline.write_text(yaml.safe_dump({"schema_version": "1.0", "sources": [], "events": []}))
     provenance = tmp_path / "citation_provenance.yaml"
@@ -394,11 +378,6 @@ def test_lint_bibliography_agent_unchanged(tmp_path):
 
 
 def test_lint_bibliography_agent_modified_fails(tmp_path, monkeypatch):
-    """F2 invariant: modified bibliography_agent.md fails the lint.
-
-    Uses monkeypatch to point BIBLIOGRAPHY_AGENT_SHA256 at a wrong value, then runs the
-    lint as a function (not subprocess) so we can override the module constant.
-    """
     timeline = tmp_path / "timeline.yaml"
     timeline.write_text(yaml.safe_dump({"schema_version": "1.0", "sources": [], "events": []}))
     provenance = tmp_path / "citation_provenance.yaml"
@@ -411,7 +390,6 @@ def test_lint_bibliography_agent_modified_fails(tmp_path, monkeypatch):
         "report_reference_date": "2026-05-18", "findings": []
     }))
 
-    # Import the lint module and monkeypatch the expected sha256 to a bogus value
     import importlib.util
     spec_loader = importlib.util.spec_from_file_location("v3_9_4_lint", SCRIPT)
     lint_mod = importlib.util.module_from_spec(spec_loader)
@@ -430,12 +408,10 @@ def test_timeline_extraction_agent_has_phase_boundary_block():
     agent_path = REPO_ROOT / "deep-research/agents/timeline_extraction_agent.md"
     assert agent_path.exists(), "timeline_extraction_agent.md not created"
     content = agent_path.read_text()
-    # 4 load-bearing keywords from canonical v3.9.4 boundary block
     assert "## Phase Boundary (v3.9.4)" in content
     assert "MUST NOT" in content
     assert "MAY READ" in content
     assert "Enforcement (v3.9.4)" in content
-    # M6 Citation Provenance Protocol section
     assert "## Citation Provenance Protocol (v3.9.4)" in content
 
 

@@ -1,34 +1,4 @@
 #!/usr/bin/env python3
-"""Defrift lint for docs/CONTROL_AVAILABILITY.md (#757).
-
-The control-availability matrix is a hand-maintained claim-adjudication
-surface: users consult it to decide whether an integrity claim ("write-scope
-guard", "tools allowlist", "mandatory checkpoints") holds in their install
-channel. Its whole value is its pointers, so this lint pins exactly three
-drift classes and deliberately nothing else — cell semantics (Active /
-Conditional / Absent) stay owned by code review, mirroring
-check_degradation_registry.py's index-not-author posture:
-
-  CA-1  Every relative markdown link in the doc resolves: the linked file
-        exists, and any anchor fragment (into docs/SETUP.md or intra-doc)
-        matches a GitHub-slugified heading in the target file. This is the
-        live drift class: several channel links point into version-tokened
-        SETUP headings that a release retitle would silently 404.
-  CA-2  The channel inventory cannot silently go stale: every `### Method`
-        heading in docs/SETUP.md must be reachable from the doc via a link
-        whose fragment is that heading's slug. Satisfiable form on purpose —
-        the matrix may collapse methods into one channel or add non-SETUP
-        channels (Pi), but a newly documented SETUP method must appear.
-  CA-3  The doc stays discoverable: README.md and docs/SETUP.md each carry at
-        least one link to docs/CONTROL_AVAILABILITY.md (the #757 acceptance
-        criterion, pinned so a refactor cannot orphan the page).
-
-Rendered-link / non-rendering / slug grammar: scripts/_markdown_lint_util.py
-(#771 consolidation; since then CA-1..CA-3 also apply its code-span and
-image-exclusion rules).
-
-Exit 0 when all invariants hold; exit 1 with one line per violation.
-"""
 from __future__ import annotations
 
 import re
@@ -53,7 +23,6 @@ _METHOD_HEADING_RE = re.compile(r"^###\s+Method\b.*$", re.MULTILINE)
 
 
 def check_links_resolve(root: Path) -> list[str]:
-    """CA-1: every relative link in the doc resolves (file + anchor)."""
     errors: list[str] = []
     doc_path = root / DOC_RELPATH
     text = doc_path.read_text(encoding="utf-8")
@@ -63,8 +32,6 @@ def check_links_resolve(root: Path) -> list[str]:
         path_part, _, fragment = target.partition("#")
         failure = relative_link_failure(root, doc_path, target)
         if failure is RelativeLinkFailure.ESCAPES_REPOSITORY:
-            # An existing HOST file outside the repo must not mask a broken
-            # repo link (an over-deep `../../..` slip).
             errors.append(
                 f"CA-1: link target '{path_part}' escapes the repository "
                 f"(from {DOC_RELPATH})"
@@ -93,14 +60,11 @@ def check_links_resolve(root: Path) -> list[str]:
 
 
 def check_method_coverage(root: Path) -> list[str]:
-    """CA-2: every SETUP `### Method` heading is linked from the doc."""
     errors: list[str] = []
     setup_path = (root / SETUP_RELPATH).resolve()
     setup_text = setup_path.read_text(encoding="utf-8")
     doc_path = root / DOC_RELPATH
     doc_text = doc_path.read_text(encoding="utf-8")
-    # Only fragments on links whose destination file IS docs/SETUP.md count:
-    # a same-slug anchor into a copied/renamed file must not satisfy coverage.
     linked_fragments = set()
     for target in extract_link_targets(doc_text):
         if target.startswith(NON_RELATIVE_LINK_PREFIXES):
@@ -123,12 +87,6 @@ def check_method_coverage(root: Path) -> list[str]:
 
 
 def check_inbound_links(root: Path) -> list[str]:
-    """CA-3: README.md and docs/SETUP.md link to the doc.
-
-    The check is on the link DESTINATION, resolved relative to the surface —
-    a link whose visible label keeps the filename but whose target points
-    elsewhere must not pass.
-    """
     errors: list[str] = []
     doc_abs = (root / DOC_RELPATH).resolve()
     for rel in INBOUND_LINK_SURFACES:

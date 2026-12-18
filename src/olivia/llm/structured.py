@@ -1,9 +1,3 @@
-"""Tolerant structured-output helpers — LLM text → JSON, never raising.
-
-LLMs wrap JSON in prose, code fences, or ``<think>`` blocks; these helpers dig
-the payload out.  Every consumer must handle ``None`` (parse failure or LLM
-unavailable) by falling back to its deterministic path.
-"""
 
 from __future__ import annotations
 
@@ -56,7 +50,6 @@ def _balanced_spans(text: str) -> list[str]:
 
 
 def extract_json(text: str, expected_key: str | None = None) -> Any | None:
-    """Best-effort: return the JSON payload in free-form text."""
     if not text:
         return None
     text = _THINK_RE.sub("", text)
@@ -64,7 +57,6 @@ def extract_json(text: str, expected_key: str | None = None) -> Any | None:
     found: list[Any] = []
     for candidate in candidates:
         candidate = candidate.strip()
-        # Try verbatim first, then every balanced span (not just outermost).
         try:
             found.append(json.loads(candidate))
             continue
@@ -90,7 +82,6 @@ def ask_json(
     system: str = "",
     max_tokens: int | None = None,
 ) -> Any | None:
-    """One-shot completion that must yield JSON; ``None`` when it can't."""
     if not client.available:
         return None
     text = client.ask(

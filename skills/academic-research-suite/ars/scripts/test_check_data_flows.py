@@ -1,10 +1,3 @@
-"""Mutation tests for check_data_flows.py (#758).
-
-Two layers:
-- the real tree must pass (baseline), and
-- a synthetic fixture repo exercises each invariant's fire/no-fire edge
-  without depending on the real script inventory.
-"""
 from __future__ import annotations
 
 from pathlib import Path
@@ -27,9 +20,6 @@ def _write(root: Path, rel: str, content: str) -> None:
 
 @pytest.fixture()
 def fixture_repo(tmp_path: Path) -> Path:
-    """Minimal repo: one documented network script, one non-network script,
-    one network-importing test file (exempt), one documented curl shell
-    script, and the three inbound-link surfaces."""
     _write(
         tmp_path,
         "docs/DATA_FLOWS.md",
@@ -105,8 +95,6 @@ def test_df1_unnamed_network_script_fires(fixture_repo: Path) -> None:
 def test_df1_string_mention_without_import_not_flagged(
     fixture_repo: Path,
 ) -> None:
-    # A no-call guard that merely NAMES the module in a forbidden list must
-    # not be treated as a network touchpoint (AST, not grep).
     _write(
         fixture_repo,
         "scripts/no_call_guard.py",
@@ -116,13 +104,10 @@ def test_df1_string_mention_without_import_not_flagged(
 
 
 def test_df1_exemption_is_name_based(fixture_repo: Path) -> None:
-    # The same network-importing body fires under a non-test_ name and stays
-    # quiet under the test_ name — proving the exemption is name-based, not
-    # content-based.
     body = (fixture_repo / "scripts/test_net_helper.py").read_text(
         encoding="utf-8"
     )
-    assert run_all_checks(fixture_repo) == []  # test_ name: exempt
+    assert run_all_checks(fixture_repo) == []
     _write(fixture_repo, "scripts/net_helper.py", body)
     errors = run_all_checks(fixture_repo)
     assert any("DF-1" in e and "net_helper.py" in e for e in errors)
@@ -139,8 +124,6 @@ def test_df1_recursive_scan_reaches_subdirectories(fixture_repo: Path) -> None:
 
 
 def test_df1_from_urllib_parse_only_not_flagged(fixture_repo: Path) -> None:
-    # pure_local.py imports urllib.parse only; adding the same idiom via
-    # `from urllib import parse` must also stay quiet.
     _write(
         fixture_repo,
         "scripts/parse_only.py",
@@ -173,8 +156,6 @@ def test_df2_unnamed_curl_script_fires(fixture_repo: Path) -> None:
 def test_df2_commented_curl_not_flagged_until_uncommented(
     fixture_repo: Path,
 ) -> None:
-    # no_net.sh mentions curl only in a comment (quiet); uncommenting the
-    # same invocation fires — proving the comment-stripping is load-bearing.
     assert run_all_checks(fixture_repo) == []
     _write(
         fixture_repo,
@@ -204,9 +185,6 @@ def test_df3_label_keeps_name_but_target_moves_fires(
 
 
 def test_df1_basename_substring_collision_fires(fixture_repo: Path) -> None:
-    # The doc names scripts/net_client.py; a NEW scripts/client.py must not
-    # ride on that substring — coverage is full-relative-path based (codex
-    # R1 finding).
     _write(
         fixture_repo,
         "scripts/client.py",
@@ -248,9 +226,6 @@ def test_df2_quoted_instructional_curl_not_flagged(fixture_repo: Path) -> None:
 def test_df2_curl_inside_command_substitution_fires(
     fixture_repo: Path,
 ) -> None:
-    # `resp="$(curl ...)"` executes curl even though the whole expression
-    # sits inside double quotes — quote masking must not hide it (codex R2
-    # finding).
     _write(
         fixture_repo,
         "scripts/subst_fetch.sh",
@@ -263,8 +238,6 @@ def test_df2_curl_inside_command_substitution_fires(
 def test_df2_commented_command_substitution_not_flagged(
     fixture_repo: Path,
 ) -> None:
-    # A full comment line containing $(curl ...) executes nothing and must
-    # not fire.
     _write(
         fixture_repo,
         "scripts/doc_example.sh",
@@ -274,8 +247,6 @@ def test_df2_commented_command_substitution_not_flagged(
 
 
 def test_df2_argument_position_curl_not_flagged(fixture_repo: Path) -> None:
-    # `command -v curl` (a preflight) and `echo curl` mention curl only in
-    # argument position — no curl process runs (codex R3 finding).
     _write(
         fixture_repo,
         "scripts/preflight.sh",
@@ -286,7 +257,6 @@ def test_df2_argument_position_curl_not_flagged(fixture_repo: Path) -> None:
 
 
 def test_df2_env_prefixed_curl_fires(fixture_repo: Path) -> None:
-    # `VAR=x curl ...` is still a curl invocation in command position.
     _write(
         fixture_repo,
         "scripts/env_fetch.sh",
@@ -297,8 +267,6 @@ def test_df2_env_prefixed_curl_fires(fixture_repo: Path) -> None:
 
 
 def test_df2_curl_behind_control_keywords_fires(fixture_repo: Path) -> None:
-    # `if curl …; then` / `while ! curl …; do` keep curl in command
-    # position behind shell control words (codex R4 finding).
     _write(
         fixture_repo,
         "scripts/cond_fetch.sh",
@@ -310,8 +278,6 @@ def test_df2_curl_behind_control_keywords_fires(fixture_repo: Path) -> None:
 
 
 def test_df2_option_bearing_control_word_fires(fixture_repo: Path) -> None:
-    # `time -p curl …` — the option token must not shadow the command head
-    # (codex R5 finding).
     _write(
         fixture_repo,
         "scripts/timed_fetch.sh",
@@ -331,8 +297,6 @@ def test_df2_control_keywords_alone_not_flagged(fixture_repo: Path) -> None:
 
 
 def test_df3_image_syntax_does_not_satisfy(fixture_repo: Path) -> None:
-    # `![map](docs/DATA_FLOWS.md)` renders an image, not an anchor — a
-    # one-character typo must not keep DF-3 green (codex R3 finding).
     _write(
         fixture_repo,
         "THIRD_PARTY.md",
@@ -343,8 +307,6 @@ def test_df3_image_syntax_does_not_satisfy(fixture_repo: Path) -> None:
 
 
 def test_df3_link_inside_code_span_fires(fixture_repo: Path) -> None:
-    # A link inside inline backticks renders literally, not as a link
-    # (codex R1 finding).
     _write(
         fixture_repo,
         "SECURITY.md",

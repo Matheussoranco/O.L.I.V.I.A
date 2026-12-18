@@ -1,8 +1,3 @@
-"""Tests for general deterministic units, chemistry, and physics solvers (#11).
-
-All fixtures below are disjoint from the held-out ``symbolic_solving.json`` eval dataset,
-exercising general domain laws, unit conversions, IUPAC rules, and abstention on ambiguous inputs.
-"""
 
 from __future__ import annotations
 
@@ -20,7 +15,6 @@ def _solve(problem: str):
 
 
 def test_units_coulomb_preserved_while_temperature_pairs_work():
-    # Bare 'C' in parse_unit stays Coulomb; C <-> A*s still uses charge dimension.
     parsed = units.parse_unit("C")
     assert parsed is not None
     assert parsed[1] == (0, 0, 1, 1, 0, 0, 0)
@@ -43,7 +37,6 @@ def test_units_natural_language_queries_and_abstention():
     assert sol2.method == "units"
     assert math.isclose(float(sol2.final_answer.split()[0]), 5.51156, rel_tol=1e-3)
 
-    # Incompatible dimensions must abstain cleanly (never fabricate a conversion).
     bad = _solve("How many litres are in 5 kg?")
     assert bad.method == "none"
 
@@ -83,7 +76,6 @@ def test_chemistry_oxidation_states(formula: str, element: str, expected: str):
 
 
 def test_chemistry_oxidation_state_abstains_when_ambiguous():
-    # Two unknown transition metals (Fe and Cr) without further structural info.
     res = chemistry.oxidation_state("FeCr2O4", "Cr")
     assert res["ok"] is False
     sol = _solve("What is the oxidation state of chromium in FeCr2O4?")
@@ -105,22 +97,18 @@ def test_chemistry_moles_and_mass_conversions():
 
 
 def test_chemistry_combustion_stoichiometry_and_abstention():
-    # C3H8 + 5 O2 -> 3 CO2 + 4 H2O: 44.097 g C3H8 (~1 mol) -> 4 mol H2O (~72.06 g)
     sol = _solve("How many grams of H2O are produced by completely burning 44.1 g of C3H8?")
     assert sol.method == "chemistry"
     assert math.isclose(float(sol.final_answer.split()[0]), 72.06, rel_tol=0.01)
 
-    # C2H5OH + 3 O2 -> 2 CO2 + 3 H2O: 23.035 g (~0.5 mol) -> 1 mol CO2 (~44.01 g)
     sol2 = _solve("How many grams of CO2 are produced by completely burning 23 g of C2H5OH?")
     assert sol2.method == "chemistry"
     assert math.isclose(float(sol2.final_answer.split()[0]), 43.94, rel_tol=0.01)
 
-    # Non-CHO inorganic fuel must abstain cleanly.
     bad = _solve("How many grams of SO2 are produced by completely burning 10 g of FeS2?")
     assert bad.method == "none"
 
 
-# ── Physics: kinematics, free fall, KE, Newton's 2nd law, photons, pendulum ─
 
 
 def test_physics_kinematics_and_free_fall():
@@ -146,7 +134,6 @@ def test_physics_kinematics_and_free_fall():
 
 
 def test_physics_free_fall_respects_initial_velocity_or_abstains():
-    # Lead review regression: nonzero initial velocity must not silently fall back to v = g*t.
     down_v = _solve(
         "A ball is thrown downward at 10 m/s in free fall for 2 s. What is its velocity?"
     )
@@ -159,7 +146,6 @@ def test_physics_free_fall_respects_initial_velocity_or_abstains():
     assert down_d.method == "physics"
     assert math.isclose(float(down_d.final_answer.split()[0]), 39.6133, rel_tol=1e-3)
 
-    # Ambiguous, threshold, or upward velocities in free fall abstain instead of misbinding v0.
     assert (
         _solve(
             "A ball is dropped from rest and falls for 2 s. "
@@ -180,7 +166,6 @@ def test_physics_free_fall_respects_initial_velocity_or_abstains():
 
 
 def test_physics_kinematics_same_givens_distinguishes_displacement_vs_velocity():
-    # Lead review regression: initial velocity in givens must not hijack displacement queries.
     disp = _solve(
         "An object with initial velocity 3 m/s accelerates at 2 m/s^2 for 4 s. "
         "What is its displacement?"

@@ -1,4 +1,3 @@
-"""Tests for Kong #258 version_records sidecar schema."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -159,13 +158,6 @@ def _bad_date_precision(doc: dict) -> dict:
     ],
 )
 def test_version_records_rejects_mutations(mutator):
-    """Each mutation of the canonical valid doc must fail validation.
-
-    Guards against the schema silently relaxing a constraint: required fields,
-    minItems on known_versions, the discovery_status / kind / metadata_provenance
-    enums, non-empty title, additionalProperties:false at each level, and date
-    precision enum. Year bounds are covered separately below.
-    """
     bad = mutator(_valid_version_records())
     with pytest.raises(jsonschema.ValidationError):
         jsonschema.validate(bad, _schema("version_records.schema.json"))
@@ -173,7 +165,6 @@ def test_version_records_rejects_mutations(mutator):
 
 @pytest.mark.parametrize("year", [999, 2101])
 def test_version_records_rejects_year_out_of_range(year):
-    """year must stay within the schema's minimum/maximum (1000-2100)."""
     bad = _valid_version_records()
     bad["version_records"][0]["known_versions"][0]["year"] = year
     with pytest.raises(jsonschema.ValidationError):
@@ -181,7 +172,6 @@ def test_version_records_rejects_year_out_of_range(year):
 
 
 def test_literature_corpus_entry_contract_remains_unmodified_for_version_families():
-    """Kong #258 keeps version-family data in sidecar, not literature_corpus_entry."""
     literature_schema = _schema("literature_corpus_entry.schema.json")
     props = literature_schema["properties"]
     assert "version_family_id" not in props

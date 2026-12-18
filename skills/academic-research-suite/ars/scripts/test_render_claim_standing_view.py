@@ -123,7 +123,7 @@ def test_provider_title_cannot_forge_bounded_sentences_or_beacons():
     assert "![x](" not in text
     for line in text.splitlines():
         if "Benign Title" in line:
-            assert "tracker.example" in line  # flattened into one inert line
+            assert "tracker.example" in line
 
 
 def test_view_persistence_requires_export_consent_and_bound_path(tmp_path):

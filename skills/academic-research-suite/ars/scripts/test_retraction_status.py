@@ -1,4 +1,3 @@
-"""Hermetic acceptance matrix for #651 retraction status."""
 from __future__ import annotations
 
 import copy

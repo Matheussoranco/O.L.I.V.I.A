@@ -1,9 +1,3 @@
-"""Math expert — symbolic first (sympy), LLM second, honesty last.
-
-A recognisable "solve/differentiate/integrate/simplify <expression>" question
-is answered by the computer algebra system with high confidence; anything
-mathier than the heuristics can parse defers to the LLM at lower confidence.
-"""
 
 from __future__ import annotations
 

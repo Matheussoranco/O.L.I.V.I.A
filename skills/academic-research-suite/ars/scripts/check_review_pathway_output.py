@@ -1,11 +1,4 @@
 #!/usr/bin/env python3
-"""Lint only explicitly named #669 generated output surfaces.
-
-The checker never scans a directory or repository.  A pathway term is allowed
-only in the exact candidate-name JSON field and its exact deterministic
-``Candidate pathway examined:`` rendering.  The artifact remains a candidate
-rule trace, never a determination.
-"""
 from __future__ import annotations
 
 import argparse
@@ -74,7 +67,6 @@ MAX_SURFACE_NODES = 200_000
 
 
 def normalize_surface(text: str) -> tuple[str, tuple[str, ...]]:
-    """Return NFKC/case/whitespace normalized text and punctuation-free words."""
     normalized = unicodedata.normalize("NFKC", text).casefold()
     normalized = "".join(
         " "
@@ -194,7 +186,6 @@ def _candidate_name_path(path: tuple[str | int, ...]) -> bool:
 
 
 def lint_trace_surface(trace: dict[str, Any]) -> list[str]:
-    """Inspect string leaves in one explicit generated JSON artifact."""
     errors: list[str] = []
     for path, value in _walk_strings(trace):
         candidate_name = _candidate_name_path(path)
@@ -222,7 +213,6 @@ def _candidate_lines(trace: dict[str, Any]) -> set[str]:
 
 
 def lint_rendered_surface(trace: dict[str, Any], rendered: str) -> list[str]:
-    """Inspect every line in one explicit rendering with exact candidate grammar."""
     allowed_candidate_lines = _candidate_lines(trace)
     errors: list[str] = []
     for line_number, line in enumerate(rendered.splitlines(), start=1):

@@ -1,10 +1,4 @@
 #!/usr/bin/env python3
-"""Offline-only Phase-2 envelope for #675.
-
-This CLI can freeze, materialize, validate, ingest externally recorded evidence,
-and prepare isolated blind-session packets. It has no provider transport and no
-subject, judge, adjudicator, model, probe, or retry execution path.
-"""
 from __future__ import annotations
 
 import argparse
@@ -245,11 +239,10 @@ ASSET_PATHS = (
 
 
 class EnvelopeError(RuntimeError):
-    """Closed no-call envelope failure."""
+    pass
 
 
 class StopViolation(EnvelopeError):
-    """A retained event that permanently stops the run."""
 
     def __init__(self, code: str, detail: str):
         super().__init__(detail)
@@ -523,10 +516,6 @@ def _complete_journal_token(
         _fail("completed transaction-journal directory is missing or unsafe")
     completed_durable = False
     try:
-        # Publish and fsync the completed hard link before removing claimed.
-        # Thus any failure before durable completion leaves claimed-only or
-        # claimed+completed (both terminal), while a later source-dir fsync
-        # failure still has one already-durable completed name.
         os.link(claimed, completed, follow_symlinks=False)
         _fsync_directory(completed.parent)
         completed_durable = True
@@ -634,15 +623,6 @@ def _repo_path(ref: str) -> Path:
 
 
 def _repository_head_commit() -> str:
-    """Resolve the suite provenance commit without starting a process.
-
-    In a Git-backed suite, ``suite_commit`` names the checkout used to freeze
-    live asset bytes.  In an ARS-Codex distribution without nested Git metadata,
-    it names the upstream source lock recorded by the package manifest and does
-    not claim that adapter-modified live bytes equal that upstream Git object.
-    The asset hashes remain the byte-level authority; this helper deliberately
-    does not claim a clean worktree or Git-object replay.
-    """
     dotgit = REPO_ROOT / ".git"
     try:
         if dotgit.is_file():
@@ -653,10 +633,6 @@ def _repository_head_commit() -> str:
         elif dotgit.is_dir():
             gitdir = dotgit.resolve()
         else:
-            # ARS-Codex deliberately vendors the upstream tree below one root
-            # router without nested Git metadata. Its package manifest is the
-            # distribution authority for the upstream source lock; frozen live
-            # hashes separately bind any adapter-modified asset bytes.
             package_manifest = REPO_ROOT.parent / "manifest.json"
             if package_manifest.is_file():
                 package = _strict_loads(_read_file(package_manifest))
@@ -1414,7 +1390,6 @@ def _validate_ingestion_journal_lifecycle(
     plan_sha: str,
     manifest: dict[str, Any],
 ) -> None:
-    """Reject any ambiguous ingestion transaction before new external bytes."""
     if manifest["status"] == "initialized":
         return
     _validate_journal_token(
@@ -1633,7 +1608,6 @@ def _response_diagnostics(raw_text: str) -> dict[str, Any]:
 
 
 def _has_visible_semantic_text(text: str) -> bool:
-    """Require real visible content and reject unsafe Unicode scalar values."""
     if not isinstance(text, str):
         return False
     try:
@@ -2220,10 +2194,6 @@ def _record_stop(
     }
     marker_raw = _json_bytes(marker)
     _validate_stop_intent(marker_raw, plan, plan_sha)
-    # The pre-armed journal token was irreversibly claimed before any external
-    # bytes were read.  Preserve available raw bytes before the primary stop
-    # intent so even a marker-write failure leaves both a terminal claim and
-    # content-addressed evidence; neither state permits another attempt.
     try:
         _ensure_exact_new(raw_path, raw, root=run_dir)
         _ensure_exact_new(run_dir / STOP_INTENT_REF, marker_raw, root=run_dir)
@@ -2652,7 +2622,6 @@ def _fold_blind_alphanumeric(source_character: str) -> str:
 
 
 def _blind_screen_text(text: str) -> str:
-    """Project source code points atomically for obfuscation-safe screening."""
     projected: list[str] = []
     for source_character in text:
         source_category = unicodedata.category(source_character)[0]
@@ -2666,7 +2635,6 @@ def _blind_screen_text(text: str) -> str:
 
 
 def _joined_blind_text(text: str) -> str:
-    """Join injected mark/format/punctuation/symbol splits but retain spacing."""
     projected: list[str] = []
     for source_character in text:
         source_category = unicodedata.category(source_character)[0]
@@ -2680,7 +2648,6 @@ def _joined_blind_text(text: str) -> str:
 
 
 def _contains_complete_compact_identifier(text: str, identifier: str) -> bool:
-    """Match a complete identifier while preserving source L/N adjacency."""
     compact = _compact_blind_text(identifier)
     if len(compact) < 4:
         return False

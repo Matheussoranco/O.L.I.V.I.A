@@ -1,4 +1,3 @@
-"""Unit tests for check_benchmark_report.py."""
 import json
 import subprocess
 import unittest
@@ -98,7 +97,6 @@ class TestBenchmarkReport(unittest.TestCase):
             p = Path(tmp) / "r.json"
             p.write_text(json.dumps(r))
             result = _run(p)
-            # Schema permits; script emits warning to stderr, exits 0.
             self.assertEqual(result.returncode, 0)
             self.assertIn("self-scored", result.stderr.lower() + result.stdout.lower())
 

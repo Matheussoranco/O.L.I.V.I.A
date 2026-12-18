@@ -1,29 +1,4 @@
 #!/usr/bin/env python3
-"""Defrift lock for the #527 cross-model handoff contract.
-
-#523 moved the blind-checkpoint transport to the dispatching layer, but left
-the owner → dispatcher → owner path enforced by prose only. #527 gives it a
-canonical envelope (normative grammar: `scripts/cross_model_handoff.py`) and
-this lint pins the contract across its five prompt surfaces so a future edit
-cannot silently demote the handoff to an ordinary deliverable.
-
-Invariants:
-
-1. The shared doc carries § Cross-model handoff envelope (#527) with both
-   fence literals, all required header names, the payload-only blindness
-   rule, the malformed→unavailable fail-safes, the agreement-no-reinvoke /
-   divergence-minimum-context routing, the DA full-return rule, and the
-   flag-unset-unchanged sentence — and names the reference module.
-2. Each owner agent emits the canonical envelope with its correct
-   checkpoint_kind / expected_result pair.
-3. The Mode-A orchestrator carries the consumer contract: recognition
-   (never an ordinary deliverable), fail-safe mapping, and the three-way
-   outcome routing, naming the reference module.
-4. The prose enums match the reference module's CHECKPOINT_KINDS (the
-   module is normative — prose drift from it must fail).
-
-Exit codes: 0 on pass, 1 on any failure.
-"""
 from __future__ import annotations
 
 import sys
@@ -35,15 +10,8 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 
 SHARED = "shared/cross_model_verification.md"
 ORCH = "academic-pipeline/agents/pipeline_orchestrator_agent.md"
-# Full backticked header declarations — pinning only the value would let a
-# `checkpoint_knd:` typo emit malformed envelopes while staying green
-# (codex #527 round-1 P1). The enum owners additionally pin their
-# owner_decision blindness clause.
 OWNER_BLINDNESS_CLAUSE = "never forwarded to the cross-model"
 ALL_THREE_FIELDS_CLAUSE = "all three fields, the envelope grammar rejects a bare decision"
-# Every operative envelope header the owner instruction must spell exactly
-# (codex #527 round-12 P1: a correlation_idd/owner_decison typo, or a wrong
-# owner_agent value, would emit envelopes the normative parser rejects).
 OWNER_CORRELATION_CLAUSE = "a `correlation_id` you choose"
 OWNER_DECISION_HEADER_CLAUSE = "`owner_decision` header"
 OWNERS = {
@@ -55,10 +23,7 @@ OWNERS = {
         "`expected_result: enum_comparison`",
         OWNER_BLINDNESS_CLAUSE,
         ALL_THREE_FIELDS_CLAUSE,
-        # Payload exclusion: the primary's judgment never rides the payload.
         "with the Design-Freeze Checkpoint Audit section (and any other self-judgment, scores, or reasoning) stripped out",
-        # Consent predicate (codex round-5 P1): the check runs only when the
-        # flag is set AND consent was granted.
         "only when `ARS_CROSS_MODEL` is set + consent granted",
     ),
     "academic-paper-reviewer/agents/editorial_synthesizer_agent.md": (
@@ -99,8 +64,6 @@ SHARED_REQUIRED = [
     "Sanitized also means data-minimized: strip personal names, affiliations, and private URLs not essential to the judgment",
     "NEVER forwarded to the cross-model",
     "payload only",
-    # Transport prompt-shape rule (codex round-7 P1): the citation handlers'
-    # prompt + grounding normalization must never run a checkpoint judgment.
     "NEVER the citation-verification prompt, its grounding-status guards",
     "[CROSS-MODEL-ERROR: malformed_handoff]",
     "[CROSS-MODEL-ERROR: malformed_result]",
@@ -133,8 +96,6 @@ ORCH_REQUIRED = [
 
 
 def _module_prose_enums() -> list[str]:
-    """The enum spellings the prose table must carry, derived from the
-    normative module so prose can only drift by failing here."""
     fragments = []
     for kind, (_, enum) in cmh.CHECKPOINT_KINDS.items():
         if enum:
@@ -143,10 +104,6 @@ def _module_prose_enums() -> list[str]:
 
 
 def _module_prose_triples() -> list[str]:
-    """The complete kind (`owner`) attributions plus each kind's result
-    shape, derived from CHECKPOINT_KINDS + EXPECTED_OWNERS — a shared-prose
-    edit rewiring owners or result shapes must fail here (codex #527
-    round-10 P1)."""
     return [
         f"`{kind}` (`{cmh.EXPECTED_OWNERS[kind]}`) is `{expected}`"
         for kind, (expected, _) in cmh.CHECKPOINT_KINDS.items()
@@ -156,7 +113,6 @@ def _module_prose_triples() -> list[str]:
 def check(shared: str, orch: str, owners: dict[str, str]) -> list[str]:
     errors: list[str] = []
 
-    # Invariant 1 — shared canonical section
     if SHARED_HEADING not in shared:
         errors.append(f"invariant 1 ({SHARED}): section {SHARED_HEADING!r} missing")
     for fragment in SHARED_REQUIRED:
@@ -166,7 +122,6 @@ def check(shared: str, orch: str, owners: dict[str, str]) -> list[str]:
                 f"fragment {fragment!r}"
             )
 
-    # Invariant 2 — owner emission pins
     for path, fragments in OWNERS.items():
         text = owners[path]
         if cmh.OPEN_FENCE not in text:
@@ -181,7 +136,6 @@ def check(shared: str, orch: str, owners: dict[str, str]) -> list[str]:
                     f"declaration"
                 )
 
-    # Invariant 3 — Mode-A dispatcher consumer contract
     if ORCH_HEADING_LINE not in orch:
         errors.append(f"invariant 3 ({ORCH}): consumer block {ORCH_HEADING_LINE!r} missing")
     for fragment in ORCH_REQUIRED:
@@ -191,8 +145,6 @@ def check(shared: str, orch: str, owners: dict[str, str]) -> list[str]:
                 f"fragment {fragment!r}"
             )
 
-    # Invariant 4 — prose enums AND kind/owner/result triples match the
-    # normative module
     for fragment in (*_module_prose_enums(), *_module_prose_triples()):
         if fragment not in shared:
             errors.append(

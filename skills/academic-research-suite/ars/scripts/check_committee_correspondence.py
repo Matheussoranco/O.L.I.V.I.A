@@ -1,10 +1,4 @@
 #!/usr/bin/env python3
-"""Validate a #668 committee-correspondence bundle.
-
-This checker proves byte transport, source-comment accounting, degraded/profile
-semantics, and response-skeleton coverage. It does not make a human-subjects
-determination or judge whether a response will satisfy a committee.
-"""
 from __future__ import annotations
 
 import argparse
@@ -188,7 +182,7 @@ def validate_bundle(tracker_path: Path, schema_path: Path = DEFAULT_SCHEMA) -> l
             errors.append(f"{segment_id}: segment boundary splits invalid UTF-8")
     if cursor != len(source_bytes):
         errors.append("source segments must cover source_letter.txt through EOF")
-    if source_text == "":  # schema byte_length already rejects this; explicit semantic message
+    if source_text == "":
         errors.append("source letter cannot be empty")
 
     concerns = tracker["concerns"]

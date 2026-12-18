@@ -1,44 +1,4 @@
 #!/usr/bin/env python3
-"""#108 policy_anchor_table.md static lint.
-
-Decision Doc reference:
-  docs/design/2026-05-14-ai-disclosure-schema-decision.md §4.1 (item 6a)
-  + §4.3 invariants.
-
-Implementation spec reference:
-  docs/design/2026-05-14-ai-disclosure-impl-spec.md §2.1 (file map) + §4
-  (TDD test discipline) + §4.4 (Nature ↔ v3.2 venue de-dup guard).
-
-This lint enforces structural invariants on the anchor data table — the
-source-of-truth reference the LLM-prose renderer (policy_anchor_disclosure_
-protocol.md) reads at runtime to resolve `--policy-anchor=<a>` selectors.
-
-Checks
-------
-1. Exactly four anchor sections present, slugs ∈ {prisma-trAIce, icmje,
-   nature, ieee}.
-2. Each anchor section carries a Snapshot ref line of the form
-   "**Snapshot:** `<slug>:wayback=<id>` …".
-3. Each anchor table has 16 rows numbered 1..16 in canonical order.
-4. Each row's source_strength cell ∈
-   {explicit-mandate, explicit-recommend, conditional-mandate, implicit,
-    not-addressed, unknown}.
-5. Each mandate / recommend / conditional cell carries a verbatim quote
-   (double-quoted text not equal to a placeholder elision marker).
-6. Helper hook `verify_nature_dedup_with_venue` exposed for the de-dup
-   guard between the new anchor table and the v3.2
-   venue_disclosure_policies.md Nature entry.
-
-Exit codes
-----------
-  0 - all checks pass
-  1 - one or more violations
-  2 - invocation error
-
-Usage
------
-  python scripts/check_policy_anchor_table.py academic-paper/references/policy_anchor_table.md
-"""
 from __future__ import annotations
 
 import argparse
@@ -61,9 +21,6 @@ STRENGTHS_REQUIRING_QUOTE = {
     "explicit-recommend",
     "conditional-mandate",
 }
-# Capture any non-empty trailing identifier so invalid anchor headings
-# (underscore, space, punctuation) surface as "unknown anchor section"
-# rather than being silently folded into the previous section.
 ANCHOR_HEADING = re.compile(r"^##\s+Anchor:\s+(\S.*?)\s*$", re.MULTILINE)
 NATURE_ANCHOR_SECTION = re.compile(
     r"^##\s+Anchor:\s+nature\s*$(.*?)(?=^##\s+Anchor:|\Z)",
@@ -86,9 +43,6 @@ NATURE_POLICY_POINTER = "shared/policy_data/nature_policy.md"
 
 
 def _split_anchor_sections(text: str) -> tuple[dict[str, str], list[str]]:
-    """Split the doc into per-anchor sections keyed by slug. Returns
-    (sections, duplicates) so the caller can flag duplicated headings —
-    a plain dict overwrite would silently drop them."""
     sections: dict[str, str] = {}
     duplicates: list[str] = []
     seen: set[str] = set()
@@ -105,8 +59,6 @@ def _split_anchor_sections(text: str) -> tuple[dict[str, str], list[str]]:
 
 
 def _parse_rows(section: str) -> list[tuple[int, str, str, str, str, str]]:
-    """Return parsed (n, field_name, strength, quote_cell, locator, value_type)
-    tuples from a single anchor's body."""
     rows: list[tuple[int, str, str, str, str, str]] = []
     for line in section.split("\n"):
         m = ROW_LINE.match(line)
@@ -130,23 +82,18 @@ def _parse_rows(section: str) -> list[tuple[int, str, str, str, str, str]]:
 
 
 def _has_verbatim_quote(quote_cell: str) -> bool:
-    """A verbatim quote cell starts with `\"` (or `(inference passage)` for
-    implicit cells handled separately)."""
     stripped = quote_cell.strip()
     if stripped in ELISION_MARKERS:
         return False
     if not stripped:
         return False
-    # Accept escaped double-quote (`\\"`) in addition to plain `"`
     return stripped.startswith('"') or stripped.startswith('\\"')
 
 
 def lint_text(text: str) -> list[str]:
-    """Run all structural checks; return violation messages list (empty=pass)."""
     violations: list[str] = []
     sections, duplicates = _split_anchor_sections(text)
 
-    # Check 1: anchor slug coverage
     found_slugs = set(sections.keys())
     canonical = set(CANONICAL_ANCHOR_SLUGS)
     missing = canonical - found_slugs
@@ -161,7 +108,6 @@ def lint_text(text: str) -> list[str]:
             "(second occurrence silently overwrites the first)"
         )
 
-    # Check 2 + 3 + 4 + 5: per-anchor structure
     for slug in CANONICAL_ANCHOR_SLUGS:
         body = sections.get(slug)
         if body is None:
@@ -207,11 +153,6 @@ def verify_nature_dedup_with_venue(
     venue_text: str | None = None,
     repo_root: Path | None = None,
 ) -> list[str]:
-    """Confirm both Nature consumers cite shared/policy_data/nature_policy.md
-    inside their Nature-specific section AND the canonical source file
-    exists. The pointer must live inside the Nature section of each
-    consumer — a citation list at the file bottom would otherwise satisfy
-    a plain substring match without representing the dedup invariant."""
     violations: list[str] = []
     if not anchor_table_path.exists():
         return [f"anchor table file not found: {anchor_table_path}"]
@@ -268,8 +209,6 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     text = target.read_text(encoding="utf-8")
     violations = lint_text(text)
-    # Derive repo root from the anchor table path so tests using temp
-    # subtree mirrors also exercise the canonical-source existence check.
     derived_repo_root = target.resolve().parent.parent.parent
     dedup_violations = verify_nature_dedup_with_venue(
         target, venue_path, anchor_text=text, repo_root=derived_repo_root

@@ -1,20 +1,3 @@
-"""Symbolic-solving accuracy — the symbolic-first path and the LLM fallback,
-measured separately.
-
-Why separately: ``solve_problem`` tries every deterministic solver and only
-then asks a model.  If the two were scored together, a regression in the
-symbolic path would be masked by the model quietly picking up the slack — the
-exact failure this harness exists to prevent.  So:
-
-* the **symbolic** pass runs with :class:`~olivia.llm.client.NullClient`, which
-  makes the fallback unreachable by construction;
-* the **fallback** pass then runs *only* the cases the symbolic pass abstained
-  on — the real fallback population — and is reported under its own metric
-  names, never merged into the symbolic ones.
-
-Every case ends as ``correct``, ``wrong`` (an answer was produced and it is
-not right — the dangerous outcome) or ``abstain`` (``method == "none"``).
-"""
 
 from __future__ import annotations
 
@@ -85,7 +68,6 @@ def _roots_equal(got: str, expected: list[str]) -> bool:
 
 
 def check_answer(check: dict[str, Any], answer: str) -> bool:
-    """Score one produced answer against its expectation."""
     if not answer.strip():
         return False
     kind = check.get("kind")
@@ -145,14 +127,12 @@ def _method_counts(cases: list[CaseResult]) -> list[Metric]:
 
 
 def run(client: LLMClient | None = None) -> SuiteReport:
-    """Score the symbolic path, then the fallback path on what it abstained on."""
     from olivia.study.solver import solve_problem
 
     data = load_dataset("symbolic_solving")
     cases: list[dict[str, Any]] = data["cases"]
     report = SuiteReport(suite="symbolic")
 
-    # --- pass 1: symbolic only (NullClient makes the LLM branch unreachable)
     symbolic_results: list[CaseResult] = []
     for case in cases:
         solution = solve_problem(case["problem"], client=NullClient())
@@ -169,7 +149,6 @@ def run(client: LLMClient | None = None) -> SuiteReport:
         Metric("symbolic.coverage", coverage, len(symbolic_results), "cases a solver claimed")
     )
 
-    # --- pass 2: the fallback, on the cases the symbolic path could not touch
     abstained = [c for c in symbolic_results if c.outcome == "abstain"]
     if client is None or not client.available:
         report.notes.append(

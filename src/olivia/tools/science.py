@@ -1,10 +1,3 @@
-"""Scientific computation tools — sandboxed Python, symbolic math, statistics.
-
-Statistics run on the standard library (``statistics.NormalDist``); scipy and
-sympy upgrade precision when installed but are never required.  ``python_exec``
-runs code in an isolated subprocess (``-I``) with a hard timeout — it is the
-execution backend for experiment simulations designed by the research cycle.
-"""
 
 from __future__ import annotations
 
@@ -28,9 +21,6 @@ logger = logging.getLogger(__name__)
 _MAX_CODE_CHARS = 50_000
 _MAX_OUTPUT_CHARS = 20_000
 _MAX_TIMEOUT = 30.0
-# Best-effort memory ceiling for the subprocess (Linux via resource.setrlimit).
-# This is not an OS boundary: it contains accidental loops and allocations, not
-# a determined adversary. Hostile workloads belong in a real container sandbox.
 _MAX_MEMORY_BYTES = int(os.environ.get("OLIVIA_PYEXEC_MAX_BYTES", str(256 * 1024 * 1024)))
 _SAFE_IMPORTS = {
     "collections",
@@ -42,8 +32,6 @@ _SAFE_IMPORTS = {
     "random",
     "statistics",
 }
-# Explicit denylist, in addition to the allowlist above: these never load even
-# if _SAFE_IMPORTS is widened later.
 _BLOCKED_MODULES = {
     "os",
     "sys",
@@ -88,7 +76,7 @@ _BLOCKED_CALLS = {
 
 
 class _UnsafeCode(ValueError):
-    """A code snippet violates the restricted execution policy."""
+    pass
 
 
 class _CodePolicy(ast.NodeVisitor):
@@ -143,7 +131,6 @@ def _validate_code(code: str) -> None:
 
 
 def _safe_environment() -> dict[str, str]:
-    """Keep interpreter plumbing but do not expose user credentials."""
     keep = {"LANG", "LC_ALL", "PATH", "PATHEXT", "SYSTEMROOT", "TEMP", "TMP", "WINDIR"}
     return {key: value for key, value in os.environ.items() if key in keep}
 
@@ -441,7 +428,7 @@ _ALLOWED_EXPR_NODES = (
 
 
 class ExpressionLimitError(ValueError):
-    """Raised when an expression exceeds offline evaluation safety bounds."""
+    pass
 
 
 def _is_numeric_literal(node: ast.AST) -> bool:
@@ -1032,7 +1019,6 @@ def safe_sympify(
     bound_symbolic_degree: bool = False,
     max_symbolic_degree: int | None = None,
 ):
-    """Parse a mathematical expression without Python builtins or imports."""
     from tokenize import TokenError
 
     from sympy.parsing.sympy_parser import (
@@ -1073,21 +1059,11 @@ def safe_sympify(
 
 
 def python_exec(code: str, timeout: float = 30.0) -> dict[str, Any]:
-    """Run restricted pure-Python code; return ``{ok, stdout, stderr}``.
-
-    This is a constrained simulation runner, not a complete OS security
-    boundary. Hostile workloads still belong in a real container or job
-    sandbox. Filesystem/process/network imports and credential-bearing
-    environment variables are intentionally unavailable here. On Linux the
-    subprocess also gets best-effort memory (RLIMIT_AS) and CPU limits; on
-    Windows only the timeout and the allowlist apply.
-    """
     try:
         _validate_code(code)
         timeout = min(max(float(timeout), 0.1), _MAX_TIMEOUT)
 
         def _preexec_limit() -> None:
-            # Linux/POSIX only: best-effort containment, not an OS boundary.
             try:
                 import resource as _res
 
@@ -1128,7 +1104,6 @@ _OPERATIONS = ("simplify", "expand", "factor", "solve", "diff", "integrate")
 
 
 def symbolic_math(expression: str, operation: str = "simplify", variable: str = "x") -> str:
-    """Apply a sympy operation to an expression; explain if sympy is missing."""
     if operation not in _OPERATIONS:
         return f"error: unknown operation '{operation}' (use one of {', '.join(_OPERATIONS)})"
     try:
@@ -1159,7 +1134,6 @@ def symbolic_math(expression: str, operation: str = "simplify", variable: str = 
 
 
 def stats_summary(data: list[float]) -> dict[str, float]:
-    """Descriptive statistics for one sample."""
     if not data:
         return {"n": 0}
     summary: dict[str, float] = {
@@ -1176,7 +1150,6 @@ def stats_summary(data: list[float]) -> dict[str, float]:
 
 
 def cohens_d(a: list[float], b: list[float]) -> float:
-    """Cohen's d with a pooled standard deviation."""
     if len(a) < 2 or len(b) < 2:
         return 0.0
     va, vb = statistics.variance(a), statistics.variance(b)
@@ -1192,14 +1165,11 @@ def _t_sf(t: float, df: float) -> float:
 
         return float(sps.t.sf(t, df))
     except ImportError:
-        # Cornish–Fisher-flavoured normal approximation; good to ~2 decimals
-        # for df >= 5, which covers every realistic experiment analysis.
         z = t * (1 - 1 / (4 * df)) / math.sqrt(1 + t * t / (2 * df))
         return statistics.NormalDist().cdf(-z)
 
 
 def welch_ttest(a: list[float], b: list[float]) -> dict[str, float]:
-    """Welch's unequal-variance t-test → {t, df, p_value, cohens_d}."""
     if len(a) < 2 or len(b) < 2:
         return {"t": 0.0, "df": 0.0, "p_value": 1.0, "cohens_d": 0.0}
     va, vb = statistics.variance(a) / len(a), statistics.variance(b) / len(b)
@@ -1213,7 +1183,6 @@ def welch_ttest(a: list[float], b: list[float]) -> dict[str, float]:
 
 
 def required_sample_size(effect_size: float, alpha: float = 0.05, power: float = 0.8) -> int:
-    """Per-group n for a two-sided two-sample test (normal approximation)."""
     if not math.isfinite(effect_size) or effect_size <= 0:
         return 0
     if not 0 < alpha < 1 or not 0 < power < 1:

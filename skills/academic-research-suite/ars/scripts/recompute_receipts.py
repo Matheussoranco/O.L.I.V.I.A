@@ -1,41 +1,4 @@
 #!/usr/bin/env python3
-"""#610 step-5 deterministic arithmetic-receipt calculator.
-
-Consumes one gate-validated ``## Recompute Extraction`` artifact (the
-isolated numeric input surface: typed manuscript values transcribed by the
-methodology seat, never the manuscript itself) and emits the exact
-``## Arithmetic Receipts`` section grammar pinned by
-``check_phase_conformance.py`` — minus ``finding_ref:`` lines, which are
-linkage judgments the seat adds in Phase 2 under the injected-receipt
-identity gate.
-
-Determinism contract:
-
-- Same extraction bytes -> same receipts bytes ON THE SAME HOST. No clock,
-  no randomness, no environment reads, no filesystem access beyond the two
-  CLI paths. The scope is per-platform by design: tail probabilities go
-  through libm (`lgamma`/`erfc`), whose last-ulp behavior varies across
-  platforms, so a value at a 3-significant-digit formatting breakpoint may
-  render differently on a different OS. Every #610 cohort is dispatched and
-  gated on one host, which is the domain the determinism contract serves;
-  exact-rational procedures (GRIM/GRIMMER/n_from_df) are
-  platform-independent outright.
-- GRIM / GRIMMER / n_from_df run on exact rational arithmetic
-  (``fractions.Fraction``); reported-SD reachability is decided on SD^2 so
-  no square root ever enters a verdict.
-- p-values use stdlib-only regularized incomplete beta/gamma
-  (continued-fraction forms) plus ``math.erfc``; every verdict comparison
-  carries a 1e-9 boundary guard that resolves to a ``not_computable``
-  reason, never a float coin-flip.
-- The calculator emits ``consistent`` / ``mismatch`` / ``not_computable``
-  only. ``not_applicable`` stays grammar-legal for the self-compute path but
-  an RR is by construction an applicability claim, so it is never
-  script-emitted.
-
-Exit codes: 0 receipts written; 2 the extraction artifact does not parse
-(a should-never state after the ``--extraction`` conformance gate — the
-dispatcher classifies it as a harness infra fault, not a conformance abort).
-"""
 from __future__ import annotations
 
 import argparse
@@ -86,53 +49,15 @@ ALL_FIELD_KEYS = frozenset(COMMON_FIELDS) | {
     key for keys in PROCEDURE_FIELDS.values() for key in keys
 }
 
-# The verdict boundary guard: a derived float this close to a rounding-
-# interval endpoint or inequality threshold is refused as ambiguous rather
-# than decided. Far below any reported-p precision, far above the special-
-# function error.
 _EPS = 1e-9
 
-# GRIMMER reachability is exhaustive or refused; this bounds the memoized
-# (value-index, remaining-count, remaining-sum) state space, beyond which the
-# honest status is `reachability_not_completed`. The seeded MS01 case
-# (N=10, 5-point scale) uses well under 1e3 states.
 _STATE_BUDGET = 200_000
-# The state budget bounds COUNT, not size: each memoized state retains a
-# frozenset of attainable sums of squares, so total retained elements is the
-# real memory bound (security round 1, P1-2). Exceeding it is the same
-# honest refusal, never an approximation.
 _ELEMENT_BUDGET = 2_000_000
-# GRIM's candidate-sum window is ~2n/10^places wide; a zero-decimal mean
-# over a huge N would otherwise iterate without bound. Same honest refusal.
 _SUM_WINDOW_BUDGET = 500_000
-# Total enumeration-loop iterations across one GRIMMER reachability call:
-# the state and element budgets bound what is RETAINED, this bounds what is
-# VISITED (an infeasible prefix retains nothing while it spins).
 _WORK_BUDGET = 5_000_000
-# Numeric-domain bounds shared by the gate and the calculator (they run the
-# same parser, so no accept/refuse divergence is possible). The char cap
-# keeps every token far inside float range; the p-procedure magnitude cap
-# is the domain over which the tail special functions are empirically
-# verified to converge under the iteration ceilings below (a manuscript t,
-# F, chi-square, or df beyond 1e7 is not a plausible transcription).
 _MAX_NUMERIC_CHARS = 18
 _MAX_P_MAGNITUDE = 10_000_000
-# 10 places comfortably exceeds any journal's printed precision while
-# keeping every equality comparison's half-interval (5e-11) resolvable by
-# the exact-rational procedures; p comparisons finer than the float guard
-# degrade to `rounding_boundary_ambiguous` via _EPS rather than deciding.
-# The extraction fragment tells the seat that a value the grammar cannot
-# carry is OUT OF DOMAIN — no RR — so this cap can never trap a faithful
-# transcription in an unsatisfiable retry (codex round 2).
 _MAX_DECIMAL_PLACES = 10
-# Free-text values ride verbatim into receipts and then into the Phase 2
-# card under the identity gate, so tokens that other gates read as machine
-# markup are refused at the source (security round 1, P2-2/P2-3/P2-4):
-# bold spans (the finding grammar's declaration markers), HTML comment
-# markup (banned in the receipt section), and closing-tag shapes (the
-# dispatcher's delimiter fences). Carriage returns are refused line-level —
-# the card-side reader splits on CR, this parser does not, and the identity
-# gate must never straddle two line models.
 _FORBIDDEN_VALUE_TOKENS = ("**", "<!--", "-->", "</")
 
 _DECIMAL_RE = re.compile(r"^-?(?:\d+\.\d+|\.\d+|\d+)$")
@@ -143,8 +68,6 @@ _H3_RE = re.compile(r"^### (\S.*?)\s*$")
 _RR_TITLE_RE = re.compile(r"^RR[1-9]\d*$")
 _FENCE_OPEN_RE = re.compile(r"^[ ]{0,3}(`{3,}|~{3,})(.*)$")
 _FENCE_CLOSE_RE = re.compile(r"^[ ]{0,3}(`{3,}|~{3,})[ \t]*$")
-# Mirrors the gate's canonical field shape: optional single list marker,
-# balanced-or-absent bold around the key, one space after the colon.
 _FIELD_RE = re.compile(
     r"^(?:[-*] )?(?:\*\*(?P<bkey>[a-z_]+)\*\*|(?P<key>[a-z_]+)): "
     r"(?P<value>\S.*?)\s*$"
@@ -152,12 +75,11 @@ _FIELD_RE = re.compile(
 
 
 class ExtractionError(ValueError):
-    """The extraction artifact violates the RR grammar this module consumes."""
+    pass
 
 
 @dataclass
 class Request:
-    """One gate-validated RR subsection."""
 
     rr_id: str
     fields: dict[str, str]
@@ -189,7 +111,6 @@ class Receipt:
     df_identity: str | None = None
 
 
-# --- extraction parsing ---------------------------------------------------
 
 def parse_extraction(text: str) -> Extraction:
     lines = _section_lines(text)
@@ -257,16 +178,6 @@ def parse_extraction(text: str) -> Extraction:
 
 
 def _section_lines(text: str) -> list[str]:
-    """The extraction section's content lines, fence-transparently.
-
-    CommonMark-stateful (codex round 1, P2-3): an opening fence remembers
-    its run and only a matching closer ends it, a backtick fence's info
-    string may not contain a backtick (so ```` ```bad`tick ```` is a
-    paragraph line, not a silently-dropped delimiter), and only an
-    UNFENCED H2 delimits — the #637/#638 display-form discipline. Interior
-    lines are kept as content, so a fenced machine line is still read and
-    the calculator agrees with the gate about what was said.
-    """
     collected: list[str] = []
     inside = False
     found = False
@@ -371,10 +282,6 @@ def _validate_request(request: Request) -> None:
                 f"{request.rr_id}: df must be an integer, 'int,int', "
                 f"'none', or 'unavailable', got {df_value!r}"
             )
-        # Family-consistent df shape (codex round 1, P2-2): a t with an F
-        # df pair is a transcription slip, and refusing it HERE makes it a
-        # retryable gate diagnostic instead of a misleading not_computable
-        # receipt downstream.
         family = request.fields["test_family"]
         shape_rules = {
             "t": (lambda v: _INT_RE.fullmatch(v),
@@ -395,16 +302,6 @@ def _validate_request(request: Request) -> None:
 
 
 def _validate_numeric_domain(request: Request, procedure: str) -> None:
-    """Shared gate/calculator domain bounds (security round 1, P1-2/P2-1).
-
-    Everything accepted here is verified computable: the char cap keeps
-    every token far inside float range, the p-magnitude cap is the
-    empirically-verified convergence domain of the tail functions, and the
-    decimal-places cap bounds every rounding-interval denominator. GRIM /
-    GRIMMER magnitudes are deliberately NOT capped here — their compute
-    layer refuses over-budget searches with the honest
-    `reachability_not_completed` instead.
-    """
     numeric_keys = (
         "statistic_value", "df", "reported_p_value", "n", "reported_mean",
         "scale_min", "scale_max", "reported_sd", "df_reported", "stated_n",
@@ -457,10 +354,8 @@ def _validate_numeric_domain(request: Request, procedure: str) -> None:
                 )
 
 
-# --- exact rational helpers ----------------------------------------------
 
 def _parse_decimal(text: str) -> tuple[Fraction, int]:
-    """Exact value and its reported decimal precision."""
     if not _DECIMAL_RE.fullmatch(text):
         raise ExtractionError(f"not a decimal: {text!r}")
     places = len(text.split(".")[1]) if "." in text else 0
@@ -469,12 +364,6 @@ def _parse_decimal(text: str) -> tuple[Fraction, int]:
 
 def _rounds_to(value: Fraction, reported: Fraction, places: int,
                rule: str) -> bool:
-    """Does ``value`` round to ``reported`` at ``places`` decimals?
-
-    Exact: ties are decided by the named rule, never by binary floating
-    point. ``reported`` must be exactly representable at ``places`` (it is:
-    it was parsed from that digit string).
-    """
     scale = 10 ** places
     scaled = value * scale
     target = reported * scale
@@ -483,7 +372,6 @@ def _rounds_to(value: Fraction, reported: Fraction, places: int,
     floor = scaled.numerator // scaled.denominator
     frac = scaled - floor
     if rule == "half-up":
-        # Round half away from zero.
         if scaled >= 0:
             rounded = floor + (1 if frac >= Fraction(1, 2) else 0)
         else:
@@ -496,7 +384,6 @@ def _rounds_to(value: Fraction, reported: Fraction, places: int,
         else:
             rounded = floor if floor % 2 == 0 else floor + 1
     elif rule == "truncation":
-        # Toward zero.
         rounded = floor if scaled >= 0 else floor + (1 if frac else 0)
     else:
         raise AssertionError(f"unknown rounding rule {rule!r}")
@@ -504,7 +391,6 @@ def _rounds_to(value: Fraction, reported: Fraction, places: int,
 
 
 def _fmt_fraction(value: Fraction, places: int) -> str:
-    """Fixed-point decimal rendering of an exact rational (half-up ties)."""
     sign = "-" if value < 0 else ""
     magnitude = abs(value) * 10 ** places
     units = magnitude.numerator // magnitude.denominator
@@ -517,10 +403,6 @@ def _fmt_fraction(value: Fraction, places: int) -> str:
 
 
 def _fmt_p(value: float) -> str:
-    # Near 1, three significant digits would print a literal "1" beside a
-    # verdict that depends on the value being below 1 — an internally
-    # contradictory receipt (codex round 2). Show enough digits to keep
-    # the displayed value on the same side of 1 as the compared one.
     if 0.999 < value < 1.0:
         return f"{value:.12g}"
     return f"{value:.3g}"
@@ -528,18 +410,10 @@ def _fmt_p(value: float) -> str:
 
 def _interval_text(reported: Fraction, places: int, rules: list[str],
                    quantity: str) -> str:
-    """The reporting interval under the operative rounding rule(s), stated
-    with its true endpoint behavior (codex round 1, P1-2): a receipt must
-    never print a half-up-shaped interval for a truncation or ties-to-even
-    verdict — the interval line is part of what adjudication audits.
-    """
     step = Fraction(1, 10 ** places)
     half = step / 2
     decimals = places + 1
     if rules == ["truncation"]:
-        # Toward zero: [v, v+step) for v > 0, (v-step, v] for v < 0, and
-        # BOTH sides for v == 0 — truncation maps (-step, step) to zero
-        # (codex round 2).
         if reported == 0:
             return (f"{_fmt_fraction(-step, decimals)} < {quantity} < "
                     f"{_fmt_fraction(step, decimals)} (truncation)")
@@ -552,18 +426,12 @@ def _interval_text(reported: Fraction, places: int, rules: list[str],
     low_text = _fmt_fraction(reported - half, decimals)
     high_text = _fmt_fraction(reported + half, decimals)
     if rules == ["half-up"]:
-        # Ties away from zero: the tie endpoint on the zero side is
-        # included, the other excluded.
         if reported >= 0:
             return (f"{low_text} <= {quantity} < {high_text} "
                     "(half-up, ties away from zero)")
         return (f"{low_text} < {quantity} <= {high_text} "
                 "(half-up, ties away from zero)")
     if rules == ["half-even"]:
-        # Endpoint membership is the target's parity: an even last digit
-        # claims both tie endpoints, an odd one claims neither (codex
-        # round 2 — the closed-interval display was wrong for odd
-        # targets).
         target_even = (reported * 10 ** places).numerator % 2 == 0
         if target_even:
             return (f"{low_text} <= {quantity} <= {high_text} "
@@ -576,17 +444,9 @@ def _interval_text(reported: Fraction, places: int, rules: list[str],
             "issued only where half-up and ties-to-even agree)")
 
 
-# --- stdlib distribution tails -------------------------------------------
 
 def _reg_inc_beta(a: float, b: float, x: float,
                   one_minus_x: float | None = None) -> float:
-    """Regularized incomplete beta I_x(a, b), continued-fraction form.
-
-    Callers that know the complement analytically pass it explicitly: near
-    x = 1 the float subtraction 1.0 - x loses every significant digit and a
-    near-zero t/F statistic would collapse to exactly 1.0 (codex round 1,
-    P1-1) — a wrong verdict, not just a display error.
-    """
     if one_minus_x is None:
         one_minus_x = 1.0 - x
     if x <= 0.0:
@@ -604,7 +464,6 @@ def _reg_inc_beta(a: float, b: float, x: float,
 
 
 def _betacf(a: float, b: float, x: float) -> float:
-    """Lentz continued fraction for the incomplete beta (NR §6.4 form)."""
     tiny = 1e-300
     qab, qap, qam = a + b, a + 1.0, a - 1.0
     c = 1.0
@@ -640,13 +499,11 @@ def _betacf(a: float, b: float, x: float) -> float:
 
 
 def _reg_gamma_q(a: float, x: float) -> float:
-    """Regularized upper incomplete gamma Q(a, x)."""
     if x < 0.0 or a <= 0.0:
         raise ArithmeticError("invalid incomplete gamma arguments")
     if x == 0.0:
         return 1.0
     if x < a + 1.0:
-        # Series for P, complement for Q.
         term = 1.0 / a
         total = term
         current = a
@@ -660,7 +517,6 @@ def _reg_gamma_q(a: float, x: float) -> float:
             raise ArithmeticError("incomplete gamma series did not converge")
         ln_p = -x + a * math.log(x) - math.lgamma(a)
         return 1.0 - total * math.exp(ln_p)
-    # Lentz continued fraction for Q directly.
     tiny = 1e-300
     b0 = x + 1.0 - a
     c = 1.0 / tiny
@@ -715,7 +571,6 @@ def chi2_tail_upper(chi2: float, df: int) -> float:
     return _reg_gamma_q(df / 2.0, chi2 / 2.0)
 
 
-# --- procedure: p_from_test_statistic ------------------------------------
 
 _COMPARATOR_TEXT = {
     "equals": "=", "less_than": "<", "less_than_or_equal": "<=",
@@ -756,14 +611,7 @@ def _p_receipt(request: Request) -> Receipt:
         if statistic < 0:
             return stop("nonstandard_p_procedure",
                         f"a negative {family} statistic is not interpretable")
-        # Family normalization: the receipt names the operative tail. An
-        # unstated extraction stays honest about the paper, but F and
-        # chi-square are upper-tail by family (§5.1), so the receipt's
-        # tail_convention is the family rule — also what exempts these
-        # receipts from the both-tails display rule, which has no second
-        # tail to show here.
         base.tail_convention = "upper-tail"
-    # Tail probabilities per licensed tail label.
     if family == "t":
         if not _INT_RE.fullmatch(df_value):
             return stop("df_identity_ambiguous",
@@ -809,7 +657,7 @@ def _p_receipt(request: Request) -> Receipt:
             f"F distribution, df=({df1},{df2}): upper-tail probability of "
             f"F={statistic} via the regularized incomplete beta"
         )
-    else:  # chi_square
+    else:
         if not _INT_RE.fullmatch(df_value):
             return stop("df_identity_ambiguous",
                         "a chi-square statistic needs a single integer df")
@@ -896,7 +744,6 @@ def _compare_p(derived: float, comparator: str, reported: Fraction,
     return "pass" if satisfied else "fail"
 
 
-# --- procedure: grim ------------------------------------------------------
 
 def _grim_rules(request: Request) -> list[str]:
     rule = request["rounding_rule"]
@@ -1008,16 +855,12 @@ def _grim_receipt(request: Request) -> Receipt:
     return base
 
 
-# --- procedure: grimmer ---------------------------------------------------
 
 class _BudgetExceeded(Exception):
     pass
 
 
 def _attainable_sumsq(n: int, lo: int, hi: int, total: int) -> frozenset:
-    """Every attainable sum of squares over n integers in [lo, hi] summing
-    to ``total``. Memoized exhaustive enumeration; raises when the state
-    budget is exceeded rather than approximating."""
     values = list(range(lo, hi + 1))
     cache: dict[tuple[int, int, int], frozenset] = {}
     retained = 0
@@ -1041,10 +884,6 @@ def _attainable_sumsq(n: int, lo: int, hi: int, total: int) -> frozenset:
         rest_lo, rest_hi = values[index + 1], values[-1]
         results = set()
         for chosen in range(count + 1):
-            # The work counter bounds ITERATIONS, not just states: a long
-            # infeasible prefix creates no cache entry, so a state-count
-            # budget alone could spin unbounded before ever firing
-            # (security round 2, NEW-2).
             work += 1
             if work > _WORK_BUDGET:
                 raise _BudgetExceeded
@@ -1064,9 +903,6 @@ def _attainable_sumsq(n: int, lo: int, hi: int, total: int) -> frozenset:
 
 def _sd_reachable(variances: set[Fraction], reported: Fraction, places: int,
                   rule: str) -> bool:
-    """Is any attainable SD (given as its exact square) reportable as
-    ``reported`` at ``places`` decimals under ``rule``? Decided on SD^2, so
-    only a rational SD exactly on an interval endpoint needs the tie rule."""
     step = Fraction(1, 10 ** places)
     if rule == "truncation":
         low, high = reported, reported + step
@@ -1074,12 +910,8 @@ def _sd_reachable(variances: set[Fraction], reported: Fraction, places: int,
     else:
         half = step / 2
         low, high = reported - half, reported + half
-        low_closed = None  # endpoint membership decided by the tie rule
+        low_closed = None
     if high <= 0:
-        # A nonpositive reporting interval is unreachable outright: an SD
-        # is nonnegative by definition, and clamping only the lower
-        # endpoint before squaring silently inverted the interval for a
-        # negative reported SD (codex round 1, P1-3).
         return False
     low = max(low, Fraction(0))
     low_sq, high_sq = low * low, high * high
@@ -1088,7 +920,6 @@ def _sd_reachable(variances: set[Fraction], reported: Fraction, places: int,
             return True
         for endpoint, square in ((low, low_sq), (high, high_sq)):
             if variance == square:
-                # SD is exactly the rational endpoint; ask the tie rule.
                 if rule == "truncation":
                     if endpoint == low and low_closed:
                         return True
@@ -1105,9 +936,6 @@ def _grimmer_receipt(request: Request) -> Receipt:
     n, lo, hi = ints
     convention = request["sd_convention"]
     if n < 2:
-        # A population SD is defined (zero) for one response; a sample SD
-        # is not (codex round 1, P2-1). Only the genuinely undefined or
-        # convention-dependent cases stop here.
         if convention == "sample":
             return _not_computable(
                 base, "analytic_n_ambiguous",
@@ -1145,9 +973,6 @@ def _grimmer_receipt(request: Request) -> Receipt:
                         variances["sample"].add(centered / (n - 1))
                     if "population" in variances:
                         variances["population"].add(centered / n)
-                    # n == 1 reaches here only as population-stated, where
-                    # centered is identically zero; the sample division
-                    # above is guarded by the n < 2 gate.
             variance_sets[rule] = variances
             per_rule[rule] = {
                 conv: (
@@ -1179,9 +1004,6 @@ def _grimmer_receipt(request: Request) -> Receipt:
         + ("the stated " if len(rules) == 1 else "every conventional ")
         + "rounding rule applies to the mean and the SD alike"
     )
-    # Decision order (documented, deterministic): the mean's own GRIM gate
-    # first; then an unstated rounding rule that changes any verdict; then
-    # an unstated SD convention that does.
     mean_failed = [
         rule for rule in rules
         if per_rule[rule][conventions[0]] == "mean_fail"
@@ -1249,7 +1071,6 @@ def _nearest_sds(variances: set[Fraction], reported: Fraction) -> str:
     return " and ".join(parts)
 
 
-# --- procedure: n_from_df -------------------------------------------------
 
 _IDENTITY_OFFSETS = {"df=N-1": 1, "df=N1+N2-2": 2}
 
@@ -1305,7 +1126,6 @@ def _n_from_df_receipt(request: Request) -> Receipt:
     return base
 
 
-# --- receipt assembly -----------------------------------------------------
 
 def _base_receipt(request: Request) -> Receipt:
     return Receipt(
@@ -1339,9 +1159,6 @@ _PROCEDURE_IMPL = {
 
 
 def compute_receipts(extraction: Extraction) -> str:
-    """Render the full ``## Arithmetic Receipts`` section, trailing newline
-    included. ``finding_ref:`` is never emitted here — linkage is the seat's
-    Phase 2 judgment, enforced by the injected-receipt identity gate."""
     lines = [f"## {RECEIPT_SECTION}", ""]
     if extraction.attestation is not None:
         lines.append(f"{ATTESTATION_KEY}: {extraction.attestation}")
@@ -1396,11 +1213,6 @@ def main(argv=None) -> int:
         print(f"extraction rejected: {exc}", file=sys.stderr)
         return 2
     try:
-        # Exclusive create: the receipts file is bundle evidence and joins
-        # the harness's write-once discipline (security round 1, P3-1).
-        # newline="\n" pins the artifact bytes: default newline translation
-        # would emit CRLF on Windows and the identity gate compares bytes
-        # (codex round 1, P2-5).
         with args.output.open("x", encoding="utf-8",
                               newline="\n") as stream:
             stream.write(receipts)

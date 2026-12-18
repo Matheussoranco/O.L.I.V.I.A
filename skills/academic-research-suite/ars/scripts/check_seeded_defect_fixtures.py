@@ -1,33 +1,4 @@
 #!/usr/bin/env python3
-"""Integrity lint for evals/heldout/reviewer_seeded_defects/ (#574/#610 v0.2).
-
-Structure-only fixture gate (the field_norm_severity precedent): it validates
-that the ground-truth manifests and manuscripts agree, so a drifted fixture
-cannot silently corrupt a baseline/acceptance run. It measures nothing about
-reviewer behavior.
-
-Invariants:
-  1. Every manifest parses, carries the required top-level keys, and its
-     `manuscript` path exists.
-  2. `defect_count == len(defects)`.
-  3. Every defect row carries all required fields; `class`, `expected_severity`,
-     and `expected_detector` come from the closed enums; `defect_id` values are
-     unique within a manifest.
-  4. Every `anchor_quote` (8-25 words) appears VERBATIM exactly once in its
-     manuscript.
-  5. The clean control manuscript exists and no manifest points at it.
-  6. The manifest set is exactly the expected fixture inventory (a deleted
-     manifest cannot silently shrink the acceptance set), and every
-     `*_defective.md` manuscript is covered by a manifest.
-  7. Every statistical defect carries one closed `statistical_kind`; the
-     exact v0.2 kind/defect projection is pinned so reporting-only defects do
-     not silently enter the #610 recomputation denominator.
-  8. Every GRIMMER defect carries a small, structured integer-scale oracle
-     whose expected inconsistency is recomputed by this checker.
-
-Run: python3 scripts/check_seeded_defect_fixtures.py
-Exit 0 on pass; 1 with per-invariant messages on failure.
-"""
 from __future__ import annotations
 
 import json
@@ -40,10 +11,6 @@ ROOT = REPO / "evals" / "heldout" / "reviewer_seeded_defects"
 MANIFESTS = ROOT / "manifests"
 CLEAN_CONTROL = ROOT / "manuscripts" / "ms00_clean_control.md"
 
-# Expected inventory — update deliberately when fixtures/defects are
-# added/retired. Values are the EXACT defect-ID sets: a coordinated
-# row-deletion + defect_count decrement (or an SD-* rename that would orphan
-# per_defect run records) must fail CI, not shrink the denominator silently.
 EXPECTED_FIXTURE_VERSION = "0.2"
 EXPECTED_DEFECT_IDS = {
     "ms01_quant": {f"SD-{i:02d}" for i in range(1, 12)},
@@ -116,7 +83,6 @@ RECOMPUTE_ORACLE_FIELDS = {
 
 
 def _reported_quantum(value: str) -> tuple[Decimal, Decimal]:
-    """Return a finite reported decimal and its explicit precision quantum."""
     if not isinstance(value, str):
         raise ValueError("reported values must be strings that preserve precision")
     try:
@@ -131,12 +97,6 @@ def _reported_quantum(value: str) -> tuple[Decimal, Decimal]:
 
 
 def integer_scale_mean_sd_reachability(oracle: dict) -> tuple[bool, bool]:
-    """Return rounded-mean and joint mean/SD reachability.
-
-    This is a fixture oracle, not the future production GRIMMER engine. Its
-    deliberately small bounds keep CI deterministic while independently
-    proving that a planted prospective defect is arithmetically impossible.
-    """
     if not isinstance(oracle, dict):
         raise ValueError("recompute_oracle must be an object")
     if set(oracle) != RECOMPUTE_ORACLE_FIELDS:
@@ -205,12 +165,10 @@ def integer_scale_mean_sd_reachability(oracle: dict) -> tuple[bool, bool]:
 
 
 def integer_scale_mean_sd_consistent(oracle: dict) -> bool:
-    """Compatibility wrapper returning joint mean/SD reachability only."""
     return integer_scale_mean_sd_reachability(oracle)[1]
 
 
 def canonical_recompute_oracle_anchor(oracle: dict) -> str:
-    """Bind every oracle input to one unambiguous manuscript anchor."""
     return (
         "the reported secondary-item values were "
         f"N={oracle['n']}; M={oracle['reported_mean']}; "
@@ -229,9 +187,6 @@ def check_recompute_oracle(path: Path, row: dict, errors: list[str]) -> None:
     except (ValueError, ArithmeticError) as exc:
         errors.append(f"inv8 {path.name} {rid}: invalid recompute_oracle ({exc})")
         return
-    # A defect cannot make a reachable replacement self-validating by changing
-    # the expectation beside it. GRIMMER rows in this held-out manifest are,
-    # by definition, planted inconsistencies.
     if oracle["expected_consistent"] is not False:
         errors.append(
             f"inv8 {path.name} {rid}: a grimmer defect must set "
@@ -361,16 +316,16 @@ def main() -> int:
             seen_fixture_ids.append(data.get("fixture_id", ""))
             manifested_manuscripts.add(data.get("manuscript", ""))
         except (OSError, json.JSONDecodeError):
-            pass  # already reported by check_manifest
+            pass
     for path in manifest_paths:
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
-            continue  # already reported
+            continue
         fid = data.get("fixture_id", "")
         expected_ids = EXPECTED_DEFECT_IDS.get(fid)
         if expected_ids is None:
-            continue  # unknown fixture_id handled by the set-equality check
+            continue
         actual_ids = {
             row.get("defect_id", "") for row in data.get("defects", [])
         }

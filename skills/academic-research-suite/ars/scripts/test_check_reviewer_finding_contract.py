@@ -1,15 +1,4 @@
 #!/usr/bin/env python3
-"""Mutation test for check_reviewer_finding_contract.py (#574 behavior batch).
-
-Each retired drift class, re-introduced, must make the lint FAIL: quota
-restoration (A1), receipt/contract gutting (A1), anchor vocabulary loss (A2),
-severity re-derivation surfaces (A3), base-rate anchors (B1), and the P0-3
-overlap-prohibition residue. Positive control confirms the unmutated tree
-PASSES.
-
-Run:
-    python -m pytest scripts/test_check_reviewer_finding_contract.py
-"""
 from __future__ import annotations
 
 import shutil
@@ -78,7 +67,6 @@ def _edit(root: Path, rel: str, transform) -> None:
     p.write_text(transform(p.read_text(encoding="utf-8")), encoding="utf-8")
 
 
-# --- positive control ---------------------------------------------------------
 
 def test_unmutated_tree_passes(tmp_path):
     root = _mirror(tmp_path)
@@ -117,7 +105,6 @@ def test_template_b1_anti_bundling_mutation_fails(tmp_path):
     assert "expanded B1" in err
 
 
-# --- A1: quotas + receipt + contract block --------------------------------------
 
 def test_m1_quota_restored_in_agent(tmp_path):
     root = _mirror(tmp_path)
@@ -162,8 +149,6 @@ def test_m4_coverage_receipt_skeleton_dropped(tmp_path):
 
 
 def test_m5_every_scoring_agent_is_pinned(tmp_path):
-    """Gutting the Finding Contract heading in EACH scoring agent individually
-    must fail."""
     for rel in SCORING_AGENTS:
         root = _mirror(tmp_path / rel.replace("/", "_"))
         _edit(root, rel,
@@ -191,7 +176,6 @@ def test_m7_template_receipt_section_removed(tmp_path):
     assert "coverage-receipt section" in err
 
 
-# --- A2: anchor vocabulary -------------------------------------------------------
 
 def test_m8_template_absence_row_removed(tmp_path):
     root = _mirror(tmp_path)
@@ -227,7 +211,6 @@ def test_m10_da_table_loses_anchor_column(tmp_path):
     assert "CRITICAL table: missing column" in err
 
 
-# --- A3: severity single source + transport ---------------------------------------
 
 def test_m11_schema6_canonical_sentence_removed(tmp_path):
     root = _mirror(tmp_path)
@@ -261,8 +244,6 @@ def test_m13_da_band_consistency_removed(tmp_path):
 
 
 def test_m14_standards_severity_column_restored(tmp_path):
-    """Re-adding a Severity column to the cross-dimension table recreates the
-    second severity-assignment path — must fail."""
     root = _mirror(tmp_path)
     _edit(root, STANDARDS_REL,
           lambda t: t.replace("| Situation | Decision impact |",
@@ -273,7 +254,6 @@ def test_m14_standards_severity_column_restored(tmp_path):
             or "decision-impact table header" in err)
 
 
-# --- B1: base rates + symmetry ------------------------------------------------------
 
 def test_m15_synth_base_rate_restored(tmp_path):
     root = _mirror(tmp_path)
@@ -323,8 +303,6 @@ def test_m18_eic_acceptance_rate_restored(tmp_path):
 
 
 def test_m21_schema6_anchor_enum_renamed(tmp_path):
-    """Renaming one anchor_type enum value in Schema 6 desyncs the machine-facing
-    contract from the template vocabulary — must fail."""
     root = _mirror(tmp_path)
     _edit(root, SCHEMAS_REL, lambda t: t.replace('"dataset"', '"data"'))
     code, err = _run2(root)
@@ -333,8 +311,6 @@ def test_m21_schema6_anchor_enum_renamed(tmp_path):
 
 
 def test_m22_da_anchor_list_partially_edited(tmp_path):
-    """Dropping one type from ONE of the DA's two six-type spellings (footnote vs
-    discipline rule) must fail — both copies are pinned to ANCHOR_TYPES."""
     root = _mirror(tmp_path)
     _edit(root, DA_REL,
           lambda t: t.replace("`text` / `table` / `figure` / `equation` / `dataset` / `absence`",
@@ -345,8 +321,6 @@ def test_m22_da_anchor_list_partially_edited(tmp_path):
 
 
 def test_m23_schema6_confidence_row_deleted(tmp_path):
-    """Deleting the Schema 6 confidence row must fail — the A3 transport
-    contract's machine-facing field (codex round-1 P1: it was unpinned)."""
     root = _mirror(tmp_path)
     def drop_row(t: str) -> str:
         return "\n".join(l for l in t.splitlines()
@@ -358,9 +332,6 @@ def test_m23_schema6_confidence_row_deleted(tmp_path):
 
 
 def test_m24_da_minor_header_renamed(tmp_path):
-    """Renaming the MINOR table's Evidence Anchor column must fail even though
-    the shared footnote below still mentions 'Evidence Anchor' (codex round-1
-    P2: subsection-wide search was masked by the footnote)."""
     root = _mirror(tmp_path)
     _edit(root, DA_REL,
           lambda t: t.replace("| # | Dimension | Issue Description | Evidence Anchor | Confidence |\n"
@@ -373,8 +344,6 @@ def test_m24_da_minor_header_renamed(tmp_path):
 
 
 def test_m25_reworded_quota_caught(tmp_path):
-    """A quota re-introduced in different words than the retired literals must
-    still fail (codex round-1 P2: literal-only patterns were fail-open)."""
     root = _mirror(tmp_path)
     _edit(root, SCORING_AGENTS[1],
           lambda t: t.replace("### Weaknesses\n",
@@ -422,9 +391,6 @@ def test_m28_da_critical_band_reverted(tmp_path):
 
 
 def test_m30_contract_relocated_outside_phase2(tmp_path):
-    """Contract kept verbatim but moved out of the delivered Phase 2 subsection
-    (appended at end of file) — sprint calls would never receive it (codex
-    round-2 P1). Must fail."""
     root = _mirror(tmp_path)
     rel = SCORING_AGENTS[0]
     def relocate(t: str) -> str:
@@ -440,7 +406,6 @@ def test_m30_contract_relocated_outside_phase2(tmp_path):
 
 
 def test_m31_minimum_of_quota_caught(tmp_path):
-    """'a minimum of 3 weaknesses' — the round-2 fail-open rewording — must fail."""
     root = _mirror(tmp_path)
     _edit(root, SCORING_AGENTS[2],
           lambda t: t.replace("### Weaknesses\n",
@@ -451,8 +416,6 @@ def test_m31_minimum_of_quota_caught(tmp_path):
 
 
 def test_m32_da_header_superset_rename(tmp_path):
-    """Renaming CRITICAL columns to supersets ('Evidence Anchor Note') defeats
-    substring membership — exact cell compare must fail it (round-2 P2)."""
     root = _mirror(tmp_path)
     def rename(t: str) -> str:
         idx = t.index("#### CRITICAL")
@@ -531,8 +494,6 @@ def test_m37_domain_advisory_disposition_restored(tmp_path):
 
 
 def test_m38_strength_anchor_bullet_gutted(tmp_path):
-    """Removing the strengths-anchor bullet from the delivered contract lets
-    sprint reviews emit unanchored positive findings (round-3 P1)."""
     root = _mirror(tmp_path)
     _edit(root, SCORING_AGENTS[1],
           lambda t: t.replace("- Every strength carries a typed Evidence Anchor too "
@@ -548,8 +509,6 @@ def test_m38_strength_anchor_bullet_gutted(tmp_path):
 
 
 def test_m39_response_template_bounded_again(tmp_path):
-    """Restoring the W1-W5 bound in the response template can drop W6+ author
-    responses (round-3 P1)."""
     root = _mirror(tmp_path)
     _edit(root, RESPONSE_TEMPLATE_REL,
           lambda t: t.replace("W1..Wn (every emitted weakness, unbounded — #574 A1)",
@@ -561,7 +520,6 @@ def test_m39_response_template_bounded_again(tmp_path):
 
 
 def test_m40_three_to_five_quota_caught(tmp_path):
-    """'three to five weaknesses' — a worded range quota — must fail (round-3 P2)."""
     root = _mirror(tmp_path)
     _edit(root, SCORING_AGENTS[3],
           lambda t: t.replace("### Weaknesses\n",
@@ -572,7 +530,6 @@ def test_m40_three_to_five_quota_caught(tmp_path):
 
 
 def test_m41_plus_form_quota_caught(tmp_path):
-    """'3+ weaknesses' must fail (round-3 P2)."""
     root = _mirror(tmp_path)
     _edit(root, SCORING_AGENTS[0],
           lambda t: t.replace("### Weaknesses\n",
@@ -583,8 +540,6 @@ def test_m41_plus_form_quota_caught(tmp_path):
 
 
 def test_m42_da_decoy_table_before_output_format(tmp_path):
-    """A correctly-shaped decoy CRITICAL table BEFORE ## Output Format must not
-    satisfy the column check when the real table loses its columns (round-3 P2)."""
     root = _mirror(tmp_path)
     def decoy(t: str) -> str:
         decoy_block = ("\n#### CRITICAL\n"
@@ -640,8 +595,6 @@ def test_m45_da_concession_bridge_removed(tmp_path):
 
 
 def test_m46_noun_first_quota_caught(tmp_path):
-    """'### Weaknesses (at least 3)' — noun-first heading quota — must fail
-    (round-4 P2)."""
     root = _mirror(tmp_path)
     _edit(root, SCORING_AGENTS[1],
           lambda t: t.replace("### Weaknesses\n", "### Weaknesses (at least 3)\n", 1))
@@ -651,8 +604,6 @@ def test_m46_noun_first_quota_caught(tmp_path):
 
 
 def test_m47_single_mirror_rebounded(tmp_path):
-    """Rebounding ONLY the R3 mirror (W1–W4, en dash) must fail even though R2
-    keeps the unbounded witness (round-4 P2)."""
     root = _mirror(tmp_path)
     def rebound_r3(t: str) -> str:
         idx = t.index("## Response to Reviewer 3")
@@ -717,7 +668,6 @@ def test_m51_schema6_strengths_destructured(tmp_path):
 
 
 def test_m52_direct_count_quota_caught(tmp_path):
-    """'List 3 weaknesses' — an imperative direct count — must fail (round-5 P2)."""
     root = _mirror(tmp_path)
     _edit(root, SCORING_AGENTS[0],
           lambda t: t.replace("### Weaknesses\n", "### Weaknesses\nList 3 weaknesses.\n", 1))
@@ -727,7 +677,6 @@ def test_m52_direct_count_quota_caught(tmp_path):
 
 
 def test_m53_maximum_quota_caught(tmp_path):
-    """'no more than 5 findings' — an upper bound — must fail (round-5 P2)."""
     root = _mirror(tmp_path)
     _edit(root, SCORING_AGENTS[1],
           lambda t: t.replace("### Weaknesses\n",
@@ -738,15 +687,13 @@ def test_m53_maximum_quota_caught(tmp_path):
 
 
 def test_m54_mirror_duplicated_and_deleted(tmp_path):
-    """Duplicating the unbounded witness in R2 while deleting it from R3 keeps
-    the file-wide count at 2 — the per-mirror check must still fail (round-5 P2)."""
     root = _mirror(tmp_path)
     w = "W1..Wn (every emitted weakness, unbounded — #574 A1)"
     def shuffle(t: str) -> str:
         r3 = t.index("## Response to Reviewer 3")
         head, tail = t[:r3], t[r3:]
-        head = head.replace(w, w + " / " + w, 1)   # R2 now carries it twice
-        tail = tail.replace(w, "all weaknesses", 1)  # R3 loses it
+        head = head.replace(w, w + " / " + w, 1)
+        tail = tail.replace(w, "all weaknesses", 1)
         return head + tail
     _edit(root, RESPONSE_TEMPLATE_REL, shuffle)
     code, err = _run2(root)
@@ -755,7 +702,6 @@ def test_m54_mirror_duplicated_and_deleted(tmp_path):
 
 
 def test_m55_wide_bounded_range_caught(tmp_path):
-    """'W1-W10' (multi-digit endpoint) must fail (round-5 P2)."""
     root = _mirror(tmp_path)
     _edit(root, RESPONSE_TEMPLATE_REL,
           lambda t: t.replace("W1..Wn (every emitted weakness, unbounded — #574 A1)",
@@ -766,9 +712,6 @@ def test_m55_wide_bounded_range_caught(tmp_path):
 
 
 def test_m56_schema6_row_migrated_to_schema7(tmp_path):
-    """Moving the confidence row OUT of Schema 6 (re-adding it under Schema 7)
-    keeps a file-wide search green — the Schema-6-scoped check must fail
-    (round-5 P2)."""
     root = _mirror(tmp_path)
     def migrate(t: str) -> str:
         row = next(l for l in t.splitlines() if l.startswith("| `confidence` | integer |"))
@@ -782,8 +725,6 @@ def test_m56_schema6_row_migrated_to_schema7(tmp_path):
 
 
 def test_m57_up_to_maximum_quota_caught(tmp_path):
-    """'Report up to five findings' — an accidental maximum — must fail
-    (round-6 P2)."""
     root = _mirror(tmp_path)
     _edit(root, SCORING_AGENTS[2],
           lambda t: t.replace("### Weaknesses\n",
@@ -794,8 +735,6 @@ def test_m57_up_to_maximum_quota_caught(tmp_path):
 
 
 def test_m58_legit_question_count_does_not_false_fire(tmp_path):
-    """'### Questions (2-4 items)' is a NON-finding count and must PASS —
-    the lint must not block legitimate prompt edits (round-6 P2)."""
     root = _mirror(tmp_path)
     _edit(root, SCORING_AGENTS[0],
           lambda t: t.replace("### Questions for Authors\n",
@@ -805,8 +744,6 @@ def test_m58_legit_question_count_does_not_false_fire(tmp_path):
 
 
 def test_m59_legit_between_prose_does_not_false_fire(tmp_path):
-    """'Distinguish between major and minor issues' is ordinary prose and must
-    PASS (round-6 P2)."""
     root = _mirror(tmp_path)
     _edit(root, SCORING_AGENTS[1],
           lambda t: t.replace("### Weaknesses\n",
@@ -827,8 +764,6 @@ def test_m60_subclaim_severity_inheritance_removed(tmp_path):
 
 
 def test_m61_cross_model_da_quota_restored(tmp_path):
-    """Restoring 'Find the 3 most serious weaknesses' in the cross-model DA
-    prompt must fail (round-7 P1)."""
     root = _mirror(tmp_path)
     _edit(root, XM_REL,
           lambda t: t.replace(
@@ -843,8 +778,6 @@ def test_m61_cross_model_da_quota_restored(tmp_path):
 
 
 def test_m62_synth_roadmap_severity_column_dropped(tmp_path):
-    """Dropping the Severity column from a roadmap table lets transported
-    metadata die in the working inventory (round-7 P1)."""
     root = _mirror(tmp_path)
     _edit(root, SYNTH_REL,
           lambda t: t.replace(
@@ -877,8 +810,6 @@ def test_m63_skill_unconditional_veto_restored(tmp_path):
 
 
 def test_m64_da_delivered_contract_weakened(tmp_path):
-    """Weakening the DA's delivered contract modality (require → may use) must
-    fail even though stronger rules survive in undelivered sections (round-7 P1)."""
     root = _mirror(tmp_path)
     _edit(root, DA_REL,
           lambda t: t.replace("CRITICAL/MAJOR require an adequate, applicable one",
@@ -889,7 +820,6 @@ def test_m64_da_delivered_contract_weakened(tmp_path):
 
 
 def test_m65_modifier_quota_caught(tmp_path):
-    """'Identify 3 major issues' — count + modifier + noun — must fail (round-7 P2)."""
     root = _mirror(tmp_path)
     _edit(root, SCORING_AGENTS[3],
           lambda t: t.replace("### Weaknesses\n",
@@ -900,8 +830,6 @@ def test_m65_modifier_quota_caught(tmp_path):
 
 
 def test_m66_scoring_points_do_not_false_fire(tmp_path):
-    """'Award at most 5 points for clarity' is scoring language, not a finding
-    quota — must PASS (round-7 P2)."""
     root = _mirror(tmp_path)
     _edit(root, SCORING_AGENTS[0],
           lambda t: t.replace("### Weaknesses\n",
@@ -911,7 +839,6 @@ def test_m66_scoring_points_do_not_false_fire(tmp_path):
 
 
 def test_m67_limit_cap_quota_caught(tmp_path):
-    """'Limit findings to five' / 'Cap weaknesses at 5' must fail (round-8 P2)."""
     for phrase in ("Limit findings to five.", "Cap weaknesses at 5."):
         root = _mirror(tmp_path / phrase[:4].strip().lower())
         _edit(root, SCORING_AGENTS[1],
@@ -922,8 +849,6 @@ def test_m67_limit_cap_quota_caught(tmp_path):
 
 
 def test_m68_schema7_severity_field_deleted(tmp_path):
-    """Deleting the Schema 7 RoadmapItem severity row breaks the machine
-    handoff of transported metadata (round-8 P1)."""
     root = _mirror(tmp_path)
     def drop(t: str) -> str:
         return "\n".join(l for l in t.splitlines()
@@ -935,8 +860,6 @@ def test_m68_schema7_severity_field_deleted(tmp_path):
 
 
 def test_m69_template_suggested_columns_dropped(tmp_path):
-    """The decision template's Suggested table losing its transported columns
-    must fail (round-8 P1: the template mirror, not only the synthesizer)."""
     root = _mirror(tmp_path)
     _edit(root, DECISION_TEMPLATE_REL,
           lambda t: t.replace(
@@ -959,8 +882,6 @@ def test_m70_standards_qualitative_base_rate_restored(tmp_path):
 
 
 def test_m71_schema7_anchor_row_deleted(tmp_path):
-    """Deleting the Schema 7 evidence_anchor row must fail — round-9 P1: a
-    severity-only witness left the other transported fields deletable."""
     root = _mirror(tmp_path)
     def drop(t: str) -> str:
         keep = []
@@ -981,8 +902,6 @@ def test_m71_schema7_anchor_row_deleted(tmp_path):
 
 
 def test_m72_xm_prompt_quota_added(tmp_path):
-    """A quota added to the cross-model DA prompt while the canonical
-    no-fixed-count sentence survives must fail (round-9 P2)."""
     root = _mirror(tmp_path)
     _edit(root, XM_REL,
           lambda t: t.replace("   - What the weakness is",
@@ -993,7 +912,6 @@ def test_m72_xm_prompt_quota_added(tmp_path):
 
 
 def test_m73_between_range_with_modifier_caught(tmp_path):
-    """'Provide between three and five major weaknesses' must fail (round-9 P2)."""
     root = _mirror(tmp_path)
     _edit(root, SCORING_AGENTS[0],
           lambda t: t.replace("### Weaknesses\n",
@@ -1004,8 +922,6 @@ def test_m73_between_range_with_modifier_caught(tmp_path):
 
 
 def test_m74_da_minor_confidence_dropped(tmp_path):
-    """The DA MINOR table losing its Confidence column must fail (round-9 P2:
-    a MINOR issue that becomes a Suggested Revision transports confidence)."""
     root = _mirror(tmp_path)
     def strip(t: str) -> str:
         return t.replace("| # | Dimension | Issue Description | Evidence Anchor | Confidence |\n"
@@ -1019,9 +935,6 @@ def test_m74_da_minor_confidence_dropped(tmp_path):
 
 
 def test_m75_top_n_quota_caught(tmp_path):
-    """'Report the top 3 weaknesses' — a fixed selection count — must fail
-    (round-10 P2: the exact retired cross-model wording class, now caught on
-    every scanned surface)."""
     root = _mirror(tmp_path)
     _edit(root, SCORING_AGENTS[2],
           lambda t: t.replace("### Weaknesses\n",
@@ -1047,8 +960,6 @@ def test_m76_field_analyst_register_softening_restored(tmp_path):
 
 
 def test_m77_schema7_semantics_rewritten(tmp_path):
-    """Rewriting a Schema 7 field's transport semantics (keeping the row) must
-    fail — row existence alone was fail-open (round-10 P2)."""
     root = _mirror(tmp_path)
     _edit(root, SCHEMAS_REL,
           lambda t: t.replace("Fallback provenance for `confidence` — the verbatim tag",
@@ -1059,8 +970,6 @@ def test_m77_schema7_semantics_rewritten(tmp_path):
 
 
 def test_m78_selection_verb_quota_caught(tmp_path):
-    """'Select three weaknesses' — a selection-verb direct count — must fail
-    (round-11 P2)."""
     root = _mirror(tmp_path)
     _edit(root, SCORING_AGENTS[1],
           lambda t: t.replace("### Weaknesses\n",
@@ -1082,7 +991,6 @@ def test_m29_calibration_bridge_removed(tmp_path):
     assert "external-evidence scope note" in err
 
 
-# --- P0-3 residue ---------------------------------------------------------------------
 
 def test_m19_skill_overlap_prohibition_restored(tmp_path):
     root = _mirror(tmp_path)
@@ -1095,7 +1003,6 @@ def test_m19_skill_overlap_prohibition_restored(tmp_path):
             or "overlap-prohibition regression" in err)
 
 
-# --- invocation error --------------------------------------------------------------
 
 def test_m20_missing_file_exits_2(tmp_path):
     root = _mirror(tmp_path)

@@ -1,15 +1,3 @@
-"""Unit tests for check_passport_reset_contract.py (ARS v3.6.3 lint).
-
-Enforces the contract: every text file that mentions the env-flag token
-`ARS_PASSPORT_RESET` must co-locate a reference to the protocol-doc stem
-`passport_as_reset_boundary` so readers can follow the flag to the spec.
-
-The protocol doc itself (`academic-pipeline/references/passport_as_reset_boundary.md`)
-is exempt from needing a self-reference.
-
-Also enforces: `pending_decision.options[]` must have unique `value` fields within
-each options array.
-"""
 from __future__ import annotations
 
 import unittest
@@ -23,7 +11,6 @@ SCRIPT = Path(__file__).resolve().parent / "check_passport_reset_contract.py"
 
 
 def _write(root: Path, rel_path: str, content: str) -> Path:
-    """Create a text file at root/rel_path with UTF-8 content, parents auto-made."""
     path = root / rel_path
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(content, encoding="utf-8")
@@ -88,7 +75,6 @@ class TestPassportResetContractLint(unittest.TestCase):
             _write(root, "some_doc.md", "Set ARS_PASSPORT_RESET=1 to enable the flag.\n")
             result = run_script(SCRIPT, "--root", str(root))
             self.assertEqual(result.returncode, 1, msg=result.stdout + result.stderr)
-            # Diagnostic should name the required protocol-doc stem.
             combined = result.stdout + result.stderr
             self.assertIn("passport_as_reset_boundary", combined)
 
@@ -107,7 +93,6 @@ class TestPassportResetContractLint(unittest.TestCase):
     def test_protocol_doc_itself_passes_without_self_reference(self):
         with TemporaryDirectory() as td:
             root = Path(td)
-            # The protocol doc IS the reference — it does not need to link to itself.
             _write(
                 root,
                 "academic-pipeline/references/passport_as_reset_boundary.md",
@@ -142,13 +127,10 @@ class TestPassportResetContractLint(unittest.TestCase):
             blob = root / "blob.bin"
             blob.write_bytes(b"\x00\x01\x02ARS_PASSPORT_RESET\x03\x04\xff\xfe")
             result = run_script(SCRIPT, "--root", str(root))
-            # Binary bytes (0xff, 0xfe, null) fail UTF-8 decode; the lint must
-            # skip silently — returncode 0 — while never crashing.
             self.assertNotIn("Traceback", result.stderr)
             self.assertEqual(result.returncode, 0, msg=result.stdout + result.stderr)
 
     def test_detects_duplicate_option_values_in_pending_decision(self):
-        """Duplicate value within one options array must produce a violation."""
         with TemporaryDirectory() as td:
             root = Path(td)
             path = _write(root, "shared/handoff_schemas.md", _DUPLICATE_VALUE_MD)
@@ -161,7 +143,6 @@ class TestPassportResetContractLint(unittest.TestCase):
             self.assertIn("revise", combined)
 
     def test_unique_option_values_pass(self):
-        """Unique values in options array must produce no violations."""
         with TemporaryDirectory() as td:
             root = Path(td)
             _write(root, "shared/handoff_schemas.md", _UNIQUE_VALUE_MD)
@@ -173,7 +154,6 @@ class TestPassportResetContractLint(unittest.TestCase):
             )
 
     def test_triple_duplicate_reports_one_per_value(self):
-        """Three options sharing a single value still produce one violation entry."""
         triple_md = (
             "```yaml\n"
             "reset_boundary:\n"
@@ -199,24 +179,20 @@ class TestPassportResetContractLint(unittest.TestCase):
             root = Path(td)
             _write(root, "shared/handoff_schemas.md", triple_md)
             violations = scan_duplicate_option_values(root)
-            # One violation per unique duplicate value, not one per extra occurrence.
             self.assertEqual(len(violations), 1, msg=violations)
             self.assertIn("c5d3e9f8a1b2", violations[0])
             self.assertIn("revise", violations[0])
 
     def test_multiple_pending_decision_blocks_independent(self):
-        """Two fenced yaml blocks in one file are evaluated independently."""
         multi_block_md = _UNIQUE_VALUE_MD + "\n\nAnother example:\n\n" + _DUPLICATE_VALUE_MD
         with TemporaryDirectory() as td:
             root = Path(td)
             _write(root, "shared/handoff_schemas.md", multi_block_md)
             violations = scan_duplicate_option_values(root)
-            # First block clean, second block dup. Must catch only the second.
             self.assertEqual(len(violations), 1, msg=violations)
             self.assertIn("revise", violations[0])
 
     def test_yml_extension_and_crlf_fence(self):
-        """Fence variants `yml` and CRLF line endings must still be parsed."""
         yml_crlf_md = (
             "Intro prose.\r\n\r\n"
             "```yml  \r\n"

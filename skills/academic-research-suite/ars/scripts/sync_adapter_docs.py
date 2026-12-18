@@ -1,20 +1,4 @@
 #!/usr/bin/env python3
-"""sync_adapter_docs: keep academic-pipeline/references/adapters/overview.md
-field tables in lockstep with literature_corpus_entry.schema.json.
-
-Markers in overview.md:
-  <!-- GENERATED:LITERATURE_CORPUS_REQUIRED:START -->  ... auto ...  <!-- GENERATED:LITERATURE_CORPUS_REQUIRED:END -->
-  <!-- GENERATED:LITERATURE_CORPUS_OPTIONAL:START -->  ... auto ...  <!-- GENERATED:LITERATURE_CORPUS_OPTIONAL:END -->
-
-Modes:
-  sync_adapter_docs.py           # rewrite the marked regions in place
-  sync_adapter_docs.py --check   # fail if rewrite would change anything
-
-Exit codes:
-  0 — no drift (or rewrote successfully without --check)
-  1 — drift detected under --check
-  2 — invocation error (schema or target missing)
-"""
 from __future__ import annotations
 import argparse
 import json
@@ -35,10 +19,6 @@ MARKERS = {
 def _short_type(prop_def: dict) -> str:
     t = prop_def.get("type")
     if isinstance(t, list):
-        # Markdown-table cells are pipe-delimited, so a JSON Schema
-        # union type rendered as `null | string` would split into extra
-        # columns. Escape the separator with `\|` so GitHub renders it
-        # as a literal pipe inside the cell.
         return r" \| ".join(sorted(x for x in t if x))
     if t:
         return t

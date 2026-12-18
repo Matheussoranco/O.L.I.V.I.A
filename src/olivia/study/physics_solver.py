@@ -1,9 +1,3 @@
-"""Deterministic introductory physics solver using CODATA constants and SI unit conversion.
-
-Covers constant-acceleration kinematics, free fall under standard gravity, kinetic energy,
-Newton's second law, photon energy–wavelength–frequency relations, and simple pendulums.
-Abstains cleanly (returns ``None``) whenever required quantities are missing or ambiguous.
-"""
 
 from __future__ import annotations
 
@@ -58,7 +52,6 @@ def _step(steps: list[SolutionStep], description: str, result: str = "") -> None
 
 def _canonical_unit_token(raw: str) -> str:
     cleaned = raw.strip().replace("²", "^2")
-    # Preserve exact case for eV, kJ, J, N, kN, Hz, etc.
     lower_map = {
         "ev": "eV",
         "kev": "keV",
@@ -111,7 +104,6 @@ def _solve_photon(
         return None
     h = _const("h")
     c = _const("c")
-    # Energy -> wavelength
     if "wavelength" in low and _DIM_ENERGY in qty:
         e_j, raw_val, raw_unit = qty[_DIM_ENERGY][0]
         if e_j <= 0:
@@ -134,7 +126,6 @@ def _solve_photon(
             method="physics",
             confidence=0.95,
         )
-    # Wavelength -> energy
     if "energy" in low and _DIM_LENGTH in qty:
         lam_m, raw_val, raw_unit = qty[_DIM_LENGTH][0]
         if lam_m <= 0:
@@ -157,7 +148,6 @@ def _solve_photon(
             method="physics",
             confidence=0.95,
         )
-    # Frequency -> energy
     if "energy" in low and _DIM_FREQ in qty:
         freq_hz, raw_val, raw_unit = qty[_DIM_FREQ][0]
         if freq_hz <= 0:
@@ -331,14 +321,11 @@ def _solve_free_fall(
         return None
 
     givens_clause, q_clause_raw = _split_givens_and_question(problem)
-    # Never answer yes/no or threshold questions (e.g. "Does it reach 10 m/s?") with a raw speed.
     if _BOOL_OR_THRESHOLD_Q_RE.search(q_clause_raw):
         return None
-    # A velocity mentioned inside the question clause is a target/threshold, not v₀ -> abstain.
     if _DIM_VELOCITY in _extract_quantities(q_clause_raw):
         return None
 
-    # Bind nonzero initial velocity strictly to an explicit initial condition in the givens clause.
     v0_ms = 0.0
     v0_desc = "from rest"
     if _DIM_VELOCITY in qty:
@@ -431,7 +418,6 @@ def _question_clause(problem: str) -> str:
             re.IGNORECASE,
         ):
             return clause
-    # Single-sentence comma-separated fallback: e.g. "... for 4 s, find its displacement"
     parts = [p.strip() for p in problem.split(",") if p.strip()]
     for part in reversed(parts):
         if re.search(
@@ -485,7 +471,6 @@ def _solve_kinematics(
     if asked is None:
         return None
 
-    # Braking/decelerating body cannot reverse past rest; abstain if t > stop time.
     if decelerating and v0 > 0 and effective_a < 0:
         v_end = v0 + effective_a * t_s
         if v_end < -1e-12:
@@ -545,7 +530,6 @@ def _solve_kinematics(
 
 
 def solve_physics_problem(problem: str) -> WorkedSolution | None:
-    """Try deterministic introductory physics solvers; return ``None`` if no rule applies."""
     qty = _extract_quantities(problem)
     if not qty:
         return None

@@ -1,26 +1,4 @@
 #!/usr/bin/env python3
-"""§7 freshness checker for the #655 claim-standing probe (gate 13).
-
-The probe identity binds the exact claim text, consent receipt, query plan,
-adapter registry, candidate ledger, and stance configuration. This checker
-compares a probe's persisted artifacts against the current registry claim
-text (and, opt-in, the currently declared discovery adapters) and reports a
-closed stale-reason list plus an explicit statement of which bindings were
-and were not assessed — a claim-text-only comparison never presents itself
-as a complete freshness assessment. A stale result remains inspectable but
-must not be presented as current; re-running after new consent creates a
-new probe id and never overwrites the prior ledger.
-
-The record-side comparison consumes the runner's single identity authority
-(`claim_standing_stance_runner.expected_identity`), so a new §7 binding
-added there extends this checker automatically. A stance record can only be
-assessed together with its candidate ledger. Artifact semantics (schema and
-deep replay) belong to `validate_stance_record` and the ledger validator
-and are reported as unassessed here. The checker is read-only and
-deterministic: no network, no model call, no input mutation, no file
-output. Corruption (a self-digest that does not replay) is an assessment
-error, never a silent verdict.
-"""
 from __future__ import annotations
 
 import argparse
@@ -33,7 +11,7 @@ try:
     from scripts import build_claim_standing_candidate_ledger as substrate
     from scripts import claim_standing_discovery as discovery
     from scripts import claim_standing_stance_runner as runner
-except ImportError:  # direct script execution
+except ImportError:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     import build_claim_standing_candidate_ledger as substrate  # noqa: E402
     import claim_standing_discovery as discovery  # noqa: E402
@@ -72,7 +50,7 @@ PRESENTATION_RULE = (
 
 
 class FreshnessError(Exception):
-    """The probe artifacts cannot be assessed (malformed or corrupt)."""
+    pass
 
 
 def _require(condition: bool, message: str) -> None:
@@ -107,7 +85,6 @@ def assess_freshness(
     stance_record: dict[str, Any] | None = None,
     runtime_check: bool = False,
 ) -> dict[str, Any]:
-    """Compare probe artifacts against the current claim text and each other."""
     _require(isinstance(plan, dict), "query plan must be an object")
     _require(isinstance(current_claim_text, str), "current claim text required")
     try:

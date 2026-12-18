@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Tests for Crossref client per deep-research/references/crossref_api_protocol.md."""
 from __future__ import annotations
 
 import json
@@ -10,7 +9,6 @@ import pytest
 
 
 def test_title_search_match_at_threshold(monkeypatch):
-    """0.70 similarity threshold matches like S2/OpenAlex."""
     from crossref_client import CrossrefClient
 
     mock_response = MagicMock()
@@ -30,12 +28,10 @@ def test_title_search_match_at_threshold(monkeypatch):
         result = client.title_search("Attention Is All You Need")
 
     assert result is not None
-    # Result should be the candidate dict from items list.
     assert result["title"] == ["Attention Is All You Need"]
 
 
 def test_title_search_no_match_below_threshold(monkeypatch):
-    """No match if best candidate similarity < 0.70."""
     from crossref_client import CrossrefClient
 
     mock_response = MagicMock()
@@ -55,7 +51,6 @@ def test_title_search_no_match_below_threshold(monkeypatch):
 
 
 def test_doi_lookup_with_title_cross_check(monkeypatch):
-    """DOI hit MUST pass Levenshtein 0.70 title cross-check (DOI_MISMATCH)."""
     from crossref_client import CrossrefClient
 
     mock_response = MagicMock()
@@ -75,11 +70,10 @@ def test_doi_lookup_with_title_cross_check(monkeypatch):
             expected_title="Attention Is All You Need",
         )
 
-    assert result is None  # DOI_MISMATCH
+    assert result is None
 
 
 def test_doi_lookup_with_matching_title(monkeypatch):
-    """DOI hit + matching title -> success."""
     from crossref_client import CrossrefClient
 
     mock_response = MagicMock()
@@ -104,7 +98,6 @@ def test_doi_lookup_with_matching_title(monkeypatch):
 
 
 def test_429_triggers_2s_backoff_3_retries(monkeypatch):
-    """Per protocol: 429 -> 2s backoff x 3 retries -> raise CrossrefUnavailable."""
     from crossref_client import CrossrefClient, CrossrefUnavailable
 
     call_count = [0]
@@ -129,7 +122,6 @@ def test_429_triggers_2s_backoff_3_retries(monkeypatch):
 
 
 def test_5xx_skips_immediately(monkeypatch):
-    """Per protocol: 5xx -> no retry, raise CrossrefUnavailable. Assert call_count == 1."""
     from crossref_client import CrossrefClient, CrossrefUnavailable
 
     call_count = [0]
@@ -149,7 +141,6 @@ def test_5xx_skips_immediately(monkeypatch):
 
 
 def test_doi_404_treated_as_miss_not_unavailable(monkeypatch):
-    """DOI not indexed in Crossref (404) -> return None (miss), not raise CrossrefUnavailable."""
     from crossref_client import CrossrefClient, CrossrefUnavailable
 
     def mock_urlopen(*args, **kwargs):
@@ -169,12 +160,9 @@ def test_doi_404_treated_as_miss_not_unavailable(monkeypatch):
 
 
 def test_title_search_prefers_matching_year(monkeypatch):
-    """Two candidates same title - year-match wins via 0.05 score bonus."""
     from crossref_client import CrossrefClient
 
     mock_response = MagicMock()
-    # Crossref year is nested: typically under `published-print` or `issued`.
-    # Use `issued.date-parts[0][0]` for the year value (standard Crossref shape).
     mock_response.read.return_value = json.dumps({
         "message": {
             "items": [
@@ -201,13 +189,11 @@ def test_title_search_prefers_matching_year(monkeypatch):
 
 
 def test_polite_pool_email_in_user_agent(monkeypatch):
-    """CROSSREF_POLITE_EMAIL adds 'mailto:...' to User-Agent header (NOT query param)."""
     from crossref_client import CrossrefClient
 
     captured_headers = []
 
     def mock_urlopen(req, *args, **kwargs):
-        # urllib.request.Request stores headers; access via get_header (case-insensitive)
         ua = req.get_header("User-agent") or ""
         captured_headers.append(ua)
         mock_response = MagicMock()
@@ -225,14 +211,9 @@ def test_polite_pool_email_in_user_agent(monkeypatch):
     assert any("mailto:test@example.com" in ua for ua in captured_headers)
 
 
-# ---------- v3.9.1: #129 response-read failure wrapping (Crossref) ----------
 
 
 def test_oserror_during_read_raises_unavailable(monkeypatch):
-    """urlopen succeeds, but resp.read() raises OSError (socket drop / timeout
-    mid-stream). Per v3.9.0 spec §3.7 degradation contract, this MUST be
-    translated to CrossrefUnavailable so migrate_literature_corpus_to_v3_9_0
-    omits crossref_unmatched instead of aborting the whole backfill."""
     from crossref_client import CrossrefClient, CrossrefUnavailable
 
     mock_response = MagicMock()
@@ -247,8 +228,6 @@ def test_oserror_during_read_raises_unavailable(monkeypatch):
 
 
 def test_invalid_utf8_body_raises_unavailable(monkeypatch):
-    """resp.read() returns bytes that aren't valid UTF-8. Per v3.9.0 spec §3.7,
-    translate to CrossrefUnavailable not bubble UnicodeDecodeError."""
     from crossref_client import CrossrefClient, CrossrefUnavailable
 
     mock_response = MagicMock()
@@ -263,9 +242,6 @@ def test_invalid_utf8_body_raises_unavailable(monkeypatch):
 
 
 def test_invalid_json_body_raises_unavailable(monkeypatch):
-    """resp.read() returns valid utf-8 but not valid JSON (truncated body /
-    HTML error page). Per v3.9.0 spec §3.7, translate to CrossrefUnavailable
-    not bubble JSONDecodeError."""
     from crossref_client import CrossrefClient, CrossrefUnavailable
 
     mock_response = MagicMock()
@@ -280,9 +256,6 @@ def test_invalid_json_body_raises_unavailable(monkeypatch):
 
 
 def test_truncated_read_raises_unavailable(monkeypatch):
-    """http.client.IncompleteRead = mid-stream socket drop (200 + truncated
-    body). Inherits HTTPException not OSError. v3.9.1 codex R1 P2 — symmetric
-    to OpenAlex client."""
     import http.client
 
     from crossref_client import CrossrefClient, CrossrefUnavailable
@@ -301,9 +274,6 @@ def test_truncated_read_raises_unavailable(monkeypatch):
 
 
 def test_throttle_uses_monotonic_clock(monkeypatch):
-    """time.monotonic for elapsed measurement (NTP-safe). time.time can
-    go backward on NTP adjustments, breaking elapsed calculation.
-    Aligns OA/CR with semantic_scholar_client.py (#128 §6)."""
     from crossref_client import CrossrefClient
 
     monotonic_calls = []
@@ -321,9 +291,7 @@ def test_throttle_uses_monotonic_clock(monkeypatch):
     monkeypatch.setattr("crossref_client.time.time", fake_time)
 
     client = CrossrefClient()
-    # Initial state: no prior request — _throttle short-circuits.
     client._throttle()
-    # Set anchor, then check throttle uses monotonic, not time.time.
     client._last_request_at = 90.0
     client._throttle()
 
@@ -332,7 +300,6 @@ def test_throttle_uses_monotonic_clock(monkeypatch):
 
 
 def test_doi_lookup_quotes_doi_path_segment(monkeypatch):
-    """DOI lookup must encode path separators/query markers before urlopen."""
     from crossref_client import CrossrefClient
 
     captured_urls = []
@@ -378,9 +345,6 @@ def test_rejects_non_crossref_api_url_before_urlopen(monkeypatch):
 
 
 def test_refusal_message_never_carries_mailto(monkeypatch):
-    """The non-Crossref-URL refusal strips the query string so the polite-pool
-    mailto (an email address) never lands in raised-exception text / logs
-    (#495; mirrors openalex_client.py)."""
     import crossref_client
     from crossref_client import CrossrefClient, CrossrefUnavailable
 
@@ -393,16 +357,9 @@ def test_refusal_message_never_carries_mailto(monkeypatch):
     assert "secret@example.com" not in str(excinfo.value)
 
 
-# ---------------------------------------------------------------------------
-# CJK title matching (#431 repair) — integration through the real client.
-#
-# The shared helpers were ASCII-centric, so a Chinese title that an index serves
-# in a different-but-legitimate typesetting reduced to DOI_MISMATCH (DOI path)
-# or unresolvable (title path) — the same state a fabricated citation produces.
-# ---------------------------------------------------------------------------
 
 _CN_CITED = "基于ProEXC的宫颈癌筛查研究"
-_CN_AS_INDEXED = "基于ＰｒｏＥＸＣ的宫颈癌筛查研究。"  # fullwidth latin + terminal 。
+_CN_AS_INDEXED = "基于ＰｒｏＥＸＣ的宫颈癌筛查研究。"
 _CN_UNRELATED = "基于液基细胞学的宫颈癌筛查研究"
 
 
@@ -415,9 +372,6 @@ def _crossref_response(payload):
 
 
 def test_doi_lookup_accepts_legitimate_cjk_typesetting_variant():
-    """A correct DOI whose indexed title uses fullwidth Latin must NOT reduce to
-    DOI_MISMATCH. This path gates on the ratio alone, which measured 0.625 for
-    this pair before the repair."""
     from crossref_client import CrossrefClient
 
     response = _crossref_response({"message": {"title": [_CN_AS_INDEXED], "DOI": "10.1000/cn.1"}})
@@ -429,8 +383,6 @@ def test_doi_lookup_accepts_legitimate_cjk_typesetting_variant():
 
 
 def test_doi_lookup_still_rejects_a_different_cjk_paper():
-    """The guard: Han overlap alone (0.510 measured) must never promote a
-    genuinely different paper."""
     from crossref_client import CrossrefClient
 
     response = _crossref_response({"message": {"title": [_CN_UNRELATED], "DOI": "10.1000/cn.2"}})
@@ -441,9 +393,6 @@ def test_doi_lookup_still_rejects_a_different_cjk_paper():
 
 
 def test_title_search_matches_legitimate_cjk_typesetting_variant():
-    """The title-fallback path requires ratio AND exact-normalized equality;
-    before the repair a legitimate variant failed both and fell to
-    `unresolvable`."""
     from crossref_client import CrossrefClient
 
     response = _crossref_response(
@@ -469,8 +418,6 @@ def test_title_search_still_rejects_a_different_cjk_paper():
 
 
 def test_title_search_does_not_match_a_cross_script_shadow_title():
-    """An English shadow title is not chimeric-citation evidence and is not a
-    match either: there is no translation oracle in this client."""
     from crossref_client import CrossrefClient
 
     response = _crossref_response(

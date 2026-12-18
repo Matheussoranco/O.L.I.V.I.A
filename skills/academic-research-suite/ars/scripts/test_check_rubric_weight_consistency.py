@@ -1,4 +1,3 @@
-"""Compatibility tests for the retired rubric-weight checker filename."""
 from __future__ import annotations
 
 import subprocess

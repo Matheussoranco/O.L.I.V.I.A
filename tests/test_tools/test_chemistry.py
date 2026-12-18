@@ -1,4 +1,3 @@
-"""Chemistry — formula parsing, molar mass, and exact equation balancing."""
 
 from __future__ import annotations
 
@@ -17,7 +16,6 @@ def test_parse_formula_handles_groups_and_hydrates():
     assert chemistry.parse_formula("H2O") == {"H": 2, "O": 1}
     assert chemistry.parse_formula("Ca(OH)2") == {"Ca": 1, "O": 2, "H": 2}
     assert chemistry.parse_formula("Fe2(SO4)3") == {"Fe": 2, "S": 3, "O": 12}
-    # Hydrate via both the middle dot and the ASCII period.
     assert chemistry.parse_formula("CuSO4·5H2O") == {"Cu": 1, "S": 1, "O": 9, "H": 10}
     assert chemistry.parse_formula("CuSO4.5H2O") == chemistry.parse_formula("CuSO4·5H2O")
 
@@ -25,7 +23,7 @@ def test_parse_formula_handles_groups_and_hydrates():
 def test_parse_formula_rejects_nonsense():
     assert chemistry.parse_formula("water") is None
     assert chemistry.parse_formula("Xx2") is None
-    assert chemistry.parse_formula("Ca(OH2") is None  # unbalanced paren
+    assert chemistry.parse_formula("Ca(OH2") is None
 
 
 def test_molar_mass_and_breakdown():
@@ -65,5 +63,5 @@ def test_balance_accepts_equilibrium_arrows():
 
 
 def test_balance_reports_failure_cleanly():
-    assert chemistry.balance_equation("H2 + O2")["ok"] is False  # no arrow
-    assert chemistry.balance_equation("Na -> Cl")["ok"] is False  # unbalanceable
+    assert chemistry.balance_equation("H2 + O2")["ok"] is False
+    assert chemistry.balance_equation("Na -> Cl")["ok"] is False

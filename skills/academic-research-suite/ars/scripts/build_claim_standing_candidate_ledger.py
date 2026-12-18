@@ -1,11 +1,4 @@
 #!/usr/bin/env python3
-"""Build or replay-validate the offline #655 Track A candidate ledger.
-
-The runtime consumes only explicitly named local JSON files containing a frozen
-query plan and already-returned synthetic or externally supplied retrieval
-records.  It has no discovery adapter, transport, model, stance classifier,
-renderer, ambient clock, retry, or overwrite path.
-"""
 
 from __future__ import annotations
 
@@ -58,10 +51,6 @@ MAX_SELECTED = 40
 EXPLICIT_LOCAL_EXPORT_BOUNDARY = (
     "One local candidate-ledger export to the operator-named output path is authorized."
 )
-# Complete family of artifacts derivable from one consented
-# authorized_output_path ("" = the candidate ledger at the path itself).
-# Consumed by the consent surface disclosure and pinned to each owning
-# module's suffix constant by test.
 ARTIFACT_SUFFIXES = {
     "candidate_ledger": "",
     "query_plan": ".query-plan.json",
@@ -106,7 +95,7 @@ _DOI_BODY_RE = re.compile(r"^10\.[0-9]{4,9}/(.+)$")
 
 
 class LedgerError(ValueError):
-    """A closed #655 Track A invariant failed."""
+    pass
 
 
 class DuplicateKeyError(ValueError):
@@ -142,7 +131,6 @@ def validate_schema(value: Any, filename: str, label: str) -> None:
     try:
         validator = _VALIDATOR_CACHE.get(filename)
         if validator is None:
-            # Schema files are read-only within a process; meta-validate once.
             schema = load_json(SCHEMA_DIR / filename)
             Draft202012Validator.check_schema(schema)
             validator = Draft202012Validator(schema)
@@ -195,7 +183,6 @@ def plan_schema_filename(plan: dict[str, Any]) -> str:
 
 
 def consentable_plan_projection(plan: dict[str, Any]) -> dict[str, Any]:
-    """Return every plan field whose use requires the named consent receipt."""
 
     projection = {
         "schema_version": plan["schema_version"],
@@ -219,7 +206,6 @@ def consentable_plan_projection(plan: dict[str, Any]) -> dict[str, Any]:
 def relevance_assessment_input_projection(
     plan: dict[str, Any], hit: dict[str, Any], assessment: dict[str, Any]
 ) -> dict[str, Any]:
-    """Return the exact claim, candidate, and assessor contract seen at relevance."""
 
     claim = plan["claim"]
     return {
@@ -246,7 +232,6 @@ def relevance_assessment_input_projection(
 
 
 def render_relevance_prompt(projection: dict[str, Any]) -> str:
-    """Render the only prompt bytes bound by a Track A relevance row."""
 
     return (
         "Assess topical relevance only. Do not infer stance, credibility, consensus, "
@@ -267,13 +252,6 @@ def exact_claim_query(claim_text: str) -> str:
 
 
 def has_visible_semantic_text(value: Any, *, allow_symbols: bool) -> bool:
-    """Return whether NFKC text has a visible semantic base character.
-
-    Surrogates are rejected anywhere. Unicode control/format/separator-only,
-    combining-mark-only, whitespace-only, and punctuation-only strings are not
-    semantic text. Narrative fields may opt into a symbol as the visible base;
-    provider identifiers and author names require a letter or number.
-    """
 
     if not isinstance(value, str):
         return False
@@ -961,8 +939,6 @@ def build_ledger(plan: dict[str, Any], retained: dict[str, Any]) -> dict[str, An
     eligible.sort(key=lambda row: row["raw_hit_id"])
     ids = [row["raw_hit_id"] for row in eligible]
     _, (find, union) = _union_find(ids)
-    # Strong relations are applied first. They may intentionally preserve an
-    # explicit provider relation even when provider DOI metadata disagrees.
     for left, right in combinations(eligible, 2):
         left_id, right_id = left["raw_hit_id"], right["raw_hit_id"]
         left_doi, right_doi = normalize_doi(left["doi"]), normalize_doi(right["doi"])
@@ -1007,9 +983,6 @@ def build_ledger(plan: dict[str, Any], retained: dict[str, Any]) -> dict[str, An
             for root in roots[1:]:
                 union(roots[0], root)
         else:
-            # A metadata-only record that weakly matches two distinct DOI
-            # components is ambiguous. Keep it separate rather than allowing
-            # transitive union to bridge the DOI families.
             no_doi_roots = [root for root in roots if not root_dois[root]]
             for root in no_doi_roots[1:]:
                 union(no_doi_roots[0], root)
@@ -1156,7 +1129,6 @@ def write_new_ledger(path: Path, value: dict[str, Any]) -> None:
 
 
 def authorized_export_path(plan: dict[str, Any], suffix: str) -> Path:
-    """The only writable path for a consent-derived artifact of this probe."""
     authorized = plan["consent"]["authorized_output_path"]
     if not isinstance(authorized, str) or not authorized:
         raise LedgerError(
@@ -1174,7 +1146,6 @@ def authorized_export_path(plan: dict[str, Any], suffix: str) -> Path:
 def require_export_consent(
     plan: dict[str, Any], output: Path, suffix: str
 ) -> Path:
-    """Fail closed unless the hash-bound consent authorizes exactly `output`."""
     if plan["consent"]["local_persistence"] != "explicit_local_export":
         raise LedgerError(
             "consent does not say explicit_local_export: refusing to create "

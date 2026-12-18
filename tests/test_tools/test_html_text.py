@@ -1,8 +1,3 @@
-"""#34: text ingestion must be linear and must not crash on untrusted input.
-
-The hostile cases run in a child process with a hard timeout, so a regression
-fails in seconds instead of hanging the suite.
-"""
 
 from __future__ import annotations
 
@@ -31,7 +26,7 @@ def _words(markup: str) -> list[str]:
         ("x &amp; y &lt; z &#65; &#x42; &nbsp;end", ["x", "&", "y", "<", "z", "A", "B", "end"]),
         ("<!DOCTYPE html><?xml v?><p>t</p>", ["t"]),
         ("a <!-- hidden <p> --> b", ["a", "b"]),
-        ("wo<!-- split -->rd", ["word"]),  # a comment is not whitespace
+        ("wo<!-- split -->rd", ["word"]),
         ("a <!--> b <!---> c", ["a", "b", "c"]),
         ("<![CDATA[ gone ]]>kept", ["kept"]),
         ("<a title=\"x > y\" data-k='>'>link</a>", ["link"]),
@@ -84,7 +79,6 @@ def test_padded_but_valid_reference_still_decodes():
     assert _words("&#000000000065;") == ["A"]
 
 
-# Differential check on well-formed documents, where html.parser is the oracle
 
 
 class _Oracle(HTMLParser):
@@ -162,7 +156,6 @@ def test_random_garbage_never_raises(seed):
     assert isinstance(html_to_text(markup), str)
 
 
-# Both callers, and the text clean-up that follows them
 
 
 class _Response:

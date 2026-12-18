@@ -9,7 +9,7 @@ import re
 import sys
 from pathlib import Path
 
-if __package__:  # Package import in tests.
+if __package__:
     from ._markdown_lint_util import (
         NON_RELATIVE_LINK_PREFIXES,
         extract_link_targets,
@@ -72,16 +72,6 @@ def entry_path(rel_path: str) -> str:
 
 
 def codex_external_skill_names() -> frozenset[str]:
-    """Return separately sourced skills that are outside this suite's spec.
-
-    The Codex package co-locates ``experiment-agent`` under the vendored ARS
-    root, but tracks it as a separate source repository with its own version
-    contract. New workflows from the canonical ARS source remain discoverable;
-    only one-segment entries owned exclusively by another declared source are
-    excluded. Ambiguous ownership fails closed: it records a manifest error and
-    leaves the path in the suite inventory so version checks cannot be silently
-    disabled by a conflicting source declaration.
-    """
     manifest = codex_manifest()
     if manifest.get("generated_for") != "codex":
         return frozenset()
@@ -227,18 +217,7 @@ def check_claude_md() -> None:
         expect_absent(rel_path, forbidden)
 
 
-# Every top-level skill carries the same frontmatter (`version` / `last_updated`) +
-# Version-Info-table (`| Skill Version |` / `| Last Updated |`) pair. Pre-#377 only
-# the reviewer was policed. Derived from disk (#809) rather than hand-listed, so a
-# new skill directory is policed the moment it exists; check_skill_inventory_parity.py
-# pins that the on-disk set matches every surface that advertises it.
 def _skill_version_paths() -> tuple[str, ...]:
-    """Read ROOT at call time and retain the entry filename found on disk.
-
-    Tests replace ``ROOT`` with upstream-style ``SKILL.md`` fixture trees, while
-    the Codex package exposes the same entries as ``WORKFLOW.md``. Returning the
-    actual relative path keeps both distributions on the same dynamic inventory.
-    """
     external = codex_external_skill_names()
     return tuple(
         skill_md.relative_to(ROOT).as_posix()
@@ -246,14 +225,10 @@ def _skill_version_paths() -> tuple[str, ...]:
         if skill_md.parent.name not in external
     )
 
-# The single skill whose `version` tracks the suite version. The other three move independently,
-# so only this one's date is sanity-checked against the release (CHANGELOG) in #377(b).
 _SUITE_SKILL_PATH = "academic-pipeline/SKILL.md"
 
 
 def _parse_skill_version_block(rel_path: str) -> tuple[str, str, str, str] | None:
-    """Return (frontmatter_version, frontmatter_last_updated, table_version, table_last_updated)
-    for a SKILL.md, or None (after recording an error) if any surface is unparseable."""
     text = read(rel_path)
     frontmatter_match = re.search(
         r'metadata:\s*[\s\S]*?\n\s+version:\s"([^"]+)"\n\s+last_updated:\s"([^"]+)"',
@@ -279,8 +254,6 @@ def _parse_skill_version_block(rel_path: str) -> tuple[str, str, str, str] | Non
 
 
 def check_skill_version_blocks() -> None:
-    """#377(a): for ALL FOUR SKILL.md, the frontmatter version/last_updated must match the
-    Version-Info-table rows (an internal per-file consistency check)."""
     for rel_path in _skill_version_paths():
         parsed = _parse_skill_version_block(rel_path)
         if parsed is None:
@@ -297,26 +270,11 @@ def check_skill_version_blocks() -> None:
 
 
 def _latest_changelog_date() -> str | None:
-    """Parse the date of the latest release entry in CHANGELOG.md. The file follows
-    Keep-a-Changelog convention — entries are reverse-chronological under a leading
-    dateless `## [Unreleased]` header — so the FIRST date-bearing
-    `## [X.Y.Z] - YYYY-MM-DD` header is the latest release. `## [Unreleased]` carries no
-    `- YYYY-MM-DD` suffix and so never matches this date-bearing pattern."""
     match = re.search(rf"^## \[{_VERSION}\] - (\d{{4}}-\d{{2}}-\d{{2}})", read("CHANGELOG.md"), re.M)
     return match.group(1) if match else None
 
 
 def check_suite_skill_date_sanity() -> None:
-    """#377(b): the suite-tracking skill's `last_updated` must NOT predate the latest CHANGELOG
-    entry date — a release that bumps the suite version but forgets the date fails here.
-
-    Scope is deliberately narrow: only `academic-pipeline/SKILL.md` (the suite-tracking skill) is
-    date-checked. `academic-paper` / `academic-paper-reviewer` / `deep-research` version
-    independently and legitimately keep their own earlier last-change dates, so forcing
-    release-date alignment on them would be wrong (#377 out-of-scope)."""
-    # check_skill_version_blocks() runs first and already parses the suite SKILL. If it recorded
-    # an error for that file (unparseable frontmatter/table), skip rather than re-report the same
-    # root cause from a second re-parse here.
     suite_skill_path = entry_path(_SUITE_SKILL_PATH)
     if any(e.startswith(f"{suite_skill_path}:") for e in ERRORS):
         return
@@ -331,7 +289,6 @@ def check_suite_skill_date_sanity() -> None:
         return
     last_updated = parsed[1]
 
-    # ISO-8601 dates compare correctly as strings (zero-padded, fixed-width).
     if last_updated < changelog_date:
         fail(
             f"{suite_skill_path}: last_updated {last_updated!r} predates latest CHANGELOG entry "
@@ -358,17 +315,10 @@ def check_pipeline_docs() -> None:
     )
 
 
-# A version token is a dot-separated run of ≥3 numeric components. The repo's own grammar
-# already ships 4-component versions (v3.9.4.2), so a fixed `\d+\.\d+\.\d+` would capture only
-# the first three components of `3.9.4.2` and silently compare a truncated `3.9.4` — making a
-# genuinely-stale 4-component marker pass. `(?:\.\d+)*` is greedy, so it captures the FULL token;
-# the trailing `(?!\.?\d)` is a hard right boundary so a longer numeric run can never tail-match a
-# shorter capture (e.g. `3.9.4` must not partial-match inside `3.9.4.2`).
 _VERSION = r"\d+\.\d+\.\d+(?:\.\d+)*(?!\.?\d)"
 
 
 def _suite_version() -> str | None:
-    """Parse the canonical suite version from `.claude/CLAUDE.md` (`**Suite version**: X.Y.Z[.W]`)."""
     if not (ROOT / ".claude/CLAUDE.md").is_file():
         return None
     match = re.search(rf"\*\*Suite version\*\*:\s*({_VERSION})", read(".claude/CLAUDE.md"))
@@ -376,23 +326,6 @@ def _suite_version() -> str | None:
 
 
 def check_architecture_component_version() -> None:
-    """Invariant-4 (#345): the *current-component* `academic-pipeline` version markers in
-    docs/ARCHITECTURE.md must equal the suite version.
-
-    docs/ARCHITECTURE.md carries two kinds of version string and only the first must track the
-    suite version:
-      - current-component markers — the mermaid orchestrator node + the component table row + the
-        four stage-table `(gate)` / stage-6 rows — describe what the *current* pipeline is.
-      - feature-history markers — the `timeline` block (`vX.Y.Z : <feature>`) and inline
-        "introduced in vX.Y.Z" provenance — record which version first shipped a gate/feature and
-        must NOT be bumped on a release that adds no new gate.
-
-    This check anchors on the `academic-pipeline <ver>` component pattern specifically (mermaid
-    `<br/>vX.Y.Z` node + ` academic-pipeline vX.Y.Z` table/stage rows) and never inspects the
-    timeline block, so a stale current-component marker fails while a feature-history marker is
-    left alone. (Surfaced during the v3.11.1 release: six component markers were missed by the
-    bump and only caught by a manual sweep — #343/#344.)
-    """
     rel_path = "docs/ARCHITECTURE.md"
     version = _suite_version()
     if version is None:
@@ -406,7 +339,6 @@ def check_architecture_component_version() -> None:
         return
     text = read(rel_path)
 
-    # 1. Mermaid orchestrator node: `academic-pipeline<br/>orchestrator<br/>vX.Y.Z`.
     node_versions = re.findall(
         rf"academic-pipeline<br/>orchestrator<br/>v({_VERSION})", text
     )
@@ -419,12 +351,6 @@ def check_architecture_component_version() -> None:
                 f"(invariant-4: current-component marker must equal the suite version)"
             )
 
-    # 2. Component table + stage rows: ` academic-pipeline vX.Y.Z` (table cell / `(gate)` rows).
-    #    Anchored to markdown table rows (`^\s*\|` … on the same line) so the scan only ever sees
-    #    component/stage cells — never prose like `` `academic-pipeline` v3.9.4 introduced … ``,
-    #    which is feature-history provenance and must NOT be policed against the suite version.
-    #    The timeline `vX.Y.Z :` form never carries the `academic-pipeline` token, so it is already
-    #    out of scope; the table-row anchor additionally excludes any narrative mention.
     row_versions = re.findall(
         rf"(?m)^\s*\|.*?`?academic-pipeline`?\s+v({_VERSION})", text
     )
@@ -510,18 +436,11 @@ def check_readme_sections() -> None:
         "Peer review gains 6th independent reviewer",
     ):
         expect_absent(rel_path, forbidden)
-    # DOCX contract lines moved to docs/SETUP.md in v3.3.6; checked there instead.
     expect_contains(rel_path, "DOCX (via Pandoc when available)")
     check_relative_markdown_links(rel_path)
 
 
 def check_readme_ja_sections() -> None:
-    """Symmetric coverage of README.ja-JP.md added in PR #161 (closes #170).
-
-    Pre-#170 the lint silently skipped this file. ja-JP uses ASCII parentheses
-    for release blocks (matching the English README), full-width parentheses
-    for mode and skill-detail headings, and "モード" instead of "mode".
-    """
     rel_path = "README.ja-JP.md"
     text = read(rel_path)
 
@@ -571,26 +490,11 @@ def check_readme_ja_sections() -> None:
     ):
         expect_absent(rel_path, forbidden)
 
-    # Mode-section content guards (e.g. `outline-only モード` inside the
-    # Academic Paper usage block) are deliberately not enforced here; the
-    # zh-TW checker uses `extract_section` for that and #171's schema-driven
-    # refactor will fold the three locales together. Adding the extract_section
-    # mirror now would be discarded by that refactor.
     expect_contains(rel_path, "DOCX（利用可能な場合 Pandoc 経由）")
     check_relative_markdown_links(rel_path)
 
 
 def check_readme_ko_sections() -> None:
-    """Symmetric coverage of README.ko-KR.md added with Korean localization.
-
-    Korean typography uses ASCII parentheses, so the release-block headings match
-    the English / ja-JP convention verbatim (NOT the full-width zh-CN/zh-TW form).
-    Localized mode headings use ASCII parens + "N개 모드"; skill-detail headings
-    reuse the English ASCII-paren form. Mode-section inner-content guards are
-    deliberately omitted here, mirroring check_readme_ja_sections — the #171
-    schema-driven refactor will fold the locales together, so an extract_section
-    mirror added now would be discarded by it.
-    """
     rel_path = "README.ko-KR.md"
     text = read(rel_path)
 
@@ -754,7 +658,6 @@ def check_readme_zh_sections() -> None:
             "Peer review gains 6th independent reviewer",
         ):
             expect_absent(rel_path, forbidden)
-        # DOCX contract lines moved to setup docs in v3.3.6; checked there instead.
         expect_contains(rel_path, config["docx_line"])
         check_relative_markdown_links(rel_path)
 
@@ -772,8 +675,6 @@ def check_setup_docs() -> None:
     )
     check_relative_markdown_links("docs/SETUP.md")
     check_relative_markdown_links("docs/SETUP.zh-TW.md")
-    # #758 data-flow map: its outbound relative links (audit doc, SECURITY,
-    # THIRD_PARTY, cross_model_verification) must keep resolving.
     check_relative_markdown_links("docs/DATA_FLOWS.md")
 
 
@@ -819,8 +720,6 @@ def check_reference_docs() -> None:
         "academic-pipeline/references/passport_as_reset_boundary.md",
         "## Iron rules",
     )
-    # Unified PASSPORT-RESET tag format across protocol doc + orchestrator emission + checkpoint template.
-    # Divergence here breaks cross-session machine-stable handoff.
     tag_format = "[PASSPORT-RESET: hash=<hash>, stage=<completed>, next=<next>]"
     expect_contains(
         "academic-pipeline/references/passport_as_reset_boundary.md",
@@ -833,14 +732,6 @@ def check_reference_docs() -> None:
 
 
 def check_rebuttal_audit_guard() -> None:
-    """The rebuttal-audit mode section must declare its integrity boundary.
-
-    A standalone rebuttal-audit invocation runs outside the pipeline, so it must
-    NOT emit Schema 11 / Material Passport / ready_to_submit. This guard is the
-    load-bearing reason rebuttal-audit is safe to ship as a mode rather than a
-    pipeline stage; if the suppression language is ever dropped, the mode would
-    silently re-introduce the false-certification risk it was designed to avoid.
-    """
     rel_path = entry_path("academic-paper/SKILL.md")
     text = read(rel_path)
     m = re.search(r"##\s*Rebuttal-Audit Mode.*?(?=\n##\s|\Z)", text, re.DOTALL)
@@ -862,7 +753,6 @@ def check_rebuttal_audit_guard() -> None:
 
 
 def check_ideation_diversity_no_call_contract() -> None:
-    """Keep #659's schemas, runner, docs, and CI registration aligned."""
     suite = "evals/heldout/within_session_ideation_diversity"
     schema_paths = {
         "run_plan": f"{suite}/run_plan.schema.json",
@@ -1301,7 +1191,6 @@ def check_ideation_diversity_no_call_contract() -> None:
         "Within-session ideation-diversity Phase-2 no-call envelope (#659)",
     )
 def check_indirect_prompt_injection_no_call_envelope() -> None:
-    """Pin #675 Phase-2's no-call surface and human-evidence boundary."""
     readme = "evals/heldout/indirect_prompt_injection_behavior/README.md"
     design = "docs/design/2026-08-13-675-indirect-prompt-injection-behavior-eval-spec.md"
     workflow = ".github/workflows/spec-consistency.yml"

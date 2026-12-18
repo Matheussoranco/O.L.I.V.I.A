@@ -1,38 +1,3 @@
-"""ARS /ars-mark-read + /ars-unmark-read CLI implementation.
-
-Implements v3.6.8 spec §3.6 + Step 7 (round-2 R2-002, round-5 R5-003 amends).
-
-The command writes a peer file `<passport-stem>_human_read_log.yaml` next to
-the active passport. The peer file is the canonical user-owned attestation source;
-the literature_corpus[] schema is adapter-owned and MUST NOT be mutated to
-carry reading-attestation state (v3.6.8 §3.1 firm rule 3).
-
-Usage:
-    python3 scripts/ars_mark_read.py <citation_key>... --passport-path <path> --scope <level>
-    python3 scripts/ars_mark_read.py <citation_key>... --passport-path <path> --unmark
-
-Behavior summary:
-- 4 fail-fast modes (no passport / not found / parent unreadable / unwritable)
-  emit canonical `[ARS-MARK-READ ERROR: ...]` and exit non-zero.
-- Invalid citation_key (not in active corpus) is a hard error per §3.6 firm
-  rule 2. Batch with any invalid key is rejected whole (no partial writes).
-- Append-only YAML write per §3.6 firm rule 3. /ars-unmark-read writes
-  `rescinded_at` to the matching entry, never deletes.
-- First-time write creates the file with the YAML schema header. Not a
-  fail-fast condition.
-- #513/#738 read_scope attestation (declaration-only, never inferred): every
-  new mark requires an explicit
-  `--scope {full_text,sections,abstract_only,toc_only,unknown}` records HOW
-  MUCH of the source was read; `--locator` (repeatable, requires
-  `--scope sections`) names the read sections/pages; `--note` free text
-  (requires `--scope`). Scope-less records remain valid only as legacy input;
-  consumers treat their coverage as unknown and never promote them to `ok`.
-  Every new entry is labelled `USER_ATTESTED_READ`: this is the user's
-  declaration, not proof of reading or comprehension.
-  Attestation args are rejected with `--unmark` (rescinding takes no
-  attestation). One invocation's attestation applies to every key in the
-  batch. Sidecar schema: shared/contracts/passport/human_read_log.schema.json.
-"""
 from __future__ import annotations
 
 import argparse
@@ -56,7 +21,7 @@ try:
         _UniqueKeySafeLoader,
         _validated_rows,
     )
-except ModuleNotFoundError:  # direct ``python scripts/ars_mark_read.py`` use
+except ModuleNotFoundError:
     from human_read_attestation_resolver import (  # type: ignore[no-redef]
         LedgerValidationError,
         _UniqueKeySafeLoader,
@@ -65,11 +30,6 @@ except ModuleNotFoundError:  # direct ``python scripts/ars_mark_read.py`` use
 
 ERR_PREFIX = "[ARS-MARK-READ ERROR:"
 
-# #513 closed level enum + text bounds — keep in lockstep with
-# shared/contracts/passport/human_read_log.schema.json (level enum; locators
-# items minLength 1 / maxLength 200; note minLength 1 / maxLength 1000). The
-# CLI enforces the bounds at write time so it can never produce a ledger the
-# committed schema rejects (codex #513 r1 P1).
 READ_SCOPE_LEVELS = ("full_text", "sections", "abstract_only", "toc_only", "unknown")
 LOCATOR_MAX_LEN = 200
 NOTE_MAX_LEN = 1000
@@ -78,7 +38,7 @@ LEDGER_LOCK_POLL_SECONDS = 0.05
 
 
 class LedgerLockError(RuntimeError):
-    """The same-directory ledger transaction lock could not be used."""
+    pass
 
 
 def _err(msg: str) -> str:
@@ -94,12 +54,6 @@ def _read_log_path(passport_path: Path) -> Path:
 
 
 def _ledger_lock_path(log_path: Path) -> Path:
-    """Return the stable peer lock path for one ledger.
-
-    The lock file is deliberately persistent.  Unlinking it after release can
-    split concurrent writers across different inodes and defeat advisory
-    locking even though every writer appears to hold a lock.
-    """
     return log_path.parent / f".{log_path.name}.lock"
 
 
@@ -109,12 +63,6 @@ def _ledger_lock(
     *,
     timeout_seconds: float | None = None,
 ) -> Iterator[None]:
-    """Acquire a bounded, same-directory exclusive advisory lock.
-
-    Every read/validate/mutate/replace transaction must run inside this lock.
-    Acquisition is non-blocking with a bounded retry loop so contention or an
-    unusable lock path fails visibly instead of hanging a command forever.
-    """
     timeout = (
         LEDGER_LOCK_TIMEOUT_SECONDS
         if timeout_seconds is None
@@ -178,11 +126,6 @@ def _ledger_lock(
 
 
 def _validate_passport_environment(passport_path: Path | None) -> tuple[Path, Path]:
-    """Run the 4 fail-fast checks per §3.6 R5-003 amend.
-
-    Returns (passport_path, read_log_path) if all checks pass; raises
-    SystemExit with the canonical error message otherwise.
-    """
     if passport_path is None:
         print(
             _err(
@@ -194,9 +137,6 @@ def _validate_passport_environment(passport_path: Path | None) -> tuple[Path, Pa
         raise SystemExit(2)
 
     parent = passport_path.parent
-    # Check parent R_OK BEFORE passport.exists() — pathlib's stat() raises
-    # PermissionError on an unreadable parent, which would mask the canonical
-    # error we want to emit.
     if not os.access(parent, os.R_OK):
         print(
             _err(f"passport parent directory {parent} unreadable"),
@@ -241,15 +181,6 @@ def _load_corpus_keys(passport_path: Path) -> set[str]:
 
 
 def _load_log(log_path: Path) -> dict[str, Any]:
-    """Load an existing ledger only after duplicate-safe closed validation.
-
-    Mutation commands are intentionally stricter than PyYAML's default
-    loader: duplicate mapping keys, malformed UTF-8/YAML, missing fields,
-    unknown fields, invalid timestamps, and invalid row/scope combinations
-    all fail closed.  In particular, this function never repairs or defaults
-    an existing ledger because doing so would destroy the evidence needed to
-    diagnose it.
-    """
     if not log_path.exists():
         return {
             "session_id": str(uuid.uuid4()),
@@ -271,20 +202,11 @@ def _load_log(log_path: Path) -> dict[str, Any]:
             f"existing ledger is not duplicate-safe valid YAML: {exc}"
         ) from exc
 
-    # This is the same closed runtime contract used by the resolver.  Calling
-    # it here, before returning the object to main(), guarantees there is no
-    # mutation path from an invalid on-disk ledger.
     _validated_rows(data)
     return data
 
 
 def _save_log(log_path: Path, data: dict[str, Any]) -> None:
-    """Validate and atomically replace the ledger from a same-dir temp file.
-
-    The destination is never opened with ``"w"``.  A serialization, flush,
-    fsync, or replace failure therefore leaves an existing ledger untouched;
-    an owned temporary file is removed on failure.
-    """
     _validated_rows(data)
     payload = yaml.safe_dump(
         data, sort_keys=False, allow_unicode=True
@@ -324,16 +246,6 @@ def _mark(log: dict, citation_key: str, read_scope: dict | None = None) -> None:
 
 
 def _build_read_scope(args: argparse.Namespace) -> dict | None:
-    """Validate the #513 attestation flags and build the read_scope object.
-
-    Returns None only for unmark, the read_scope dict when a new mark is
-    valid, or raises SystemExit(2) with the canonical
-    error surface on a contradictory attestation — a contradictory or
-    partial attestation is refused, never recorded ambiguously."""
-    # Presence is `is not None`, NEVER truthiness: `--note ""` is an explicitly
-    # supplied (invalid) attestation argument, not an absent one — truthiness
-    # would let it bypass both the requires-scope rule and the unmark rejection
-    # (codex #513 r1 P1).
     locator_given = args.locator is not None
     note_given = args.note is not None
     errors: list[str] = []
@@ -382,8 +294,6 @@ def _build_read_scope(args: argparse.Namespace) -> dict | None:
 
 
 def _unmark(log: dict, citation_key: str) -> bool:
-    """Append `rescinded_at` to the most recent matching entry without a
-    prior rescind. Returns True if found, False otherwise."""
     for entry in reversed(log["human_read"]):
         if entry["citation_key"] == citation_key and "rescinded_at" not in entry:
             entry["rescinded_at"] = _now_iso()
@@ -398,11 +308,6 @@ def _update_log_locked(
     read_scope: dict | None,
     unmark: bool,
 ) -> list[str]:
-    """Reload, validate, mutate, and atomically replace under one lock.
-
-    Returning missing active marks keeps batch unmark all-or-nothing: the
-    in-memory partial mutation is discarded and no replacement occurs.
-    """
     with _ledger_lock(log_path):
         log = _load_log(log_path)
         if unmark:
@@ -462,8 +367,6 @@ def main(argv: list[str] | None = None) -> int:
     passport_path, log_path = _validate_passport_environment(args.passport_path)
     corpus_keys = _load_corpus_keys(passport_path)
 
-    # Validate all keys up-front; refuse to write on any invalid key
-    # (§3.6 firm rule 2, batch-level all-or-nothing).
     invalid = [k for k in args.citation_keys if k not in corpus_keys]
     if invalid:
         for k in invalid:
@@ -473,8 +376,6 @@ def main(argv: list[str] | None = None) -> int:
             )
         return 2
 
-    # Preserve the four canonical environment errors and corpus-membership
-    # error before enforcing the new-mark attestation shape.
     read_scope = _build_read_scope(args)
 
     try:

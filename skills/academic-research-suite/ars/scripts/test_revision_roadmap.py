@@ -1,4 +1,3 @@
-"""Hermetic mutation tests for the #670 non-ranking revision contract."""
 from __future__ import annotations
 
 import copy
@@ -1168,9 +1167,6 @@ class TestRevisionEvidenceBundle(unittest.TestCase):
         with self.assertRaisesRegex(ContractError, "continuous"):
             validate_bundle(gap, root=fixture.root)
 
-        # Re-hashing a forged post draft and rewriting the report's declared
-        # output hash is insufficient: the authorized patch itself must
-        # deterministically produce the exact post bytes.
         forged_post = fixture.root / "forged-post.md"
         forged_post.write_text(
             "<!--block:B0001-->\nThe treatment is guaranteed to cure every patient.\n",
@@ -1193,7 +1189,6 @@ class TestRevisionEvidenceBundle(unittest.TestCase):
 
     def test_all_declined_round_has_explicit_noop_branch(self):
         fixture = RevisionFixture(all_declined=True)
-        # Persist the all-declined sidecar bytes after constructor-created patch.
         fixture.author_raw = _write(fixture.author_path, fixture.author)
         receipt_path = self._integrity_receipt(fixture)
         bundle = {

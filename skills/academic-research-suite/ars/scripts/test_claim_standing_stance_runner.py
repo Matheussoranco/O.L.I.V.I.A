@@ -302,8 +302,6 @@ def test_semantic_validator_fails_closed_on_tampering():
     record, evidence_rows, _ = runner.run_stance(
         plan, ledger_value, transport=FakeTransport()
     )
-    # Re-seal after tampering so the semantic layer, not the record hash,
-    # must catch each violation independently.
     bad_sum = copy.deepcopy(record)
     bad_sum["distribution"]["support"] = 0
     bad_sum["stance_record_sha256"] = ledger.bound_digest(

@@ -1,13 +1,4 @@
 #!/usr/bin/env python3
-"""Tests for arXiv client per deep-research/references/arxiv_api_protocol.md.
-
-Mirrors test_crossref_client.py. arXiv API differs from Crossref in three
-ways the tests exercise: (1) the response is Atom XML, not JSON; (2) the
-exact-key lookup is by arXiv ID (`arxiv_id_lookup`), not DOI; (3) there is
-no polite-pool email — pacing is a fixed min-interval.
-
-Spec: docs/design/2026-05-21-v3.10-182-promote-citation-gate-spec.md §2 Delta 1.
-"""
 from __future__ import annotations
 
 import http.client
@@ -18,7 +9,6 @@ import pytest
 
 
 def _atom(entries: list[str]) -> bytes:
-    """Build an Atom feed body with the given <entry> blocks (raw XML strings)."""
     body = (
         '<?xml version="1.0" encoding="UTF-8"?>\n'
         '<feed xmlns="http://www.w3.org/2005/Atom">\n'
@@ -48,7 +38,6 @@ def _mock_resp(body: bytes) -> MagicMock:
 
 
 def test_title_search_match_at_threshold():
-    """0.70 similarity threshold matches like the other clients."""
     from arxiv_client import ArxivClient
 
     body = _atom([_entry("Attention Is All You Need")])
@@ -61,7 +50,6 @@ def test_title_search_match_at_threshold():
 
 
 def test_title_search_no_match_below_threshold():
-    """No match if best candidate similarity < 0.70."""
     from arxiv_client import ArxivClient
 
     body = _atom([_entry("Completely Unrelated Paper Title")])
@@ -73,7 +61,6 @@ def test_title_search_no_match_below_threshold():
 
 
 def test_title_search_empty_feed_returns_none():
-    """Zero <entry> elements (arXiv's empty-result shape) -> None."""
     from arxiv_client import ArxivClient
 
     body = _atom([])
@@ -85,7 +72,6 @@ def test_title_search_empty_feed_returns_none():
 
 
 def test_arxiv_id_lookup_with_title_cross_check():
-    """ID hit MUST pass 0.70 title cross-check (ID_MISMATCH -> None)."""
     from arxiv_client import ArxivClient
 
     body = _atom([_entry("Some Other Paper")])
@@ -96,11 +82,10 @@ def test_arxiv_id_lookup_with_title_cross_check():
             expected_title="Attention Is All You Need",
         )
 
-    assert result is None  # ID_MISMATCH
+    assert result is None
 
 
 def test_arxiv_id_lookup_with_matching_title():
-    """ID hit + matching title -> success (returns the entry dict)."""
     from arxiv_client import ArxivClient
 
     body = _atom([_entry("Attention Is All You Need")])
@@ -116,7 +101,6 @@ def test_arxiv_id_lookup_with_matching_title():
 
 
 def test_arxiv_id_lookup_empty_feed_is_miss():
-    """A non-existent arXiv ID returns an empty feed (no <entry>) -> None (miss)."""
     from arxiv_client import ArxivClient
 
     body = _atom([])
@@ -131,8 +115,6 @@ def test_arxiv_id_lookup_empty_feed_is_miss():
 
 
 def test_arxiv_id_with_version_suffix_resolves():
-    """arXiv natively supports versioned IDs (1706.03762v5) in id_list — the
-    client passes the id through verbatim and a matching feed resolves."""
     from arxiv_client import ArxivClient
 
     body = _atom([_entry("Attention Is All You Need")])
@@ -150,17 +132,12 @@ def test_arxiv_id_with_version_suffix_resolves():
         )
 
     assert result is not None
-    assert "1706.03762v5" in captured["url"]  # passed through verbatim
+    assert "1706.03762v5" in captured["url"]
 
 
 def test_arxiv_id_as_full_url_falls_through_to_title():
-    """If arxiv_id is a full URL (not a bare ID), id_list lookup won't match
-    and the client falls through to title search. Documents current behavior:
-    the client does NOT strip URLs — adapters are expected to emit bare IDs.
-    The fall-through still finds the paper via title, so it is not a hard miss."""
     from arxiv_client import ArxivClient
 
-    # id_list lookup of a URL -> arXiv returns empty feed; title search hits.
     id_feed = _atom([])
     title_feed = _atom([_entry("Attention Is All You Need")])
     responses = [_mock_resp(id_feed), _mock_resp(title_feed)]
@@ -174,18 +151,15 @@ def test_arxiv_id_as_full_url_falls_through_to_title():
             arxiv_id="https://arxiv.org/abs/1706.03762",
             expected_title="Attention Is All You Need",
         )
-        assert id_hit is None  # URL did not resolve as an exact id_list key
-        # The resolver wrapper would then fall through to title_search:
+        assert id_hit is None
         title_hit = client.title_search("Attention Is All You Need")
         assert title_hit is not None
 
 
 def test_title_search_empty_title_is_miss_not_crash():
-    """An empty title produces a ti:"" query; the client must not crash and
-    returns None (no candidate meets the 0.70 threshold against "")."""
     from arxiv_client import ArxivClient
 
-    body = _atom([])  # arXiv returns no entries for an empty title query
+    body = _atom([])
     with patch("urllib.request.urlopen", return_value=_mock_resp(body)):
         client = ArxivClient()
         result = client.title_search("")
@@ -194,7 +168,6 @@ def test_title_search_empty_title_is_miss_not_crash():
 
 
 def test_title_search_prefers_matching_year():
-    """Two same-title candidates - matching publication year wins via 0.05 bonus."""
     from arxiv_client import ArxivClient
 
     body = _atom([
@@ -210,9 +183,6 @@ def test_title_search_prefers_matching_year():
 
 
 def test_429_backs_off_at_tou_pacing_floor(monkeypatch):
-    """Per protocol (#495): 429 -> 3s backoff x 3 retries -> raise
-    ArxivUnavailable. The backoff is the ToU pacing floor (>= 3s between
-    requests) — a sub-3s retry would itself violate arXiv's rate terms."""
     from arxiv_client import ArxivClient, ArxivUnavailable
 
     call_count = [0]
@@ -237,7 +207,6 @@ def test_429_backs_off_at_tou_pacing_floor(monkeypatch):
 
 
 def test_5xx_skips_immediately():
-    """Per protocol: 5xx -> no retry, raise ArxivUnavailable. call_count == 1."""
     from arxiv_client import ArxivClient, ArxivUnavailable
 
     call_count = [0]
@@ -258,7 +227,6 @@ def test_5xx_skips_immediately():
 
 
 def test_network_error_raises_unavailable():
-    """URLError / TimeoutError -> ArxivUnavailable (degradation contract)."""
     from arxiv_client import ArxivClient, ArxivUnavailable
 
     def mock_urlopen(*args, **kwargs):
@@ -271,16 +239,6 @@ def test_network_error_raises_unavailable():
 
 
 def test_malformed_xml_body_raises_unavailable():
-    """resp.read() returns bytes that aren't well-formed XML (truncated body
-    mid-stream: an unclosed tag). Per the §3.7 degradation contract, translate
-    the ParseError to ArxivUnavailable. Mirrors crossref's
-    test_invalid_json_body_raises_unavailable.
-
-    Distinct from the non-Atom-200 case (#331): a *complete* HTML error page
-    parses without ParseError but has a non-feed root tag, so it is rejected by
-    the explicit root-tag check (test_non_atom_200_body_raises_unavailable), not
-    here. This test covers genuinely malformed bytes (truncated/unclosed),
-    which is what an interrupted transfer actually produces."""
     from arxiv_client import ArxivClient, ArxivUnavailable
 
     with patch("urllib.request.urlopen", return_value=_mock_resp(
@@ -291,12 +249,6 @@ def test_malformed_xml_body_raises_unavailable():
 
 
 def test_non_atom_200_body_raises_unavailable():
-    """#331: a complete, well-formed non-Atom body served with 200 (e.g. an HTML
-    error page from a proxy/CDN) must NOT be treated as a real empty-result miss.
-    arXiv's genuine empty result is an Atom <feed> with zero <entry> children;
-    an HTML error page has a non-feed root tag. The non-feed root must raise
-    ArxivUnavailable (omit-on-degradation) so it is never cached as a false
-    arxiv_unmatched=true for the 90-day TTL."""
     from arxiv_client import ArxivClient, ArxivUnavailable
 
     html_error_page = b"<html><body><h1>503 Service Unavailable</h1></body></html>"
@@ -307,9 +259,6 @@ def test_non_atom_200_body_raises_unavailable():
 
 
 def test_genuine_empty_atom_feed_is_miss_not_unavailable():
-    """#331 guard against over-correction: a genuine empty Atom <feed> (zero
-    <entry>, the real arXiv miss shape) must still resolve to a miss (None), NOT
-    raise. The root-tag check accepts the feed root and findall returns []."""
     from arxiv_client import ArxivClient
 
     empty_feed = b'<feed xmlns="http://www.w3.org/2005/Atom"><title>arXiv Query</title></feed>'
@@ -319,8 +268,6 @@ def test_genuine_empty_atom_feed_is_miss_not_unavailable():
 
 
 def test_oserror_during_read_raises_unavailable():
-    """urlopen succeeds, resp.read() raises OSError (socket drop mid-stream).
-    Translate to ArxivUnavailable. Mirrors crossref."""
     from arxiv_client import ArxivClient, ArxivUnavailable
 
     mock_response = MagicMock()
@@ -335,8 +282,6 @@ def test_oserror_during_read_raises_unavailable():
 
 
 def test_truncated_read_raises_unavailable():
-    """http.client.IncompleteRead = mid-stream socket drop (200 + truncated
-    body). Inherits HTTPException not OSError. Mirrors the crossref client."""
     from arxiv_client import ArxivClient, ArxivUnavailable
 
     mock_response = MagicMock()
@@ -353,8 +298,6 @@ def test_truncated_read_raises_unavailable():
 
 
 def test_throttle_uses_monotonic_clock(monkeypatch):
-    """time.monotonic for elapsed measurement (NTP-safe), not time.time.
-    Aligns with crossref/openalex/S2 (#128 §6)."""
     from arxiv_client import ArxivClient
 
     monotonic_calls = []
@@ -366,7 +309,7 @@ def test_throttle_uses_monotonic_clock(monkeypatch):
                         lambda: (time_calls.append(1), 100.0)[1])
 
     client = ArxivClient()
-    client._throttle()  # no prior request -> short-circuit
+    client._throttle()
     client._last_request_at = 90.0
     client._throttle()
 

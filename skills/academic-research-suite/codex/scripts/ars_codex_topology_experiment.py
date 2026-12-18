@@ -1,11 +1,4 @@
 #!/usr/bin/env python3
-"""Freeze, execute, and validate the exploratory issue #37 topology pilot.
-
-The runner materializes only each task's allowlisted input bundle in a temporary
-directory. Held-out labels never enter the Codex execution sandbox. Results are
-evidence records, not routing decisions; policy changes remain a separate human
-go/no-go step.
-"""
 
 from __future__ import annotations
 

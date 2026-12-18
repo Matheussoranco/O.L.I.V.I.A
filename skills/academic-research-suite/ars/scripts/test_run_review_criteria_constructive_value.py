@@ -1,4 +1,3 @@
-"""Hermetic runner, blinding, and human-label tests for #684."""
 from __future__ import annotations
 
 import argparse

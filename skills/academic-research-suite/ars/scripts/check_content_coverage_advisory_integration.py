@@ -1,14 +1,4 @@
 #!/usr/bin/env python3
-"""Check the static #681 advisory boundary and cross-file wiring.
-
-The executable runtimes own row/report replay.  This guard pins the pieces that
-can otherwise drift independently: the two closed schemas, exact vocabulary,
-mandatory #667 replay, hermetic renderer/finalizer call graphs, documentation
-pointers, and the honest UNMEASURED-with-no-measurement-row boundary.
-
-Exit 0 on success, 1 on one or more integration errors, and 2 on invocation
-errors.
-"""
 from __future__ import annotations
 
 import argparse
@@ -282,7 +272,7 @@ def _schema_errors(root: Path) -> list[str]:
         Draft202012Validator.check_schema(advisory_schema)
     except (OSError, UnicodeError, ValueError, DuplicateKeyError) as exc:
         return [f"#681 schema load/check failed: {exc}"]
-    except Exception as exc:  # jsonschema.SchemaError without coupling the guard API.
+    except Exception as exc:
         return [f"#681 schema load/check failed: {exc}"]
 
     if row_schema.get("additionalProperties") is not False:
@@ -758,7 +748,6 @@ def _measurement_errors(root: Path) -> list[str]:
 
 
 def run_checks(root: Path = REPO_ROOT) -> list[str]:
-    """Return deterministic integration errors for a repository tree."""
 
     errors = [
         *_schema_errors(root),

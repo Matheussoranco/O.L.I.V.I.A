@@ -1,10 +1,4 @@
 #!/usr/bin/env python3
-"""Build, replay-validate, and render a deterministic #669 pathway rule trace.
-
-The runtime opens only caller-named JSON artifacts.  It never chooses or ranks a
-pathway, determines approval/exemption/clearance, calls a model or network, uses
-the clock, scans a directory, or changes a workflow decision.
-"""
 from __future__ import annotations
 
 import argparse
@@ -296,7 +290,6 @@ def validate_review_pathway_trace_request(
     request: dict[str, Any],
     resolved: dict[str, Any],
 ) -> None:
-    """Validate exact bindings and complete selected-profile requirement coverage."""
     root = _closed(request, "request", REQUEST_FIELDS)
     if root["schema_version"] != REQUEST_VERSION:
         _fail("request.schema_version", f"must equal {REQUEST_VERSION}")
@@ -510,7 +503,6 @@ def build_review_pathway_rule_trace(
     registry: dict[str, Any],
     resolved: dict[str, Any],
 ) -> dict[str, Any]:
-    """Build a candidate-only trace after exact #666 replay."""
     validate_resolved_context(resolved, context, registry)
     validate_review_pathway_trace_request(request, resolved)
     state = _trace_state(resolved)
@@ -601,7 +593,6 @@ def validate_review_pathway_rule_trace(
     registry: dict[str, Any],
     resolved: dict[str, Any],
 ) -> None:
-    """Replay the complete serialized trace against all exact named inputs."""
     root = _closed(trace, "trace", TRACE_FIELDS)
     if root["schema_version"] != TRACE_VERSION:
         _fail("trace.schema_version", f"must equal {TRACE_VERSION}")
@@ -659,7 +650,6 @@ def _render_predicate_section(lines: list[str], label: str, rows: list[dict[str,
 
 
 def render_review_pathway_rule_trace(trace: dict[str, Any]) -> str:
-    """Render the fixed #669 Markdown grammar from a validated-shape trace."""
     _closed(trace, "trace", TRACE_FIELDS)
     lines = [
         "# Review-pathway rule trace",

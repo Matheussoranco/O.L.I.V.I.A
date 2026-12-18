@@ -1,10 +1,4 @@
 #!/usr/bin/env python3
-"""Codex full-runtime planner for the Academic Research Suite adapter.
-
-The planner is intentionally deterministic and side-effect free. It does not
-spawn agents or execute hooks; it converts a user request plus opt-in runtime
-environment into a structured plan that Codex can follow.
-"""
 
 from __future__ import annotations
 

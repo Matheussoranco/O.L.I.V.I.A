@@ -55,7 +55,6 @@ def _schema(relative: str) -> dict:
     return json.loads((CONTRACTS / relative).read_text(encoding="utf-8"))
 
 
-# --- contract files ---------------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -77,8 +76,6 @@ def test_v1_3_reuses_the_family_blocks_with_a_narrowed_state_vocabulary():
     v1_3 = _schema("evidence/evidence_row_v1_3.schema.json")["properties"]
     for block in ("cache", "content_handling", "row_sha256"):
         assert v1_3[block] == v1_0[block]
-    # The excerpt block matches the family except its state vocabulary drops
-    # the two anchor-derived states (this surface carries no anchor).
     for field in ("text", "excerpt_sha256", "source_span_utf8", "captured_at"):
         assert (
             v1_3["excerpt"]["properties"][field]
@@ -127,13 +124,13 @@ def test_v1_3_cross_field_invariants_hold():
 
     smuggle = _copy.deepcopy(base)
     smuggle["excerpt"].update(state="source_missing")
-    assert not validator.is_valid(smuggle)  # payload must be null on failure states
+    assert not validator.is_valid(smuggle)
     rights = _copy.deepcopy(base)
     rights["content_handling"].update(sharing_scope="user_confirmed_shareable")
-    assert not validator.is_valid(rights)  # shareable requires declared rights
+    assert not validator.is_valid(rights)
     meta = _copy.deepcopy(base)
     meta["coverage"] = "metadata_only"
-    assert not validator.is_valid(meta)  # metadata-only cannot carry inspected evidence
+    assert not validator.is_valid(meta)
 
 
 @pytest.mark.parametrize(
@@ -168,7 +165,6 @@ def test_stance_record_carries_no_scalar_score_field():
         assert not any(forbidden in name for name in property_names(schema))
 
 
-# --- substrate plan-version support -----------------------------------------
 
 
 def test_substrate_accepts_both_plan_versions():
@@ -296,7 +292,6 @@ def test_discovery_accepts_a_v1_1_plan(tmp_path):
     assert retained["attempts"][0]["outcome"] == "success"
 
 
-# --- stance record and evidence-row instances --------------------------------
 
 
 def _valid_stance_record() -> dict:

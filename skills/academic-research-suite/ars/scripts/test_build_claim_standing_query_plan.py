@@ -1,13 +1,3 @@
-"""#655 PR-C: consent-surface builder tests (design §3.1 trigger + §3.2 consent).
-
-Gate 1 (§9): only exact high-impact registry rows are eligible; RANDOM /
-TOP-UP / NOT-SELECTED / ALL never silently expand the trigger, and an
-ambiguous row stays ineligible until the researcher confirms the recorded
-classification. Gate 2 (§9): no dispatchable plan exists without an exact,
-current consent receipt bound to the proposed consent surface; refusal or
-cancellation produces an explicit local `not_checked` declination and no
-plan. Hermetic: no network, no model, synthetic rows only.
-"""
 from __future__ import annotations
 
 import copy
@@ -84,7 +74,6 @@ def _stance_decisions(**overrides: object) -> dict:
     )
 
 
-# --- gate 1: exact trigger --------------------------------------------------
 
 
 def test_stage_2_5_high_impact_row_is_eligible() -> None:
@@ -118,9 +107,6 @@ def test_stage_4_5_non_all_tiers_are_ineligible(tier: str) -> None:
 
 @pytest.mark.parametrize("basis", [None, ()])
 def test_stage_2_5_tier_is_the_witness_but_basis_needs_confirmation(basis) -> None:
-    # The recorded HIGH-IMPACT tier alone makes a Stage 2.5 row eligible
-    # (design §3.1: the tier is the registry witness); the five-part basis
-    # the plan schema requires must then come from the researcher.
     row = _registry_row(basis=basis)
     verdict = builder.assess_eligibility(row)
     assert verdict["eligible"] is True
@@ -208,12 +194,9 @@ def test_confirmation_does_not_mutate_the_registry_row() -> None:
     assert plan["claim"]["high_impact_basis"] == ["disputed"]
 
 
-# --- gate 2: consent before any dispatchable plan ---------------------------
 
 
 def test_bind_without_surface_hash_records_consent_absent() -> None:
-    # Design §3.2: absence of consent produces an explicit local not_checked
-    # record and no plan — never a silent exception path.
     row = _registry_row()
     record = builder.bind_plan(row, _decisions())
     assert record["record_kind"] == "claim-standing-probe-declination/1.0"
@@ -237,9 +220,6 @@ def test_bind_with_stale_surface_hash_records_consent_invalidated() -> None:
 
 
 def test_filter_change_after_proposal_invalidates_the_acceptance() -> None:
-    # The surface digest binds the complete consentable-plan projection, so
-    # a language/document-type/stance change after propose cannot ride an
-    # old acceptance (design §3.2; gate 2).
     row = _registry_row()
     bound = _bound_decisions(row, _decisions())
     widened = {**bound, "allowed_languages": ["en", "de"]}
@@ -249,8 +229,6 @@ def test_filter_change_after_proposal_invalidates_the_acceptance() -> None:
 
 
 def test_cancel_after_viewing_a_stance_surface_records_cancelled() -> None:
-    # The real flow: propose with retrieval_plus_stance, researcher cancels.
-    # The decision flip must not be misread as consent_invalidated.
     row = _registry_row()
     proposed = _stance_decisions()
     surface_hash = builder.consent_surface_sha256(
@@ -302,7 +280,7 @@ def test_cli_declination_exits_with_distinct_status(tmp_path, capsys) -> None:
             str(_write_json(tmp_path / "decisions.json", _decisions())),
         ]
     )
-    assert rc == 3  # declination: not a bound plan, not an error
+    assert rc == 3
     payload = json.loads(capsys.readouterr().out)
     assert payload["reason"] == "consent_absent"
 
@@ -474,7 +452,6 @@ def test_explicit_local_export_binds_the_authorized_path() -> None:
     )
 
 
-# --- consent surface content (§3.2 closed receipt) --------------------------
 
 
 def test_surface_contains_every_required_consent_element() -> None:
@@ -516,9 +493,6 @@ def test_surface_contains_every_required_consent_element() -> None:
 
 
 def test_receipt_binds_exactly_the_projection_the_surface_displayed() -> None:
-    # The consent receipt's consentable_plan_sha256 must equal the digest of
-    # the projection embedded in the accepted surface — what was shown IS
-    # what is bound (design §3.2; codex/altitude convergence fix).
     row = _registry_row()
     decisions = _bound_decisions(row, _stance_decisions())
     surface = builder.build_consent_surface(row, decisions)
@@ -553,7 +527,6 @@ def test_surface_digest_is_stable_and_claim_bound() -> None:
     assert third != first
 
 
-# --- derived-artifact disclosure stays pinned to the owning modules ---------
 
 
 def test_artifact_suffix_map_matches_every_owning_module() -> None:
@@ -583,7 +556,6 @@ def test_surface_disclosure_covers_the_complete_artifact_family() -> None:
     assert surface["derived_artifact_suffixes"] == substrate.ARTIFACT_SUFFIXES
 
 
-# --- verdict semantics -------------------------------------------------------
 
 
 def test_dispatchable_flag_is_false_while_confirmation_is_outstanding() -> None:
@@ -595,7 +567,6 @@ def test_dispatchable_flag_is_false_while_confirmation_is_outstanding() -> None:
     assert confirmed["dispatchable"] is True
 
 
-# --- trigger constants stay pinned to the plan schema -----------------------
 
 
 def test_substrate_trigger_constants_match_the_plan_schema() -> None:
@@ -632,7 +603,6 @@ def test_substrate_basis_constants_match_the_claim_registry_schema() -> None:
     assert "high_impact_basis" not in schema["$defs"]["claim"]["required"]
 
 
-# --- inputs stay unmutated (gate 12 support) --------------------------------
 
 
 def test_bind_does_not_mutate_inputs() -> None:
@@ -645,7 +615,6 @@ def test_bind_does_not_mutate_inputs() -> None:
     assert decisions == decisions_before
 
 
-# --- CLI --------------------------------------------------------------------
 
 
 def _write_json(path: Path, value: object) -> Path:

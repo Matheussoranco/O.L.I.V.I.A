@@ -1,4 +1,3 @@
-"""Science tools — sandbox execution and stdlib statistics."""
 
 from __future__ import annotations
 
@@ -72,7 +71,6 @@ def test_welch_ttest_separated_vs_identical():
 
 
 def test_required_sample_size_known_value():
-    # d = 0.5, alpha .05, power .8 → n ≈ 63 per group (normal approximation)
     assert science.required_sample_size(0.5) == 63
     assert science.required_sample_size(0) == 0
 

@@ -1,11 +1,3 @@
-"""Step-by-step STEM solver — GPAI-style worked solutions, symbolic-first.
-
-``solve_problem`` routes a problem to a deterministic solver (sympy for maths,
-the chemistry/physics/units tools for the sciences) and returns an ordered
-``WorkedSolution`` — the work, not just the answer.  Only when no symbolic
-method fits does it fall back to a structured-JSON LLM call, and if there is no
-backend it says so honestly (confidence 0), never fabricating steps.
-"""
 
 from __future__ import annotations
 
@@ -23,10 +15,6 @@ from olivia.study.equations import solve_equations
 
 logger = logging.getLogger(__name__)
 
-# Base failures for expression parsing/evaluation. SympifyError subclasses
-# Exception (not ValueError), so it is appended lazily via _parse_errors() —
-# sympy stays an optional, lazily-imported extra. TokenError is what sympy's
-# parser raises on truncated input such as ``"(2+3"``.
 _BASE_PARSE_ERRORS: tuple[type[BaseException], ...] = (
     ValueError,
     TypeError,
@@ -51,7 +39,6 @@ _DERIV_RE = re.compile(
     r"(?:\s+with\s+respect\s+to\s+[A-Za-z]\w*)?\s*[.?]?\s*$",
     re.IGNORECASE,
 )
-# Function notation: "If f(x) = 3x^2 + 2x, what is f'(x)?"
 _FUNCT_DERIV_RE = re.compile(
     r"if\s+f\s*\(\s*([A-Za-z])\s*\)\s*=\s*(.+?),\s*what is f'\(\s*([A-Za-z])\s*\)\??\s*$",
     re.IGNORECASE,
@@ -68,28 +55,23 @@ _EXPAND_RE = re.compile(r"\bexpand\b\s*:?\s*(.+?)\s*[.?]?\s*$", re.IGNORECASE)
 _EVAL_RE = re.compile(
     r"\b(?:what is|calculate|compute|evaluate)\b\s*:?\s*(.+?)\s*[.?]?\s*$", re.IGNORECASE
 )
-# "Find the roots of x^2 - 7x + 12"
 _FIND_ROOTS_RE = re.compile(
     r"\bfind the roots? of\b\s*(.+?)\s*[.?]?\s*$",
     re.IGNORECASE,
 )
-# Percentage: "What is 15% of 240?"
 _PERCENT_RE = re.compile(
     r"\bwhat is\s+(\d+(?:\.\d+)?)\s*%\s+of\s+(\d+(?:\.\d+)?)\s*[.?]?\s*$",
     re.IGNORECASE,
 )
-# Sum of integers: "What is the sum of the first 100 positive integers?"
 _SUM_INTEGERS_RE = re.compile(
     r"\bwhat is the sum of the first\s+(\d+)\s+positive integers?\s*[.?]?\s*$",
     re.IGNORECASE,
 )
-# Limit: "Evaluate the limit of sin(x)/x as x approaches 0"
 _LIMIT_RE = re.compile(
     r"\b(?:evaluate the limit of|limit of)\b\s*(.+?)\s+as\s+([A-Za-z]\w*)"
     r"\s+approaches\s+(-?\d+(?:\.\d+)?)\s*[.?]?\s*$",
     re.IGNORECASE,
 )
-# Fraction to decimal: "Convert the fraction 3/8 to a decimal"
 _FRACTION_DECIMAL_RE = re.compile(
     r"\bconvert the fraction\s+(\d+)\s*/\s*(\d+)\s+to a decimal\s*[.?]?\s*$",
     re.IGNORECASE,
@@ -113,15 +95,11 @@ _CONVERT_RE = re.compile(
     r"([A-Za-zµμΩ°/^*\d.·]+)",
     re.IGNORECASE,
 )
-# Natural-language unit queries:
-# "How many metres are there in 3 miles?"
 _HOW_MANY_IN_RE = re.compile(
     r"\bhow\s+many\s+([A-Za-zµμΩ°/^*\d.·]+)\s+(?:are\s+)?(?:there\s+)?in\s+"
     r"([-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?)\s*([A-Za-zµμΩ°/^*\d.·]+)",
     re.IGNORECASE,
 )
-# Contextual unit queries:
-# "A recipe needs 350 g of flour. How many ounces is that?"
 _CONTEXT_HOW_MANY_RE = re.compile(
     r"([-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?)\s*([A-Za-zµμΩ°/^*\d.·]+)\b"
     r".*?\bhow\s+many\s+([A-Za-zµμΩ°/^*\d.·]+)\s+(?:is|are)\s+(?:that|it|this)\b",
@@ -157,9 +135,6 @@ def _sympify(
 ):
     from olivia.tools.science import safe_sympify
 
-    # Numeric magnitude, combinatorial, and eager-operation bounds run directly
-    # on safe_sympify's validated AST before compile/eval. Symbolic degree
-    # limits apply only where explicitly requested (solve/roots/expand/factor).
     return safe_sympify(
         text,
         implicit_multiplication=True,
@@ -184,15 +159,10 @@ def _solve_math(problem: str) -> WorkedSolution | None:
         return None
     text = problem.strip()
 
-    # Equations and systems, in any notation: "solve 2x + y = 10, x - y = 2",
-    # "the system ... and ...", "x² − 5x + 6 = 0", "2*x + 3 = 7".  Prose is left
-    # to the branches below ("If f(x) = ..., what is f'(x)?").
     solution = solve_equations(problem)
     if solution is not None:
         return solution
 
-    # Derivative: "differentiate x^3 + 2x" or "derivative of x^3" or "d/dx x^3"
-    # Integrate: "integrate 2*x" or "integral of 1/x"
     for pattern, op, verb in (
         (_DERIV_RE, "diff", "Differentiate"),
         (_INTEGRATE_RE, "integrate", "Integrate"),
@@ -228,7 +198,6 @@ def _solve_math(problem: str) -> WorkedSolution | None:
                 confidence=0.9,
             )
 
-    # Function notation: "If f(x) = 3x^2 + 2x, what is f'(x)?"
     match = _FUNCT_DERIV_RE.search(text)
     if match:
         var_name, expr_text, respect_var = (
@@ -264,7 +233,6 @@ def _solve_math(problem: str) -> WorkedSolution | None:
             confidence=0.9,
         )
 
-    # "Find the roots of x^2 - 7x + 12"
     match = _FIND_ROOTS_RE.search(text)
     if match:
         raw_expr = match.group(1).strip()
@@ -299,7 +267,6 @@ def _solve_math(problem: str) -> WorkedSolution | None:
             confidence=0.9,
         )
 
-    # Percentage: "What is 15% of 240?"
     match = _PERCENT_RE.search(text)
     if match:
         percent = float(match.group(1))
@@ -317,7 +284,6 @@ def _solve_math(problem: str) -> WorkedSolution | None:
             confidence=0.95,
         )
 
-    # Sum of integers: "What is the sum of the first 100 positive integers?"
     match = _SUM_INTEGERS_RE.search(text)
     if match:
         n = int(match.group(1))
@@ -334,7 +300,6 @@ def _solve_math(problem: str) -> WorkedSolution | None:
             confidence=0.95,
         )
 
-    # Limit: "Evaluate the limit of sin(x)/x as x approaches 0"
     match = _LIMIT_RE.search(text)
     if match:
         expr_text = match.group(1).strip()
@@ -369,7 +334,6 @@ def _solve_math(problem: str) -> WorkedSolution | None:
             confidence=0.9,
         )
 
-    # Fraction to decimal: "Convert the fraction 3/8 to a decimal"
     match = _FRACTION_DECIMAL_RE.search(text)
     if match:
         num = int(match.group(1))
@@ -563,7 +527,6 @@ def _solve_chemistry(problem: str) -> WorkedSolution | None:
 
 
 def _fmt_value(value: float) -> str:
-    """Plain integer for whole numbers, ``repr`` (full precision) otherwise."""
     if isinstance(value, float) and value.is_integer() and abs(value) < 1e16:
         return str(int(value))
     return repr(value)
@@ -629,7 +592,6 @@ def _solve_units(problem: str) -> WorkedSolution | None:
     )
 
 
-# LLM fallback
 
 
 def _solve_llm(problem: str, subject: str, client: LLMClient) -> WorkedSolution | None:
@@ -721,22 +683,21 @@ def solve_problem(
     subject: str = "auto",
     client: LLMClient | None = None,
 ) -> WorkedSolution:
-    """Return a step-by-step ``WorkedSolution`` for a STEM ``problem``."""
     problem = problem.strip()
     client = client or get_client()
 
     if subject in _SOLVERS:
         attempts = [_SOLVERS[subject]]
-    else:  # 'auto' — try every deterministic solver in turn
+    else:
         attempts = [_solve_math, _solve_chemistry, _solve_physics, _solve_units]
 
     for attempt in attempts:
         try:
             solution = attempt(problem)
-        except OliviaError as exc:  # matched intent, broken expression: surfaced, not "no match"
+        except OliviaError as exc:
             logger.warning("solver %s parse error: %s", attempt.__name__, exc)
             solution = None
-        except Exception as exc:  # a solver bug must not sink the whole call
+        except Exception as exc:
             logger.debug("solver %s failed: %s", attempt.__name__, exc)
             solution = None
         if solution is not None:
@@ -764,7 +725,6 @@ def solve_problem(
 
 
 def solution_to_markdown(solution: WorkedSolution) -> str:
-    """Render a WorkedSolution as readable step-by-step markdown."""
     lines = [f"**Problem:** {solution.problem}", ""]
     for step in solution.steps:
         detail = f"{step.description}"

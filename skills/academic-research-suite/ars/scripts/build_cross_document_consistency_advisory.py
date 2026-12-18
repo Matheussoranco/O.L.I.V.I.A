@@ -1,11 +1,4 @@
 #!/usr/bin/env python3
-"""Build, replay-validate, and render the hermetic #672 advisory.
-
-The semantic observations are explicit untrusted inputs.  This module performs
-only closed-contract validation, exact-byte hashing/replay, deterministic
-serialization, and bounded rendering.  It never calls a model, network, clock,
-subprocess, cache, or directory discovery surface.
-"""
 
 from __future__ import annotations
 
@@ -183,7 +176,6 @@ _HEX = frozenset("0123456789abcdefABCDEF")
 
 
 class AdvisoryError(ValueError):
-    """A closed #672 contract or replay invariant failed."""
 
     def __init__(self, code: str, message: str) -> None:
         if code not in DIAGNOSTIC_CODES:
@@ -193,7 +185,6 @@ class AdvisoryError(ValueError):
 
 
 class _ClosedArgumentParser(argparse.ArgumentParser):
-    """Convert malformed CLI syntax into the same bounded diagnostic channel."""
 
     def error(self, message: str) -> NoReturn:
         del message
@@ -368,7 +359,6 @@ def _span(value: Any, path: str, *, code: str) -> dict[str, int]:
 
 
 def strict_percent_decode(value: str) -> str:
-    """Decode RFC 3986 percent escapes once; a plus remains a literal plus."""
 
     _safe_text(
         value,
@@ -472,8 +462,6 @@ def _read_named_bytes(
     flags = os.O_RDONLY
     if hasattr(os, "O_NOFOLLOW"):
         flags |= os.O_NOFOLLOW
-    # A read-only open of a FIFO can otherwise wait forever before fstat has a
-    # chance to reject it.  O_NONBLOCK is inert for ordinary regular files.
     if hasattr(os, "O_NONBLOCK"):
         flags |= os.O_NONBLOCK
     try:
@@ -569,7 +557,6 @@ def _binding_bytes(
     code: str,
     path: str,
 ) -> bytes:
-    """Bind a parsed carrier to the exact raw bytes named by its caller."""
 
     if raw is None:
         candidate = _canonical_bytes(value)
@@ -673,7 +660,6 @@ def build_preregistration_artifact(
     relative_path: str | None = None,
     artifact_provenance: str | None = None,
 ) -> dict[str, Any]:
-    """Derive one canonical, hash-bound preregistration handoff sidecar."""
 
     state = _enum(status, "status", SIDECAR_STATES, code="SOURCE_BINDING_INVALID")
     identity = _identifier(artifact_id, "artifact_id", code="SOURCE_BINDING_INVALID")
@@ -1293,7 +1279,6 @@ def _preflight_draft_role_matrix(
     sidecar: Mapping[str, Any],
     fields: set[str],
 ) -> None:
-    """Validate every identity/role/source slot before reading any outcome."""
 
     keys: set[str] = set()
     pair_counts = {pair: 0 for pair in PAIR_ORDER}
@@ -1843,7 +1828,6 @@ def finalize_advisory(
     manifest_raw: bytes | None = None,
     sidecar_raw: bytes | None = None,
 ) -> dict[str, Any]:
-    """Build the canonical final carrier from all exact named inputs."""
 
     draft_bytes = _binding_bytes(
         draft,
@@ -2137,7 +2121,6 @@ def _load_runtime_inputs(args: argparse.Namespace) -> dict[str, Any]:
         code="SOURCE_MANIFEST_INVALID",
         label="source manifest",
     )
-    # Establish all source/sidecar/manifest bindings before parsing semantic outcomes.
     _strict_accepted_draft(accepted_bytes)
     if companion_bytes is not None:
         _strict_source(

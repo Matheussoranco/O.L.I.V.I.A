@@ -1,9 +1,3 @@
-"""Experiment design — turn a hypothesis into a concrete, powered plan.
-
-The LLM proposes design, variables, procedure, and (when the experiment is a
-simulation) runnable Python code that prints one final JSON object; sample
-size comes from a symbolic power analysis, never from the model's guess.
-"""
 
 from __future__ import annotations
 
@@ -48,7 +42,6 @@ def design_experiment(
     hypothesis: Hypothesis,
     client: LLMClient | None = None,
 ) -> ExperimentPlan:
-    """Design one experiment capable of falsifying ``hypothesis``."""
     client = client or get_client("strong")
 
     if client.available:
@@ -99,7 +92,6 @@ def design_experiment(
             return plan
         logger.info("Experiment design fell back: unparseable LLM output")
 
-    # Offline template — a minimal simulation design tied to the predictions.
     prediction = hypothesis.predictions[0] if hypothesis.predictions else hypothesis.statement
     return ExperimentPlan(
         hypothesis_id=hypothesis.id,

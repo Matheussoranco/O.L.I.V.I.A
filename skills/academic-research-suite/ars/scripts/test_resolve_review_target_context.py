@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Contract, resolver, digest, and blind-boundary tests for issue #683."""
 from __future__ import annotations
 
 import copy

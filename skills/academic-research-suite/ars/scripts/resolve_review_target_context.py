@@ -1,9 +1,4 @@
 #!/usr/bin/env python3
-"""Resolve an author-confirmed review target against a versioned criteria registry.
-
-The resolver is intentionally blind to manuscript content. It opens only the two
-explicit input paths and any explicitly requested output paths.
-"""
 from __future__ import annotations
 
 import argparse
@@ -31,7 +26,7 @@ DATE_PATTERN = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
 
 
 class ContractError(ValueError):
-    """Raised when an input violates the closed V1 contract."""
+    pass
 
 
 def _reject_constant(value: str) -> NoReturn:

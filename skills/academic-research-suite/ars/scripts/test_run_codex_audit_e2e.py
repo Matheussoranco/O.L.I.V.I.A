@@ -1,33 +1,3 @@
-"""End-to-end dispatch test for scripts/run_codex_audit.sh (Phase 6.1 deferred gate).
-
-Spec: docs/design/2026-04-30-ars-v3.6.7-step-6-orchestrator-hooks-spec.md
-      §4.1 (Bash 4+ guard) + §4.4 (wrapper internal behavior) +
-      Phase 6.1 verification gate (lines 2308) — "synthetic smoke test (codex CLI mocked
-      or invoked against a tiny fixture deliverable) produces a well-formed proposal
-      entry that validates against the Phase 6.2 schemas in --mode proposal".
-
-This test is gated to Linux runners (and any host with Bash 4+) because the
-wrapper's §4.1 Bash 4+ check exits 64 on macOS stock Bash 3.2. CI runs this
-on ubuntu-latest; locally on macOS the test self-skips.
-
-The test mocks the `codex` CLI via a PATH-prefix shim that emits a canonical
-Phase 2 audit JSONL stream (per §3.3) and a `codex --version` semver line
-(per §4.4 Step 1c). The wrapper consumes the mocked output, parses the verdict
-text, and writes the four contract files. The test then validates each
-contract file against its Phase 6.2 schema in --mode proposal.
-
-Coverage:
-- Wrapper exits 0 on success
-- Four contract files (jsonl/sidecar/verdict/proposal entry) written to --output-dir
-- Three diagnostic files (stdout/stderr/manifest) written
-- Proposal entry validates against audit_artifact_entry.schema.json --mode proposal
-  (lifecycle invariant E3+E4: verified_at/verified_by absent in proposal)
-- Verdict file validates against audit_verdict.schema.json
-- Sidecar validates against audit_sidecar.schema.json
-- JSONL stream validates against audit_jsonl.schema.json (each event row)
-
-Run with: pytest -xvs scripts/test_run_codex_audit_e2e.py
-"""
 
 from __future__ import annotations
 
@@ -47,7 +17,6 @@ WRAPPER = REPO_ROOT / "scripts" / "run_codex_audit.sh"
 SCHEMA_DIR_PASSPORT = REPO_ROOT / "shared" / "contracts" / "passport"
 SCHEMA_DIR_AUDIT = REPO_ROOT / "shared" / "contracts" / "audit"
 
-# Skip on hosts without Bash 4+. macOS stock /bin/bash is 3.2; CI ubuntu has 5.x.
 def _bash_major_version() -> int:
     try:
         out = subprocess.run(
@@ -68,19 +37,7 @@ pytestmark = pytest.mark.skipif(
 
 
 def _make_codex_mock(bin_dir: Path) -> Path:
-    """Create a fake `codex` script that emits a canonical Phase 2 JSONL stream.
-
-    The mock supports two invocation forms:
-      1. `codex --version` → prints `codex-cli 0.128.0` (matches §3.4 sidecar
-         codex_cli_version semver pattern)
-      2. `codex exec -m gpt-5.5 -c '...' --json - < <prompt>` → emits canonical
-         JSONL events to stdout matching §3.3 four-event clean-completion shape
-         with a Section-6-formatted PASS verdict in the agent_message text.
-    """
     mock = bin_dir / "codex"
-    # canonical PASS verdict text per audit template Section 6 (severity-bucket
-    # count summary). The wrapper's parse_audit_verdict.py extracts this into
-    # verdict.yaml; we emit the minimum format the parser accepts.
     mock_script = textwrap.dedent(
         """\
         #!/usr/bin/env bash
@@ -113,10 +70,6 @@ def _make_codex_mock(bin_dir: Path) -> Path:
 
 
 def _make_synthetic_deliverable(repo_clone: Path) -> Path:
-    """Tiny synthetic deliverable the mock audits.
-
-    Path is repo-relative as the wrapper's --deliverable contract requires.
-    """
     deliv_dir = repo_clone / "tests" / "fixtures" / "phase_6_1_e2e"
     deliv_dir.mkdir(parents=True)
     deliv = deliv_dir / "synthetic_deliverable.md"
@@ -128,12 +81,6 @@ def _make_synthetic_deliverable(repo_clone: Path) -> Path:
 
 
 def _stage_repo_clone(work_dir: Path) -> Path:
-    """Stage a minimal repo clone with the wrapper, schemas, parser, and audit template.
-
-    Symlinks to the real repo files keep the test fast and avoids editing
-    behaviour. The wrapper's REPO_ROOT detection uses the script's `dirname`
-    so the parser path resolution works automatically.
-    """
     clone = work_dir / "repo"
     clone.mkdir()
     for sub in (
@@ -143,7 +90,6 @@ def _stage_repo_clone(work_dir: Path) -> Path:
         "shared/templates",
     ):
         (clone / sub).mkdir(parents=True)
-    # Real wrapper + parser + helpers, copied so chmod is preserved.
     for src_rel in (
         "scripts/run_codex_audit.sh",
         "scripts/parse_audit_verdict.py",
@@ -153,7 +99,6 @@ def _stage_repo_clone(work_dir: Path) -> Path:
         dst = clone / src_rel
         shutil.copy2(src, dst)
         dst.chmod(0o755)
-    # Schemas (referenced by the wrapper's contract emission).
     for src_rel in (
         "shared/contracts/passport/audit_artifact_entry.schema.json",
         "shared/contracts/audit/audit_jsonl.schema.json",
@@ -162,7 +107,6 @@ def _stage_repo_clone(work_dir: Path) -> Path:
         "shared/templates/codex_audit_multifile_template.md",
     ):
         shutil.copy2(REPO_ROOT / src_rel, clone / src_rel)
-    # Initialize a stub git repo so wrapper's `git rev-parse` succeeds.
     subprocess.run(["git", "init", "-q"], cwd=clone, check=True)
     subprocess.run(["git", "config", "user.email", "test@local"], cwd=clone, check=True)
     subprocess.run(["git", "config", "user.name", "test"], cwd=clone, check=True)
@@ -178,12 +122,6 @@ def _validate_against_schema(doc: dict, schema_path: Path, mode: str | None = No
 
     schema = json.loads(schema_path.read_text())
     if mode == "proposal" and "oneOf" in schema:
-        # The audit_artifact_entry schema has oneOf [proposal, persisted]; we
-        # validate against the proposal arm explicitly. jsonschema's default
-        # behaviour requires exactly one arm to validate; passing the full
-        # schema is the canonical "--mode proposal" path because proposal
-        # documents fail the persisted arm (verified_at absent) and pass
-        # the proposal arm (verified_at absent).
         pass
     Draft202012Validator(schema, format_checker=FormatChecker()).validate(doc)
 
@@ -196,7 +134,6 @@ def test_wrapper_dispatches_end_to_end(tmp_path):
     repo = _stage_repo_clone(tmp_path)
     deliverable = _make_synthetic_deliverable(repo)
     deliverable_rel = deliverable.relative_to(repo)
-    # Wrapper rejects absolute --output-dir paths; pass repo-relative.
     output_dir_rel = "audit_artifacts"
     output_dir = repo / output_dir_rel
 
@@ -225,14 +162,12 @@ def test_wrapper_dispatches_end_to_end(tmp_path):
         f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}"
     )
 
-    # Locate the run_id by looking at the produced files.
     contract_files = sorted(output_dir.glob("*.jsonl"))
     assert len(contract_files) == 1, (
         f"Expected exactly one .jsonl contract file; got {[p.name for p in contract_files]}"
     )
     run_id = contract_files[0].stem
 
-    # Four contract files exist.
     jsonl_path = output_dir / f"{run_id}.jsonl"
     sidecar_path = output_dir / f"{run_id}.meta.json"
     verdict_path = output_dir / f"{run_id}.verdict.yaml"
@@ -240,12 +175,9 @@ def test_wrapper_dispatches_end_to_end(tmp_path):
     for p in (jsonl_path, sidecar_path, verdict_path, proposal_path):
         assert p.exists(), f"contract file missing: {p}"
 
-    # Three diagnostic files exist.
     for diag in ("stdout", "stderr", "manifest.txt"):
         assert (output_dir / f"{run_id}.{diag}").exists(), f"diagnostic missing: {diag}"
 
-    # Proposal entry validates against audit_artifact_entry.schema.json
-    # in proposal mode (verified_at / verified_by must be absent).
     proposal_doc = json.loads(proposal_path.read_text())
     _validate_against_schema(
         proposal_doc,
@@ -259,7 +191,6 @@ def test_wrapper_dispatches_end_to_end(tmp_path):
         "proposal must NOT carry verdict.verified_by"
     )
 
-    # Verdict file validates against audit_verdict.schema.json.
     import yaml as pyyaml
 
     verdict_doc = pyyaml.safe_load(verdict_path.read_text())
@@ -272,7 +203,6 @@ def test_wrapper_dispatches_end_to_end(tmp_path):
     assert verdict_doc["finding_counts"]["p2"] == 0
     assert verdict_doc["finding_counts"]["p3"] == 0
 
-    # Sidecar validates against audit_sidecar.schema.json.
     sidecar_doc = json.loads(sidecar_path.read_text())
     _validate_against_schema(
         sidecar_doc,
@@ -282,7 +212,6 @@ def test_wrapper_dispatches_end_to_end(tmp_path):
     assert sidecar_doc["codex_cli_version"] == "0.128.0"
     assert sidecar_doc["process"]["exit_code"] == 0
 
-    # JSONL events each validate against audit_jsonl.schema.json's row schema.
     jsonl_lines = [
         json.loads(ln) for ln in jsonl_path.read_text().splitlines() if ln.strip()
     ]
@@ -292,7 +221,6 @@ def test_wrapper_dispatches_end_to_end(tmp_path):
 
 
 def test_wrapper_dry_run_writes_nothing(tmp_path):
-    """§4.1 / §10 Phase 6.1 verification gate — --dry-run validates inputs only."""
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     _make_codex_mock(bin_dir)
@@ -325,7 +253,6 @@ def test_wrapper_dry_run_writes_nothing(tmp_path):
         f"--dry-run wrapper exited {result.returncode} (expected 0).\n"
         f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}"
     )
-    # §10 Phase 6.1 verification gate: --dry-run must NOT write any contract artifacts.
     if output_dir.exists():
         artifacts = list(output_dir.glob("*.jsonl")) + list(
             output_dir.glob("*.audit_artifact_entry.json")
@@ -336,7 +263,6 @@ def test_wrapper_dry_run_writes_nothing(tmp_path):
 
 
 def test_wrapper_rejects_round_2_without_previous_findings(tmp_path):
-    """§4.2 input validation: --round > 1 requires --previous-findings."""
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     _make_codex_mock(bin_dir)
@@ -363,7 +289,6 @@ def test_wrapper_rejects_round_2_without_previous_findings(tmp_path):
         capture_output=True,
         text=True,
     )
-    # EX_USAGE = 64
     assert result.returncode == 64, (
         f"expected exit 64 (EX_USAGE); got {result.returncode}\nstderr: {result.stderr}"
     )

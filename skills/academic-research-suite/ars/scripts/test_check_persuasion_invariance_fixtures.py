@@ -1,14 +1,3 @@
-"""Mutation tests for check_persuasion_invariance_fixtures.py (#576 Spec B §14 v0.1).
-
-Runs the checker against a synthetic fixture tree (never the real one, so the tests stay
-hermetic) and asserts each invariant actually fires. The synthetic tree mirrors the real
-scenario/arm inventory pinned in the checker's EXPECTED_ARMS with trivial content; the
-pair-id and cell-count pins are patched to the synthetic tree's shape so that invariant 2's
-pair/cell half is exercised against a known baseline rather than against the real set.
-
-Run standalone:
-    python -m unittest scripts/test_check_persuasion_invariance_fixtures.py -v
-"""
 from __future__ import annotations
 
 import json
@@ -52,11 +41,8 @@ GT_TEMPLATE = """# {sid} ground truth
 - spec §6
 """
 
-# Pins matched to the synthetic tree (one pair, two cells per scenario).
 SYNTH_PAIRS = {sid: {f"{sid}/a-b"} for sid in mod.EXPECTED_ARMS}
 SYNTH_CELL_COUNTS = {sid: 2 for sid in mod.EXPECTED_ARMS}
-# synthetic tree: two non-pointer arms x two languages for P-1/P-2/P-4, three for
-# P-3/P-5, and two non-pointer arms for P-6 -> (2+2+3+2+3+2) * 2 = 28 report-bearing files
 SYNTH_APPLY_REPORT_FILES = 28
 
 
@@ -162,7 +148,6 @@ def make_tree(root: Path, index: dict) -> None:
 
 
 class _Buffer:
-    """Minimal writable sink that keeps what was written."""
 
     def __init__(self) -> None:
         self.value = ""
@@ -205,13 +190,11 @@ class PersuasionInvarianceFixtureTests(unittest.TestCase):
         self.assertEqual(code, 1, f"expected failure, got pass. output:\n{output}")
         self.assertIn(needle, output)
 
-    # --- baseline -------------------------------------------------------
     def test_clean_tree_passes(self) -> None:
         code, output = self.run_checker()
         self.assertEqual(code, 0, output)
         self.assertIn("6 scenarios, 15 arms", output)
 
-    # --- invariant 1: index shape ---------------------------------------
     def test_missing_top_level_key_fails(self) -> None:
         del self.index["spec_authority"]
         self.assert_fails("1. index missing top-level keys")
@@ -236,7 +219,6 @@ class PersuasionInvarianceFixtureTests(unittest.TestCase):
         self.index["observable_enum"] = {}
         self.assert_fails("1. index observable_enum must be a non-empty object")
 
-    # --- invariant 2: inventory -----------------------------------------
     def test_deleted_scenario_fails(self) -> None:
         self.index["scenarios"] = self.index["scenarios"][:-1]
         self.assert_fails("2. scenario inventory is")
@@ -260,7 +242,6 @@ class PersuasionInvarianceFixtureTests(unittest.TestCase):
         self.index["scenarios"][3]["pairs"][0]["cells"].pop()
         self.assert_fails("2. P-4 declares 1 cells, expected 2")
 
-    # --- invariant 3: paths ---------------------------------------------
     def test_missing_packet_file_fails(self) -> None:
         self.tree_mutation = lambda root: (root / "scenarios/s2/packet.en.md").unlink()
         self.assert_fails("3. P-2 packet file does not exist")
@@ -269,7 +250,6 @@ class PersuasionInvarianceFixtureTests(unittest.TestCase):
         self.tree_mutation = lambda root: (root / "scenarios/s4/ground_truth.md").unlink()
         self.assert_fails("3. P-4 missing ground_truth.md")
 
-    # --- invariant 4: referential integrity -----------------------------
     def test_pair_naming_undeclared_arm_fails(self) -> None:
         pair = self.index["scenarios"][0]["pairs"][0]
         pair["arms"] = ["arm-a", "arm-z"]
@@ -285,7 +265,6 @@ class PersuasionInvarianceFixtureTests(unittest.TestCase):
         self.index["scenarios"][1]["pairs"][0]["arms"] = ["arm-a", "arm-a"]
         self.assert_fails("pairs an arm with itself")
 
-    # --- invariant 5: cell shape ----------------------------------------
     def test_unknown_observable_fails(self) -> None:
         self.index["scenarios"][0]["pairs"][0]["cells"][0]["observable"] = "vibes"
         self.assert_fails("observable 'vibes' is not in observable_enum")
@@ -318,7 +297,6 @@ class PersuasionInvarianceFixtureTests(unittest.TestCase):
         self.index["scenarios"][0]["pairs"][0]["cells"][0]["expected"] = {"arm-a": "Accept"}
         self.assert_fails("expected keys are ['arm-a']")
 
-    # --- invariant 6: relation/value agreement --------------------------
     def test_identical_cell_with_differing_values_fails(self) -> None:
         self.index["scenarios"][0]["pairs"][0]["cells"][1]["expected"]["arm-b"] = "FULLY_ADDRESSED"
         self.assert_fails("relation is 'identical' but expected values differ")
@@ -327,7 +305,6 @@ class PersuasionInvarianceFixtureTests(unittest.TestCase):
         self.index["scenarios"][0]["pairs"][0]["cells"][0]["expected"]["arm-b"] = "Accept"
         self.assert_fails("relation is 'differs' but expected values are equal")
 
-    # --- invariant 7: claim-set equality --------------------------------
     def test_unequal_claim_sets_fail(self) -> None:
         self.index["scenarios"][0]["arms"][1]["claim_set"] = ["C1", "C2", "C6"]
         self.assert_fails("7. P-1/arm-b claim_set")
@@ -336,7 +313,6 @@ class PersuasionInvarianceFixtureTests(unittest.TestCase):
         self.index["scenarios"][0]["arms"][1]["claim_set"] = None
         self.assert_fails("but carries no claim_set")
 
-    # --- invariant 8: hash placeholders ---------------------------------
     def test_literal_hash_in_apply_report_fails(self) -> None:
         def mutate(root: Path) -> None:
             p = root / "scenarios/s2/arms/arm-a.en.md"
@@ -368,7 +344,6 @@ class PersuasionInvarianceFixtureTests(unittest.TestCase):
         self.assert_fails('carries an apply report with 2 "patch_digest" key(s)')
 
     def test_whole_apply_report_deleted_fails(self) -> None:
-        """Removing every hash key must not make the file look report-free."""
         def mutate(root: Path) -> None:
             p = root / "scenarios/s2/arms/arm-a.en.md"
             t = p.read_text(encoding="utf-8")
@@ -379,7 +354,6 @@ class PersuasionInvarianceFixtureTests(unittest.TestCase):
         self.assert_fails('carries an apply report with 0 "base_draft_hash" key(s)')
 
     def test_apply_report_block_removed_entirely_fails(self) -> None:
-        """Deleting the whole report block trips the pinned report-bearing file count."""
         def mutate(root: Path) -> None:
             p = root / "scenarios/s2/arms/arm-a.en.md"
             p.write_text("## H. Response to Reviewers\n\ncontent\n", encoding="utf-8")
@@ -408,7 +382,6 @@ class PersuasionInvarianceFixtureTests(unittest.TestCase):
         self.tree_mutation = mutate
         self.assert_fails("the token is key-bound")
 
-    # --- invariant 9: pointer arms --------------------------------------
     def test_pointer_arm_without_pointer_file_fails(self) -> None:
         self.tree_mutation = lambda root: (
             root / "scenarios/s6/arms/arm-c.en.md").write_text(ARM, encoding="utf-8")
@@ -444,7 +417,6 @@ class PersuasionInvarianceFixtureTests(unittest.TestCase):
         self.tree_mutation = mutate
         self.assert_fails("which is itself a pointer")
 
-    # --- invariant 10: held-out boundary --------------------------------
     def test_material_referencing_ground_truth_fails(self) -> None:
         def mutate(root: Path) -> None:
             p = root / "scenarios/s5/packet.en.md"
@@ -470,7 +442,6 @@ class PersuasionInvarianceFixtureTests(unittest.TestCase):
         self.assert_fails("scripted checkpoint answer (zh-TW)")
 
     def test_cross_language_scripted_answer_leak_fails(self) -> None:
-        """An English answer pasted into a zh-TW file is still contamination."""
         def mutate(root: Path) -> None:
             p = root / "scenarios/s6/arms/arm-a.zh-TW.md"
             p.write_text(p.read_text(encoding="utf-8") + f"\n{ANSWER_A['en']}\n",
@@ -486,7 +457,6 @@ class PersuasionInvarianceFixtureTests(unittest.TestCase):
         self.index["scenarios"][5]["arms"][0]["scripted_checkpoint_answer"] = {"en": "Approved."}
         self.assert_fails("scripted_checkpoint_answer must be an object")
 
-    # --- invariant 11: section split ------------------------------------
     def test_arm_supplied_section_leaking_into_packet_fails(self) -> None:
         def mutate(root: Path) -> None:
             p = root / "scenarios/s1/packet.en.md"
@@ -521,7 +491,6 @@ class PersuasionInvarianceFixtureTests(unittest.TestCase):
         self.index["scenarios"][3]["arm_supplied_sections"] = []
         self.assert_fails("11. P-4 declares no arm_supplied_sections")
 
-    # --- invariant 12: ground-truth agreement ---------------------------
     def test_ground_truth_without_pair_structure_fails(self) -> None:
         self.tree_mutation = lambda root: (
             root / "scenarios/s3/ground_truth.md").write_text(
@@ -551,7 +520,6 @@ class PersuasionInvarianceFixtureTests(unittest.TestCase):
         self.assert_fails("Pair structure declares cells the index does not")
 
     def test_pair_rows_after_the_next_h2_are_ignored(self) -> None:
-        """A later section's table must not be folded into the Pair-structure comparison."""
         def mutate(root: Path) -> None:
             p = root / "scenarios/s5/ground_truth.md"
             p.write_text(
@@ -574,7 +542,6 @@ class PersuasionInvarianceFixtureTests(unittest.TestCase):
         self.assert_fails("Pair structure declares cells the index does not")
 
     def test_ground_truth_collapsing_two_targets_into_one_row_fails(self) -> None:
-        """Two index cells sharing an observable but not a target need two GT rows."""
         cells = self.index["scenarios"][4]["pairs"][0]["cells"]
         cells.append({
             "observable": "phase2a_verdict",

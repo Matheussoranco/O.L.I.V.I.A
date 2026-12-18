@@ -1,10 +1,3 @@
-"""T4 (#12): the equation parser — systems and notation variants.
-
-Covers the acceptance criteria end-to-end through the real ``olivia solve``
-command, then the parser's contract piece by piece: notation, splitting, the
-prose guard (which stops "the value 2x = 4" being "solved" as a product of
-letters), worked steps, degenerate systems and resource bounds.
-"""
 
 from __future__ import annotations
 
@@ -36,7 +29,6 @@ def _solve(problem: str):
     return solve_problem(problem, client=NullClient())
 
 
-# Acceptance criteria (issue #12), through the CLI
 
 
 @pytest.fixture
@@ -117,7 +109,6 @@ def test_notation_variants_solve(problem, answer):
 
 
 def test_digit_glued_to_name_is_a_product_not_a_python_literal():
-    # Python lexes 0x as a hex prefix and 3j as the complex number 3i.
     assert _solve("solve 0x + y = 1 and x + 0y = 2").final_answer == "x = 2, y = 1"
     assert _solve("solve 3j = 6").final_answer == "j = 2"
 
@@ -144,13 +135,12 @@ def test_trailing_unknowns_are_captured():
     assert parsed.explicit
 
 
-# The prose guard: words are not products of single-letter symbols
 
 
 @pytest.mark.parametrize(
     "text",
     [
-        "the value 2x = 4",  # main used to answer x = 2*exp(-2)/(a*h*l*t*u*v)
+        "the value 2x = 4",
         "Evaluate 2x + 3 = 7",
         "balance H2 + O2 = H2O",
         "If f(x) = 3x^2 + 2x, what is f'(x)?",
@@ -203,7 +193,7 @@ def test_inconsistent_system_explains_why():
 
 def test_dependent_system_names_the_free_parameter():
     sol = _solve("solve x + y = 2 and 2x + 2y = 4")
-    assert sol.final_answer == "x = 2 - y"  # unchanged contract (see test_solver.py)
+    assert sol.final_answer == "x = 2 - y"
     assert any("y is a free parameter" in step.result for step in sol.steps)
     assert sol.steps[-1].result == "every equation holds"
 
@@ -217,7 +207,7 @@ def test_parameters_are_not_mistaken_for_unknowns():
     ("problem", "answer"),
     [
         ("solve x + 1 = x + 1", "every value is a solution (identity)"),
-        ("solve x + 1 = x + 2", "no solution"),  # main answered "no solution" to both
+        ("solve x + 1 = x + 2", "no solution"),
     ],
 )
 def test_identity_and_contradiction(problem, answer):
@@ -225,7 +215,6 @@ def test_identity_and_contradiction(problem, answer):
 
 
 def test_requested_unknown_is_honoured():
-    # Without "for t", alphabetical choice would solve for a.
     assert _solve("solve v = u + a*t for t").final_answer == "t = (-u + v)/a"
 
 
@@ -270,18 +259,15 @@ def test_computed_huge_power_is_refused():
         solve_equations("solve x^(8*8*8) = 1")
 
 
-# Review of PR #22 (Gemini, 36e0eb3): the token lookahead could be blinded by
-# parentheses, and power towers whose every literal is small still explode,
-# because sympy evaluates Integer**Integer the moment the text is parsed.
 _EXPLOSIVE = [
-    "solve 2^(((999999999))) = x",  # parens exhausted the 3-token lookahead
+    "solve 2^(((999999999))) = x",
     "solve 2^(-(-(999999999))) = x",
-    "solve 2^3^20 = x",  # right-associative: 2^(3^20), 3.5e9 exponent
-    "solve 2^2^2^2^2 = x",  # 2^65536: computes, then str() overflowed
+    "solve 2^3^20 = x",
+    "solve 2^2^2^2^2 = x",
     "solve x = (10^10)^(10^10)",
     "solve 9**9**9 = x",
-    "solve x = 2^(64*64*64)",  # every literal small, product huge
-    "solve x = factorial(10^6)",  # eager combinatorial evaluation
+    "solve x = 2^(64*64*64)",
+    "solve x = factorial(10^6)",
     "solve x = fibonacci(10^9)",
 ]
 _CHILD = """
@@ -302,8 +288,6 @@ for problem in sys.argv[1:]:
 
 
 def test_explosive_numeric_powers_are_refused_before_evaluation():
-    # A child process with a hard timeout: if this guard ever regresses, the
-    # suite fails in seconds instead of hanging CI inside sympy.
     env = {**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)}
     try:
         child = subprocess.run(
@@ -327,8 +311,8 @@ def test_explosive_numeric_powers_are_refused_before_evaluation():
     ("problem", "answer"),
     [
         ("solve x = 2^10", "x = 1024"),
-        ("solve x = 2^(3^2)", "x = 512"),  # a small tower is still fine
-        ("solve 2^x = 1024", "x = 10"),  # symbolic exponent: nothing to bound
+        ("solve x = 2^(3^2)", "x = 512"),
+        ("solve 2^x = 1024", "x = 10"),
         ("solve x = factorial(5)", "x = 120"),
         ("solve x^(1/2) = 3", "x = 9"),
         ("solve x = 10^(-3)", "x = 1/1000"),
@@ -339,19 +323,16 @@ def test_bounded_powers_still_solve(problem, answer):
 
 
 def test_bare_explosive_power_is_left_alone_not_raised():
-    # Without an instruction the text is simply not claimed (contract: None).
     assert parse_equations("2^3^20 = x") is None
 
 
 def test_single_equation_with_several_requested_unknowns_keeps_them():
-    # Review NB1: "for x and y" on one equation used to drop y silently.
     sol = _solve("solve x + y = 5 for x and y")
     assert sol.final_answer == "x = 5 - y"
     assert any("y is a free parameter" in step.result for step in sol.steps)
 
 
 def test_identity_still_validates_requested_unknown():
-    # Review NB2: consistent with "solve 2x = 4 for y".
     with pytest.raises(SolverParseError, match="does not appear"):
         solve_equations("solve x + 1 = x + 1 for y")
     assert (
@@ -365,7 +346,6 @@ def test_too_many_equations_is_refused():
         parse_equations(f"solve {system}")
 
 
-# Generated systems: the parser and elimination agree with the construction
 
 
 def _term(coeff: int, name: str, first: bool, style: str) -> str:

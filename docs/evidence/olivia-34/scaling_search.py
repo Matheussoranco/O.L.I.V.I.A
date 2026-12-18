@@ -1,4 +1,3 @@
-"""Search for super-linear inputs: every ordered pair of atoms, repeated; time N vs 4N."""
 
 import itertools
 import sys
@@ -33,7 +32,6 @@ def search(name, fn, atoms, base):
             small, large = measure(fn, make(base)), measure(fn, make(base * 4))
             if large > worst[0]:
                 worst = (large, (shape, a, b))
-            # linear is about 4x; only judge when the large run is measurable
             if large > 0.05 and large / max(small, 1e-4) > 9:
                 offenders.append((shape, a, b, round(small, 4), round(large, 4)))
     print(f"{name}: {count} shapes, slowest {worst[0]:.2f}s at {base * 4 // 1000} KB {worst[1]!r}")

@@ -1,9 +1,4 @@
 #!/usr/bin/env python3
-"""Lint corpus consumer protocol per spec §5.2 (v3.6.5).
-
-Enforces nine invariants L1–L9. Manifest-driven for L3–L6.
-Exit 0 on pass, exit 1 on fail. Prints aggregated failure list.
-"""
 from __future__ import annotations
 
 import json
@@ -12,10 +7,6 @@ import sys
 from pathlib import Path
 from typing import Callable
 
-# Path.cwd() (not __file__) is intentional: fixture-based tests in
-# scripts/adapters/tests/test_check_corpus_consumer_protocol.py invoke
-# this lint via subprocess.run(..., cwd=fixture_repo) and rely on cwd
-# to swap repo state. Path(__file__) would hard-code the real repo.
 REPO_ROOT = Path.cwd()
 MANIFEST_PATH = REPO_ROOT / "scripts" / "corpus_consumer_manifest.json"
 REF_DOC_PATH = REPO_ROOT / "academic-pipeline" / "references" / "literature_corpus_consumers.md"
@@ -26,13 +17,6 @@ STUB_STATUS_LINE = "**Status:** Stub — implementation in PR-B (v3.6.5)"
 DEFERRED_CAVEAT = "Consumer-side integration deferred to v3.6.5+"
 REF_DOC_BACKPOINTER = "academic-pipeline/references/literature_corpus_consumers.md"
 
-# Canonical (agent_basename, agent_path) tuples per release state. L8
-# compares the full tuple set, not just basenames, so a future manifest
-# cannot slip in a duplicate basename with a different path and have
-# frozenset collapsing mask the closed-set match. The spec §5.2 L8
-# language is "supported_consumers[] MUST exactly match" — we honour
-# that on (basename, path), with extra defence against duplicate
-# basename entries.
 _BIBLIO_ENTRY = ("bibliography_agent", "deep-research/agents/bibliography_agent.md")
 _STRAT_ENTRY = (
     "literature_strategist_agent",
@@ -41,7 +25,6 @@ _STRAT_ENTRY = (
 PR_A_TUPLES = frozenset({_BIBLIO_ENTRY})
 PR_B_TUPLES = frozenset({_BIBLIO_ENTRY, _STRAT_ENTRY})
 
-# Basename-only sets retained for L2 cross-check (which iterates by basename).
 PR_A_SET = frozenset(b for b, _ in PR_A_TUPLES)
 PR_B_SET = frozenset(b for b, _ in PR_B_TUPLES)
 
@@ -55,11 +38,7 @@ PRE_SCREENED_LINE_MARKERS = (
     "Excluded by inclusion / exclusion criteria:",
     "Skipped (criteria cannot be applied):",
     "citation_keys",
-    # F3 conditional zero-hit note line (canonical per spec §3.2).
     "Zero-hit note (emit per F3 only when Included: 0)",
-    # F4 inline-comment anchors (canonical per spec §3.2 + §4.2). These
-    # ensure the F4a-c / F4d-f reproducibility surface is not silently
-    # dropped from the template.
     "per F4a",
     "per F4b",
     "per F4c",
@@ -84,9 +63,6 @@ STEP_HEADINGS = (
     "Step 4:",
 )
 
-# Each case marker is matched with an explicit boundary regex so that
-# "case B" and "case B'" are distinct: substring matching would let
-# "case B'" cover for a missing "case B" line.
 STEP2_CASE_MARKERS = (
     ("case A", re.compile(r"\bcase A\b")),
     ("case B", re.compile(r"\bcase B(?![A-Za-z'])")),
@@ -104,10 +80,6 @@ def manifest_basenames() -> frozenset[str]:
 
 
 def manifest_entry_tuples() -> tuple[tuple[str, str], ...]:
-    """Return (agent_basename, agent_path) tuples in manifest order.
-
-    A list, not a set, so duplicates are visible to the caller.
-    """
     return tuple(
         (c["agent_basename"], c["agent_path"])
         for c in load_manifest()["supported_consumers"]
@@ -115,8 +87,6 @@ def manifest_entry_tuples() -> tuple[tuple[str, str], ...]:
 
 
 def find_consumer_blocks(ref_text: str) -> dict[str, str]:
-    """Return mapping basename -> block text (from `## Consumer: <basename>` heading
-    to next `## ` heading or EOF)."""
     pattern = re.compile(r"^## Consumer:\s+(\S+)\s*$", re.MULTILINE)
     matches = list(pattern.finditer(ref_text))
     out: dict[str, str] = {}
@@ -141,7 +111,7 @@ def check_l1() -> list[str]:
 
 def check_l2() -> list[str]:
     if not REF_DOC_PATH.exists():
-        return []  # L1 already failed
+        return []
     text = REF_DOC_PATH.read_text(encoding="utf-8")
     blocks = find_consumer_blocks(text)
     failures: list[str] = []
@@ -238,13 +208,6 @@ _PRE_SCREENED_BLOCK_RE = re.compile(
 
 
 def _extract_pre_screened_block(text: str) -> str | None:
-    """Extract the fenced PRE-SCREENED template block. Returns None if absent.
-
-    Marker checks must run against the template body, not the full file —
-    otherwise unrelated prose mentions of a marker name (e.g.,
-    \"citation_keys\" inside the truncation rule sentence) would mask a
-    missing template line and L7 would falsely pass.
-    """
     m = _PRE_SCREENED_BLOCK_RE.search(text)
     return m.group(1) if m else None
 
@@ -269,8 +232,6 @@ def check_l7() -> list[str]:
                         f"L7: {rel} PRE-SCREENED template missing line marker '{marker}'"
                     )
 
-        # Truncation prose check stays scoped to the full file: the spec §5.2
-        # L7 places this prose in surrounding text, not inside the template.
         if "truncation rule" not in text.lower():
             failures.append(
                 f"L7: {rel} missing 'truncation rule' prose mention (spec §5.2 L7)"
@@ -284,9 +245,6 @@ def check_l8() -> list[str]:
 
     entries = manifest_entry_tuples()
 
-    # Duplicate-entry guard: a future PR cannot stuff in a second
-    # bibliography_agent row pointing at a different path and have the
-    # frozenset comparison below silently collapse the dup.
     if len(entries) != len(set(entries)):
         seen: dict[tuple[str, str], int] = {}
         dups: list[tuple[str, str]] = []
@@ -299,8 +257,6 @@ def check_l8() -> list[str]:
             f"entries: {dups}"
         )
 
-    # Same-basename, different-path guard: the original codex-flagged
-    # blind spot. supported_consumers[] MUST be unique on basename too.
     basenames = [b for b, _ in entries]
     if len(basenames) != len(set(basenames)):
         seen_b: dict[str, int] = {}
@@ -331,14 +287,13 @@ def check_l8() -> list[str]:
     text = HANDOFF_SCHEMAS.read_text(encoding="utf-8")
 
     if entry_set == PR_A_TUPLES:
-        # Caveat MUST remain in PR-A; retirement is forbidden until PR-B
         if DEFERRED_CAVEAT not in text:
             failures.append(
                 f"L8: PR-A pre-release state requires deferred caveat to remain in "
                 f"{rel}; caveat retirement is forbidden until "
                 f"literature_strategist_agent ships in PR-B"
             )
-    else:  # PR_B_TUPLES
+    else:
         if DEFERRED_CAVEAT in text:
             failures.append(
                 f"L8: PR-B release state requires deferred caveat to be retired in {rel}"
@@ -353,7 +308,7 @@ def check_l8() -> list[str]:
 
 def check_l9() -> list[str]:
     if not REF_DOC_PATH.exists():
-        return []  # L1 already failed
+        return []
     text = REF_DOC_PATH.read_text(encoding="utf-8")
     failures: list[str] = []
     if "<!-- BAD -->" not in text:

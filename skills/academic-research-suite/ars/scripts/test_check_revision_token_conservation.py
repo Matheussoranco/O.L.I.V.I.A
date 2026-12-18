@@ -1,17 +1,3 @@
-"""Mutation tests for check_revision_token_conservation.py (#570).
-
-Covers: numeric-token multiset conservation (decimals, percentages,
-thousands separators, signs, en-dash ranges), Unicode fold-before-split
-ordering (fullwidth digits, U+2212 minus — the #524 lesson: normalize the
-whole value BEFORE any split/extract), citation-token conservation
-(<!--ref:-->/<!--anchor:--> markers, bracketed groups, author-year),
-comment exclusion from prose numbers, protected-term word boundaries,
-patch-mode per-op attribution to roadmap_item_ids, ADV-REV advisory-row
-rendering, and CLI exit semantics (advisory exit 0 / --strict exit 1).
-
-Run standalone:
-    python -m unittest scripts/test_check_revision_token_conservation.py -v
-"""
 from __future__ import annotations
 
 import json
@@ -45,9 +31,6 @@ class NumberExtractionTests(unittest.TestCase):
         self.assertEqual(dict(numbers), {"612,418": 1})
 
     def test_fullwidth_digits_normalized_before_split(self):
-        # Fold-before-split: NFKC runs on the whole text BEFORE tokenization,
-        # so a fullwidth respelling cannot smuggle a changed value past the
-        # multiset comparison (nor false-flag an unchanged one).
         self.assertEqual(
             extract_numbers("准确率为８７.０８％。"),
             extract_numbers("准确率为87.08%。"),
@@ -72,16 +55,12 @@ class NumberExtractionTests(unittest.TestCase):
         )
 
     def test_sign_inside_brackets_and_after_comma_is_kept(self):
-        # A CI lower bound or a comma-separated negative must keep its sign:
-        # [-0.45, 0.12] flipping to [0.45, 0.12] is a real change, not conserved.
         numbers = extract_numbers("CI [-0.45, 0.12] and slope of -1.3, 0.7")
         self.assertEqual(
             dict(numbers), {"-0.45": 1, "0.12": 1, "-1.3": 1, "0.7": 1}
         )
 
     def test_scientific_exponent_is_part_of_the_token(self):
-        # 6.02e23 must not truncate to 6.02 (which would let 6.02e23 -> 6.02e24
-        # pass as conserved).
         self.assertEqual(dict(extract_numbers("Avogadro 6.02e23 units")), {"6.02e23": 1})
         self.assertEqual(dict(extract_numbers("p = 1.2E-5 overall")), {"1.2E-5": 1})
         self.assertFalse(audit_pair("6.02e23 units", "6.02e24 units")["conserved"])
@@ -119,10 +98,6 @@ class CitationExtractionTests(unittest.TestCase):
         )
 
     def test_narrative_author_swap_with_same_slug_is_a_delta(self):
-        # A narrative citation carries the author OUTSIDE the parenthesized year;
-        # swapping "Smith (2020)" -> "Jones (2020)" while keeping the same
-        # <!--ref:smith2020--> slug must not read as conserved (the visible
-        # attribution changed even though the marker and year did not).
         result = audit_pair(
             "Smith (2020)<!--ref:smith2020--> found X.",
             "Jones (2020)<!--ref:smith2020--> found X.",
@@ -134,12 +109,6 @@ class CitationExtractionTests(unittest.TestCase):
         self.assertIn("Okonkwo and Vidal (2021)", dict(tokens))
 
     def test_resolved_ref_marker_keys_on_slug(self):
-        # The finalizer resolves <!--ref:slug--> into 0/1/2-status-token forms
-        # (<!--ref:slug ok-->, <!--ref:slug LOW-WARN CONTAMINATED-PREPRINT-->,
-        # ... policy_hash=...). Revision reruns run on already-resolved drafts,
-        # so the checker must key the citation multiset on the SLUG alone —
-        # status/suffix tokens are derived metadata, idempotently recomputed,
-        # never writer content. Bare vs resolved must NOT read as a delta.
         bare = extract_citation_tokens("Claim.<!--ref:smith2024-->")
         resolved = extract_citation_tokens(
             "Claim.<!--ref:smith2024 LOW-WARN CONTAMINATED-PREPRINT-->"
@@ -148,8 +117,6 @@ class CitationExtractionTests(unittest.TestCase):
         self.assertEqual(dict(bare), {"ref:smith2024": 1})
 
     def test_dropped_resolved_ref_marker_is_a_delta(self):
-        # The regression the checker exists to catch: a resolved marker deleted
-        # during revision must surface, not vanish under COMMENT_RE stripping.
         result = audit_pair(
             "The effect held.<!--ref:li2023 ok policy_hash=abc123-->",
             "The effect held.",

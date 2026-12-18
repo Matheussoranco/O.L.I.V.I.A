@@ -1,14 +1,4 @@
 #!/usr/bin/env python3
-"""Check the hermetic #672 cross-document advisory integration boundary.
-
-Behavioral tests own byte replay and finalization semantics.  This guard keeps
-the independently editable surfaces aligned: five closed schemas, the standard-
-library runtime boundary, frozen legacy evidence/ClaimIntent identities, the
-one #660-then-#672 Stage-5 checkpoint, consumer wording, and the honest
-UNMEASURED-with-no-measurement-artifact boundary.
-
-Exit 0 on success, 1 on integration errors, and 2 on invocation errors.
-"""
 from __future__ import annotations
 
 import argparse
@@ -500,7 +490,7 @@ REQUIRED_POINTERS: dict[Path, tuple[str, ...]] = {
 
 
 class DuplicateKeyError(ValueError):
-    """Raised when strict JSON encounters a duplicate member name."""
+    pass
 
 
 def _pairs(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -560,9 +550,6 @@ def _all_refs(value: Any) -> set[str]:
 
 def _check_closed(value: Any, location: str, errors: list[str]) -> None:
     if isinstance(value, dict):
-        # Partial conditional/contains fragments intentionally constrain a base
-        # object without reopening it.  A shape-owning object has two or more
-        # required members and must close them itself.
         if (
             value.get("type") == "object"
             and len(value.get("required", [])) >= 2
@@ -1156,7 +1143,6 @@ def _ci_errors(root: Path) -> list[str]:
 
 
 def run_checks(root: Path) -> list[str]:
-    """Return all static #672 integration errors beneath *root*."""
     return [
         *_legacy_errors(root),
         *_schema_errors(root),

@@ -1,9 +1,3 @@
-"""Schema tests for shared/evals_lift_report.schema.json (#184 Delta 2).
-
-Includes the mandatory TRIVIAL-ACCEPT-ALL mutation: swapping the schema for
-``{}`` must make a known-bad report validate, proving the real schema's
-constraints are load-bearing.
-"""
 from __future__ import annotations
 
 import copy
@@ -63,7 +57,6 @@ def test_valid_report_passes(validator):
 
 
 def test_is_valid_draft_2020_12_schema(schema):
-    # Must not raise.
     Draft202012Validator.check_schema(schema)
     assert schema["$schema"] == "https://json-schema.org/draft/2020-12/schema"
 
@@ -77,7 +70,7 @@ def test_rejects_missing_required_field(validator):
 
 def test_rejects_empty_caveats(validator):
     bad = _valid_report()
-    bad["caveats"] = []  # minItems: 1
+    bad["caveats"] = []
     assert not validator.is_valid(bad)
 
 
@@ -94,15 +87,12 @@ def test_rejects_per_task_missing_aggregate_metric(validator):
 
 
 def test_trivial_accept_all_mutation_proves_constraints_load_bearing():
-    # Swap the real schema for {} (accept-all). A known-bad report (empty
-    # caveats + missing run_id) THEN validates, proving the real schema's
-    # required/minItems constraints are doing the work.
     known_bad = _valid_report()
     known_bad["caveats"] = []
     del known_bad["run_id"]
 
     real = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
-    assert not Draft202012Validator(real).is_valid(known_bad)  # real schema rejects
+    assert not Draft202012Validator(real).is_valid(known_bad)
 
     accept_all = {}
-    assert Draft202012Validator(accept_all).is_valid(known_bad)  # mutant accepts
+    assert Draft202012Validator(accept_all).is_valid(known_bad)

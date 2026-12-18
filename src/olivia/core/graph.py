@@ -1,14 +1,3 @@
-"""The cognitive cycle — route a question through ask / research / study.
-
-The sequential pipeline below is the authoritative implementation; when
-langgraph is installed, :func:`build_graph` compiles the same node functions
-into a StateGraph (checkpointing, streaming, LangGraph Studio) without
-changing behaviour.  Every node reads and returns ``OliviaState`` deltas.
-
-Research runs the Claude-for-Science loop with Popperian revision: critique
-findings feed hypothesis revision up to ``settings.research.max_revisions``
-times before the report is written.
-"""
 
 from __future__ import annotations
 
@@ -23,7 +12,6 @@ logger = logging.getLogger(__name__)
 
 
 def node_ask(state: OliviaState, client: LLMClient | None = None) -> dict[str, Any]:
-    """Answer directly through the Mixture-of-Experts."""
     from olivia.experts import answer as moe_answer
 
     result = moe_answer(state.get("question", ""), client=client)
@@ -97,7 +85,6 @@ def node_critique(state: OliviaState, client: LLMClient | None = None) -> dict[s
 
 
 def node_revise(state: OliviaState, client: LLMClient | None = None) -> dict[str, Any]:
-    """Revise the still-live hypotheses in place; children re-enter the loop."""
     from olivia.research import revise_hypothesis
 
     revised = []
@@ -163,7 +150,6 @@ def run_cycle(
     mode: Mode | str = "ask",
     client: LLMClient | None = None,
 ) -> OliviaState:
-    """Run one full cognitive cycle and return the final state."""
     from olivia.config import settings
 
     client = client or get_client()
@@ -222,7 +208,6 @@ def _record_outcome(state: OliviaState, mode: str, duration_s: float) -> None:
 
 
 def build_graph(client: LLMClient | None = None):
-    """Compile the same nodes into a LangGraph StateGraph; None if not installed."""
     try:
         from langgraph.graph import END, StateGraph
     except ImportError:

@@ -1,23 +1,4 @@
 #!/usr/bin/env python3
-"""#108 policy-anchor disclosure renderer conformance tests.
-
-Reference impl: scripts/policy_anchor_disclosure_referee.py
-
-The referee is an executable specification of the disclosure decision
-logic encoded in policy_anchor_disclosure_protocol.md §2 (G10 7-row
-table) and §4 (auto-promotion forbiddance). It is not the production
-runtime — production is LLM-prose at execution time — but it provides
-deterministic conformance testing that fails when the protocol doc and
-the reference impl drift.
-
-Each test asserts (input → expected G10 row decision + acceptable per-
-facet annotation). Negative tests assert forbidden behaviors (auto-
-promote UNCERTAIN, silent venue+anchor precedence, etc.) raise the
-expected error.
-
-Cross-reference: impl spec §3 (resolved-paths table), §4 (TDD discipline),
-§6 (test count expectation).
-"""
 from __future__ import annotations
 
 import sys
@@ -31,10 +12,6 @@ if str(REPO_ROOT / "scripts") not in sys.path:
 import policy_anchor_disclosure_referee as referee  # noqa: E402
 
 
-# Convenience constructors mirroring referee.RendererInput shape.
-# Default policy_anchor='icmje' so existing tests still pass without
-# extra wiring; tests that exercise the unset-selector path supply
-# policy_anchor=None explicitly.
 def _inp(
     *,
     ai_used=None,
@@ -62,9 +39,6 @@ def _inp(
     )
 
 
-# ============================================================================
-# §3 G10 7-row precedence table — positive fixtures per row
-# ============================================================================
 class G10PrecedenceTableTest(unittest.TestCase):
     def test_row_1_ai_used_false_with_used_category_emits_conflict_annotation(self) -> None:
         result = referee.decide_disclosure_output(
@@ -121,9 +95,6 @@ class G10PrecedenceTableTest(unittest.TestCase):
         self.assertEqual(result.kind, "not_supplied_annotation")
 
 
-# ============================================================================
-# §4 Auto-promotion forbiddance — load-bearing negative tests
-# ============================================================================
 class AutoPromotionForbiddanceTest(unittest.TestCase):
     def test_uncertain_never_rendered_as_used_in_row_4(self) -> None:
         result = referee.decide_disclosure_output(
@@ -133,9 +104,7 @@ class AutoPromotionForbiddanceTest(unittest.TestCase):
             )
         )
         self.assertEqual(result.row, 4)
-        # USED facet at full strength
         self.assertIn("drafting", result.used_facets)
-        # UNCERTAIN facet annotated, never promoted
         self.assertIn("revision", result.uncertain_facets)
         self.assertNotIn("revision", result.used_facets)
 
@@ -144,24 +113,15 @@ class AutoPromotionForbiddanceTest(unittest.TestCase):
             referee.render_facet_as_used(category_state="UNCERTAIN")
 
 
-# ============================================================================
-# §4.3 G1 invariant — no entry-level field touched
-# ============================================================================
 class G1InvariantTest(unittest.TestCase):
     def test_referee_does_not_read_corpus_entry_field(self) -> None:
-        # The referee receives flat input; assert the dataclass has no
-        # 'corpus_entry_ai_disclosure' (the would-be entry-level field).
         fields = {f.name for f in referee.RendererInput.__dataclass_fields__.values()}
         self.assertNotIn("corpus_entry_ai_disclosure", fields)
         self.assertNotIn("ai_disclosure", fields)
 
 
-# ============================================================================
-# §4.3 G2 invariant — track gate by slr_lineage
-# ============================================================================
 class G2InvariantTest(unittest.TestCase):
     def test_prisma_track_requires_slr_lineage(self) -> None:
-        # slr_lineage=False with --policy-anchor=prisma-trAIce → rejected
         with self.assertRaises(referee.TrackGateError):
             referee.decide_disclosure_output(
                 _inp(
@@ -196,9 +156,6 @@ class G2InvariantTest(unittest.TestCase):
         self.assertEqual(result.row, 4)
 
 
-# ============================================================================
-# §4.3 G5 invariant — three-gate composition for M6 prompt disclosure
-# ============================================================================
 class G5InvariantTest(unittest.TestCase):
     def test_prompt_disclosure_fires_when_all_three_gates_hold(self) -> None:
         self.assertTrue(
@@ -237,9 +194,6 @@ class G5InvariantTest(unittest.TestCase):
         )
 
 
-# ============================================================================
-# §4.3 G7 invariant — anchor-specific carve-out semantics
-# ============================================================================
 class G7InvariantTest(unittest.TestCase):
     def test_nature_carveout_eliminates(self) -> None:
         sem = referee.copyediting_carveout_semantics("nature")
@@ -258,9 +212,6 @@ class G7InvariantTest(unittest.TestCase):
         self.assertEqual(sem, "not_addressed")
 
 
-# ============================================================================
-# §4.3 G8 invariant — IEEE #5 + #6 paired mandate
-# ============================================================================
 class G8InvariantTest(unittest.TestCase):
     def test_ieee_render_requires_both_level_and_sections(self) -> None:
         with self.assertRaises(referee.PairedMandateViolation):
@@ -277,17 +228,12 @@ class G8InvariantTest(unittest.TestCase):
             )
 
     def test_ieee_render_passes_when_both_present(self) -> None:
-        # Should not raise
         referee.assert_ieee_pairing_conformant(
             level_of_involvement="full drafting",
             affected_sections=["Methods"],
         )
 
     def test_ieee_row_4_render_enforces_pairing(self) -> None:
-        # Codex round-3 P2 #1 closure: previously row 4 returned
-        # anchor_render for IEEE even when only level_of_involvement was
-        # supplied (no affected_sections). The decision function must
-        # raise PairedMandateViolation in that case.
         with self.assertRaises(referee.PairedMandateViolation):
             referee.decide_disclosure_output(
                 _inp(
@@ -295,7 +241,6 @@ class G8InvariantTest(unittest.TestCase):
                     categories={"drafting": "USED"},
                     policy_anchor="ieee",
                     level_of_involvement="full drafting",
-                    # affected_sections=None
                 )
             )
 
@@ -313,10 +258,6 @@ class G8InvariantTest(unittest.TestCase):
         self.assertEqual(result.kind, "anchor_render")
 
     def test_ieee_row_4_render_passes_when_neither_pairing_input_present(self) -> None:
-        # When neither IEEE-pairing input is supplied, the renderer still
-        # proceeds — the missing pairing surfaces as a per-facet "not
-        # supplied" annotation downstream (per protocol §3.4); it is not
-        # a hard violation at the decision-table level.
         result = referee.decide_disclosure_output(
             _inp(
                 ai_used=True,
@@ -330,16 +271,12 @@ class G8InvariantTest(unittest.TestCase):
         self.assertEqual(result.kind, "anchor_render")
 
 
-# ============================================================================
-# §4.3 G9 invariant — anchor-specific image-rights regimes
-# ============================================================================
 class G9InvariantTest(unittest.TestCase):
     def test_anchor_image_regimes_are_distinct(self) -> None:
         nature = referee.image_rights_regime("nature")
         ieee = referee.image_rights_regime("ieee")
         icmje = referee.image_rights_regime("icmje")
         prisma = referee.image_rights_regime("prisma-trAIce")
-        # All four distinct (not unified)
         self.assertEqual(len({nature, ieee, icmje, prisma}), 4)
 
     def test_nature_regime_is_default_deny(self) -> None:
@@ -349,12 +286,8 @@ class G9InvariantTest(unittest.TestCase):
         self.assertEqual(referee.image_rights_regime("ieee"), "acknowledgments_only")
 
 
-# ============================================================================
-# §4.4 #1 — slr_lineage signal, no upstream chasing
-# ============================================================================
 class Concern1Test(unittest.TestCase):
     def test_slr_lineage_input_directly_drives_track(self) -> None:
-        # Even with origin_mode=full, slr_lineage=true routes to prisma-trAIce
         result = referee.decide_disclosure_output(
             _inp(
                 ai_used=True,
@@ -367,9 +300,6 @@ class Concern1Test(unittest.TestCase):
         self.assertEqual(result.track, "prisma-trAIce")
 
 
-# ============================================================================
-# §4.4 #5 — Nature hybrid image output channel
-# ============================================================================
 class Concern5Test(unittest.TestCase):
     def test_nature_image_render_emits_two_channels(self) -> None:
         outputs = referee.nature_image_outputs(
@@ -377,13 +307,9 @@ class Concern5Test(unittest.TestCase):
         )
         self.assertIn("annotation_block", outputs)
         self.assertIn("suggested_patch", outputs)
-        # ARS does not modify manuscript source autonomously
         self.assertNotIn("inline_modification", outputs)
 
 
-# ============================================================================
-# §4.4 #6 — UNCERTAIN per-facet annotation
-# ============================================================================
 class Concern6Test(unittest.TestCase):
     def test_used_and_uncertain_mix_renders_used_with_uncertain_annotation(self) -> None:
         result = referee.decide_disclosure_output(
@@ -401,12 +327,8 @@ class Concern6Test(unittest.TestCase):
         self.assertSetEqual(set(result.uncertain_facets), {"revision"})
 
 
-# ============================================================================
-# §4.4 #7 — venue+anchor conflict resolution
-# ============================================================================
 class Concern7Test(unittest.TestCase):
     def test_consistent_nature_pair_passes(self) -> None:
-        # --venue=Nature + --policy-anchor=nature is consistent
         result = referee.decide_disclosure_output(
             _inp(
                 ai_used=True,
@@ -429,8 +351,6 @@ class Concern7Test(unittest.TestCase):
             )
 
     def test_unmapped_venue_with_anchor_rejected(self) -> None:
-        # Codex round-1 P2 #2 closure: unmapped venue (ICLR) with anchor
-        # must reject, not silently fall through.
         with self.assertRaises(referee.VenueAnchorConflict):
             referee.decide_disclosure_output(
                 _inp(
@@ -442,9 +362,6 @@ class Concern7Test(unittest.TestCase):
             )
 
     def test_nature_spelling_variant_with_non_nature_anchor_rejected(self) -> None:
-        # Codex round-1 P2 #2 secondary case: even a Nature-shaped venue
-        # string outside the canonical set must reject when paired with a
-        # non-nature anchor.
         with self.assertRaises(referee.VenueAnchorConflict):
             referee.decide_disclosure_output(
                 _inp(
@@ -456,11 +373,6 @@ class Concern7Test(unittest.TestCase):
             )
 
     def test_nature_db_label_with_nature_anchor_passes(self) -> None:
-        # Codex round-2 P2 #1 closure: the v3.2 venue_disclosure_policies
-        # entry uses "Nature (Nature Publishing Group)" as its label.
-        # That exact string + policy_anchor='nature' must be treated as a
-        # consistent pair (not raised). Without this, every author using
-        # the existing policy database name would be blocked.
         result = referee.decide_disclosure_output(
             _inp(
                 ai_used=True,
@@ -472,9 +384,6 @@ class Concern7Test(unittest.TestCase):
         self.assertEqual(result.row, 4)
 
 
-# ============================================================================
-# Category state enum validation (codex round-2 P2 #2)
-# ============================================================================
 class CategoryStateEnumValidationTest(unittest.TestCase):
     def test_lowercase_used_raises(self) -> None:
         with self.assertRaises(referee.InvalidCategoryState):
@@ -489,16 +398,12 @@ class CategoryStateEnumValidationTest(unittest.TestCase):
             )
 
     def test_valid_states_pass(self) -> None:
-        # All three canonical states pass without raising; smoke check.
         for state in ("USED", "NOT USED", "UNCERTAIN"):
             referee.decide_disclosure_output(
                 _inp(ai_used=None, categories={"drafting": state})
             )
 
 
-# ============================================================================
-# Selector-unsupplied + venue-only paths (codex round-4 P2 #2)
-# ============================================================================
 class SelectorUnsuppliedTest(unittest.TestCase):
     def test_no_selector_at_all_raises(self) -> None:
         with self.assertRaises(referee.SelectorUnsupplied):
@@ -507,9 +412,6 @@ class SelectorUnsuppliedTest(unittest.TestCase):
             )
 
     def test_venue_only_delegates_to_venue_path(self) -> None:
-        # Codex round-4 P2 #2: RendererInput(venue="ICLR", policy_anchor=None)
-        # used to default policy_anchor to "icmje" and produce a conflict
-        # error. Now the referee delegates the venue-only case to v3.2.
         result = referee.decide_disclosure_output(
             _inp(
                 ai_used=True,
@@ -523,15 +425,8 @@ class SelectorUnsuppliedTest(unittest.TestCase):
         self.assertEqual(result.track, "ICLR")
 
 
-# ============================================================================
-# Nature Portfolio venue variants (codex round-4 P2 #3)
-# ============================================================================
 class NaturePortfolioVariantTest(unittest.TestCase):
     def test_nature_medicine_with_nature_anchor_passes(self) -> None:
-        # Codex round-4 P2 #3: Nature Portfolio journals (Nature Medicine,
-        # Nature Climate Change, Nature Communications, …) all inherit
-        # the parent Nature AI policy. Pairing any of them with
-        # policy_anchor='nature' is a consistent pair, not a conflict.
         result = referee.decide_disclosure_output(
             _inp(
                 ai_used=True,
@@ -554,7 +449,6 @@ class NaturePortfolioVariantTest(unittest.TestCase):
         self.assertEqual(result.row, 4)
 
     def test_unrelated_journal_with_nature_anchor_still_rejects(self) -> None:
-        # Non-Nature-prefixed venue + nature anchor remains a conflict.
         with self.assertRaises(referee.VenueAnchorConflict):
             referee.decide_disclosure_output(
                 _inp(
@@ -582,9 +476,6 @@ class NaturePortfolioVariantTest(unittest.TestCase):
             )
 
 
-# ============================================================================
-# Policy anchor enum validation (codex round-1 P2 #3)
-# ============================================================================
 class PolicyAnchorEnumValidationTest(unittest.TestCase):
     def test_typo_anchor_value_raises(self) -> None:
         with self.assertRaises(referee.InvalidPolicyAnchor):
@@ -592,7 +483,7 @@ class PolicyAnchorEnumValidationTest(unittest.TestCase):
                 _inp(
                     ai_used=True,
                     categories={"drafting": "USED"},
-                    policy_anchor="ICMJE",  # uppercase typo
+                    policy_anchor="ICMJE",
                 )
             )
 
@@ -602,28 +493,19 @@ class PolicyAnchorEnumValidationTest(unittest.TestCase):
                 _inp(
                     ai_used=True,
                     categories={"drafting": "USED"},
-                    policy_anchor="cope",  # not in canonical 4
+                    policy_anchor="cope",
                 )
             )
 
 
-# ============================================================================
-# §4.4 #10 — ai_used:true substantive-content gate
-# ============================================================================
 class Concern10Test(unittest.TestCase):
     def test_bare_ai_used_true_no_categories_triggers_categorization_flow(self) -> None:
         result = referee.decide_disclosure_output(
             _inp(ai_used=True, categories={})
         )
-        # Should trigger v3.2 categorization flow, not full anchor render
         self.assertEqual(result.kind, "prompt_for_categorization")
 
     def test_bare_ai_used_true_all_not_used_triggers_categorization_flow(self) -> None:
-        # ai_used=true contradicts everything-NOT-USED; row 1 doesn't apply
-        # (row 1 needs USED) → caught by concern #10 gate. Codex round-5
-        # P2 #2: protocol §3 G10 row 4 sub-gate spec extended to cover
-        # this case (was bare-flag only previously). Referee already
-        # handled it correctly; protocol doc now aligned.
         result = referee.decide_disclosure_output(
             _inp(
                 ai_used=True,
@@ -633,9 +515,6 @@ class Concern10Test(unittest.TestCase):
         self.assertEqual(result.kind, "prompt_for_categorization")
 
     def test_ai_used_true_with_uncertain_only_triggers_categorization(self) -> None:
-        # Edge case from round-5 P2 #2: ai_used=true + only UNCERTAIN
-        # categories should also trigger categorization flow rather than
-        # a row-4 render (no USED facets means no substantive content).
         result = referee.decide_disclosure_output(
             _inp(
                 ai_used=True,
@@ -645,18 +524,13 @@ class Concern10Test(unittest.TestCase):
         self.assertEqual(result.kind, "prompt_for_categorization")
 
 
-# ============================================================================
-# §4.4 #11 — G1 invariant scope narrowing (data layer untouched, plumbing OK)
-# ============================================================================
 class Concern11Test(unittest.TestCase):
     def test_renderer_input_excludes_corpus_entry_fields(self) -> None:
         fields = {f.name for f in referee.RendererInput.__dataclass_fields__.values()}
-        # No field that would be a "corpus-entry" addition
         for forbidden in ("corpus_entry_id", "corpus_entry_ai_disclosure", "literature_corpus"):
             self.assertNotIn(forbidden, fields)
 
     def test_plumbing_inputs_are_runtime_signals(self) -> None:
-        # slr_lineage + mode_param are runtime renderer inputs, not entry-level
         fields = {f.name for f in referee.RendererInput.__dataclass_fields__.values()}
         self.assertIn("slr_lineage", fields)
         self.assertIn("mode_param", fields)

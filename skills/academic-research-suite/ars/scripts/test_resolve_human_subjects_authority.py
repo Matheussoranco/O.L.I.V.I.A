@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Hermetic contract, resolver, and mutation tests for issue #666."""
 from __future__ import annotations
 
 import ast

@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Check the static #669 schemas, runtime, lint surface, and consumer wiring."""
 from __future__ import annotations
 
 import argparse

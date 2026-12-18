@@ -1,16 +1,4 @@
 #!/usr/bin/env python3
-"""v3.9.4 opt-in bootstrap script — populate timeline.yaml from literature_corpus[].
-
-Walks the corpus and:
-1. For each entry with `doi`: calls Crossref API to populate published_date.
-2. For each entry with a local PDF in source_pointer: runs pdftotext for first-line scan.
-3. Emits a timeline.yaml skeleton with effective_date_range, supersedes, superseded_by,
-   version_family_id, version_catalog_completeness all left as null/unknown.
-
-Idempotent. --dry-run skips API and pdftotext calls.
-
-Per spec §9.
-"""
 from __future__ import annotations
 
 import argparse
@@ -22,7 +10,6 @@ from pathlib import Path
 
 import yaml
 
-# requests is optional — only needed when not --dry-run
 try:
     import requests
 except ImportError:
@@ -30,11 +17,10 @@ except ImportError:
 
 
 def _crossref_lookup(doi: str, dry_run: bool) -> dict | None:
-    """Query Crossref API for the DOI's metadata. Returns message dict or None on outage."""
     if dry_run:
         return None
     if requests is None:
-        return None  # requests not installed; treat as outage
+        return None
     try:
         quoted_doi = urllib.parse.quote(doi, safe="")
         r = requests.get(f"https://api.crossref.org/works/{quoted_doi}", timeout=10)
@@ -46,7 +32,6 @@ def _crossref_lookup(doi: str, dry_run: bool) -> dict | None:
 
 
 def _pdftotext_first_line(pdf_path: Path, dry_run: bool) -> str | None:
-    """Run pdftotext on cover page; return first non-empty line or None."""
     if dry_run or not pdf_path.exists():
         return None
     pdftotext = shutil.which("pdftotext")
@@ -68,7 +53,6 @@ def _pdftotext_first_line(pdf_path: Path, dry_run: bool) -> str | None:
 
 
 def _bootstrap_entry(entry: dict, dry_run: bool) -> dict:
-    """Build a timeline_source_entry from a literature_corpus entry."""
     out: dict = {
         "citation_key": entry["citation_key"],
         "type": entry.get("venue", "unknown"),
@@ -81,9 +65,6 @@ def _bootstrap_entry(entry: dict, dry_run: bool) -> dict:
     doi = entry.get("doi")
     crossref_data = _crossref_lookup(doi, dry_run) if doi else None
     if crossref_data:
-        # Encode the DOI the same way _crossref_lookup does so the recorded
-        # provenance points at the URL actually queried (DOIs contain '/' and
-        # may carry reserved characters).
         quoted_doi = urllib.parse.quote(doi, safe="")
         issued = crossref_data.get("issued", {}).get("date-parts", [[None]])[0]
         if issued and issued[0]:
@@ -103,7 +84,6 @@ def _bootstrap_entry(entry: dict, dry_run: bool) -> dict:
                 },
             }
     elif "year" in entry:
-        # Fallback: corpus year only (no Crossref hit or dry-run)
         out["published_date"] = {
             "value": str(entry["year"]),
             "precision": "year",

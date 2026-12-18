@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Contract and replay tests for typed review-panel provenance."""
 from __future__ import annotations
 
 import copy

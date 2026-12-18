@@ -1,10 +1,3 @@
-"""#655 PR-C: transmission-ledger contract and gate-14 allowlist tests.
-
-Design authority: docs/design/2026-08-13-655-search-bounded-claim-standing-probe-design.md
-§6 (separate transmission ledgers, per-event accounting) and §9 gate 14
-(transmission logs obey the consented content allowlist). Hermetic: synthetic
-fixtures and the injected fake transport only.
-"""
 from __future__ import annotations
 
 import copy
@@ -60,7 +53,6 @@ def _build_full() -> tuple[dict, dict, list[dict], dict]:
     return plan, retained, stance_events, doc
 
 
-# --- schema -----------------------------------------------------------------
 
 
 def test_schema_is_closed_draft_2020_12_and_accepts_built_ledger() -> None:
@@ -96,7 +88,6 @@ def test_schema_rejects_undeclared_event_field() -> None:
         Draft202012Validator(schema).validate(mutated)
 
 
-# --- retrieval events -------------------------------------------------------
 
 
 def test_one_retrieval_event_per_attempt_in_attempt_order() -> None:
@@ -138,7 +129,6 @@ def test_failed_attempt_remains_a_visible_event() -> None:
     assert len(failed) == 1
 
 
-# --- stance events ----------------------------------------------------------
 
 
 def test_stance_events_mirror_runner_transmissions_verbatim() -> None:
@@ -171,13 +161,12 @@ def test_ledger_binds_plan_and_receipt_identity() -> None:
     assert doc["authorized_content_classes"] == plan["authorized_content_classes"]
 
 
-# --- gate 14: consented content allowlist -----------------------------------
 
 
 def test_dropped_attempts_without_rehash_are_refused() -> None:
     plan, retained = _retrieval_only_setup()
     tampered = copy.deepcopy(retained)
-    del tampered["attempts"][2]  # digest left stale: silent omission attempt
+    del tampered["attempts"][2]
     with pytest.raises(transmissions.TransmissionError, match="digest"):
         transmissions.build_transmission_ledger(plan, tampered)
 
@@ -252,9 +241,6 @@ def test_stance_record_cross_check_accepts_complete_events() -> None:
 
 
 def test_resealed_omission_of_a_planned_attempt_is_refused() -> None:
-    # Even a schema-valid, re-sealed retrieval input cannot drop a planned
-    # query/index attempt: the canonical intake's one-initial-attempt-per-
-    # planned-pair rule is enforced here too (gate 14 completeness).
     plan, retained = _retrieval_only_setup()
     tampered = copy.deepcopy(retained)
     del tampered["attempts"][2]
@@ -288,8 +274,6 @@ def test_stance_record_cross_check_compares_prompt_and_result_fields() -> None:
 
 
 def test_failed_call_events_still_bind_their_prompt_hash() -> None:
-    # A judge_timeout row must retain the prompt hash it sent, so a tampered
-    # timeout event cannot seal a false hash (codex R3 P2).
     plan, retained, ledger_value = _stance_setup()
     record, _, events = runner.run_stance(
         plan, ledger_value, transport=FakeTransport(TimeoutError())
@@ -305,8 +289,6 @@ def test_failed_call_events_still_bind_their_prompt_hash() -> None:
 
 
 def test_stance_record_cross_check_replays_the_record_digest() -> None:
-    # An edited record (row dropped, digest left stale) must not be able to
-    # vouch for a ledger missing that row's event.
     plan, retained, ledger_value = _stance_setup()
     record, _, _ = runner.run_stance(
         plan, ledger_value, transport=FakeTransport()
@@ -428,14 +410,13 @@ def test_attempt_receipt_id_mismatch_refused() -> None:
 def test_retained_input_not_bound_to_plan_refused() -> None:
     plan, _, ledger_value = _stance_setup()
     stance_events = _stance_transmissions(plan, ledger_value)
-    unbound = _retained()  # still hashed against the 1.0 fixture plan
+    unbound = _retained()
     with pytest.raises(transmissions.TransmissionError, match="plan"):
         transmissions.build_transmission_ledger(
             plan, unbound, stance_transmissions=stance_events
         )
 
 
-# --- exact replay validation ------------------------------------------------
 
 
 def test_validate_accepts_exact_replay() -> None:
@@ -472,7 +453,6 @@ def test_validate_rejects_dropped_event() -> None:
         )
 
 
-# --- CLI --------------------------------------------------------------------
 
 
 def _write_json(path: Path, value: object) -> Path:
@@ -588,7 +568,6 @@ def test_cli_validate_replays_from_files(tmp_path, capsys) -> None:
     assert "replay" in capsys.readouterr().err
 
 
-# --- inputs stay unmutated (gate 12 support) --------------------------------
 
 
 def test_build_does_not_mutate_inputs() -> None:

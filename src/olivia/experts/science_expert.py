@@ -1,9 +1,3 @@
-"""Science expert — STEM problem solving via the deterministic solver first.
-
-Chemistry (molar mass, balancing), physics constants, and unit conversion are
-answered exactly by O.L.I.V.I.A.'s symbolic tools, with the LLM as a fallback
-for open-ended science questions and honesty as the last resort offline.
-"""
 
 from __future__ import annotations
 

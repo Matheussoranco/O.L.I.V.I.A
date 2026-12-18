@@ -1,24 +1,4 @@
 #!/usr/bin/env python3
-"""Validate ARS v3.6.7 Step 8 pattern-eval fixture manifests.
-
-Spec: docs/design/2026-04-30-ars-v3.6.7-step-6-orchestrator-hooks-spec.md
-      §7.2 (micro-fixture schema) + §7.3 (integration-fixture schema)
-      + §7.5 (fixture-to-pattern coverage cross-check)
-
-Walks `tests/fixtures/v3_6_7_pattern_eval/`, validates each `manifest.json`
-against the matching JSON Schema (selected by `fixture_kind` discriminator),
-and asserts the 17-pattern inventory is fully covered by exactly one
-micro-fixture per ID.
-
-Two manifest schemas:
-- `fixture_kind: "micro"` validated against PATTERN_EVAL_MICRO_SCHEMA
-  (the 17 per-pattern fixtures under `<pattern_id>/manifest.json`).
-- `fixture_kind: "integration"` validated against PATTERN_EVAL_INTEGRATION_SCHEMA
-  (the chapter-level integration fixture under
-  `integration/chapter_level_run/manifest.json`).
-
-Exit codes: 0 on pass, 1 on any validation or coverage failure.
-"""
 
 from __future__ import annotations
 
@@ -176,7 +156,6 @@ def _validator(schema: dict) -> Draft202012Validator:
 
 
 def _validate_manifest(path: Path) -> list[str]:
-    """Return list of error strings; empty list = pass."""
     try:
         with path.open("r", encoding="utf-8") as fp:
             doc = json.load(fp)
@@ -206,11 +185,6 @@ def _validate_manifest(path: Path) -> list[str]:
 def _validate_micro_directory_id_match(
     manifest_path: Path, doc: dict
 ) -> list[str]:
-    """Manifest's pattern_id must equal directory name AND directory name must
-    be a known pattern ID. Closes codex F-803 — without the second clause, an
-    extra `A1_copy/manifest.json` with `pattern_id: A1` would slip past coverage
-    while overwriting the legitimate A1 entry in the manifests dict.
-    """
     expected = manifest_path.parent.name
     actual = doc.get("pattern_id")
     errors = []
@@ -229,11 +203,6 @@ def _validate_micro_directory_id_match(
 
 
 def _validate_micro_paths_exist(manifest_path: Path, doc: dict) -> list[str]:
-    """All path fields in a micro manifest must resolve under the fixture dir.
-
-    Path safety (codex F-007): rejects absolute paths, `..` segments, and any
-    path that resolves outside the fixture directory.
-    """
     errors = []
     base = manifest_path.parent
     keys = [
@@ -265,9 +234,6 @@ def _validate_micro_paths_exist(manifest_path: Path, doc: dict) -> list[str]:
 
 
 def _validate_micro_verdict_files(manifest_path: Path, doc: dict) -> list[str]:
-    """Every fixture's expected_audit_findings.yaml MUST validate against
-    audit_verdict.schema.json (closes codex F-001).
-    """
     errors = []
     base = manifest_path.parent
     for slot in ("bad_run", "good_run"):
@@ -281,9 +247,6 @@ def _validate_micro_verdict_files(manifest_path: Path, doc: dict) -> list[str]:
 
 
 def _validate_integration_verdict_files(integration_root: Path) -> list[str]:
-    """Every per-round per-agent expected_audit_findings.yaml under the
-    integration fixture MUST also validate against audit_verdict.schema.json.
-    """
     errors = []
     for verdict in sorted(integration_root.rglob("expected_audit_findings.yaml")):
         errors.extend(_validate_verdict_yaml(verdict))
@@ -291,13 +254,6 @@ def _validate_integration_verdict_files(integration_root: Path) -> list[str]:
 
 
 def _validate_verdict_yaml(yaml_path: Path) -> list[str]:
-    """Validate a fixture's expected_audit_findings.yaml against audit_verdict.schema.json.
-
-    Closes codex F-001: brief-driven fixtures had drift (rogue keys, finding IDs
-    not matching `^F-[0-9]{3,}$`, run_ids with non-hex suffix). The fixture set's
-    contract is that expected_audit_findings.yaml mirrors what codex would emit,
-    so it must validate against the live verdict schema.
-    """
     try:
         import yaml
     except ImportError:
@@ -319,12 +275,6 @@ def _validate_verdict_yaml(yaml_path: Path) -> list[str]:
 
 
 def _validate_fixture_path_safety(rel_path: str, base: Path) -> list[str]:
-    """Reject absolute paths and `..` segments per repo_relative_path semantics.
-
-    Closes codex F-007: micro path checks previously did `base / rel` + `exists()`
-    only, allowing absolute paths or `..` paths that exist outside the fixture
-    to pass despite the §7.2 self-contained directory contract.
-    """
     if rel_path.startswith("/"):
         return [f"path is absolute: {rel_path}"]
     if ".." in Path(rel_path).parts:
@@ -339,7 +289,6 @@ def _validate_fixture_path_safety(rel_path: str, base: Path) -> list[str]:
 
 
 def _coverage_check(micro_manifests: dict[str, Path]) -> list[str]:
-    """§7.5 fixture-to-pattern coverage cross-check."""
     errors = []
     seen = set(micro_manifests.keys())
     expected = set(PATTERN_IDS)

@@ -1,11 +1,4 @@
 #!/usr/bin/env python3
-"""Validate an ARS sprint contract against sprint_contract.schema.json.
-
-Usage: python scripts/check_sprint_contract.py path/to/contract.json [--ars-version vX.Y.Z]
-
-Exit 0 on pass (warnings may still be printed to stderr).
-Exit 1 on schema or structural validation failure, or file error.
-"""
 from __future__ import annotations
 
 import argparse
@@ -32,7 +25,6 @@ def load_schema() -> dict:
 
 
 def validate(contract: dict) -> list[str]:
-    """Return list of schema violation messages. Empty list means pass."""
     schema = load_schema()
     validator = jsonschema.Draft202012Validator(
         schema,
@@ -42,10 +34,6 @@ def validate(contract: dict) -> list[str]:
 
 
 def check_structural_invariants(contract: dict) -> list[str]:
-    """Uniqueness checks for dimension id, dimension name, and condition_id
-    per spec §4.1 item 2. Empty list means pass; only meaningful if
-    validate() already returned [].
-    """
     errors: list[str] = []
 
     dims = contract.get("acceptance_dimensions", [])
@@ -130,15 +118,10 @@ def check_structural_invariants(contract: dict) -> list[str]:
     return errors
 
 
-# v? accepts both 'v3.6.2' and '3.6.2' on --ars-version CLI input;
-# baseline_version is schema-bound to require the v prefix.
 _VERSION_RE = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)$")
 
-# Module-level alongside _VERSION_RE; reused by SC-10 (Task 12).
 _DIM_REF_RE = re.compile(r"\bD\d+\b")
 
-# Canonical shipped-mode panel sizes (protocol §7 table). Single authority:
-# SC-11 below and check_panel_synthesis.load_contract both read this.
 EXPECTED_PANEL_SIZE = {"reviewer_full": 5, "reviewer_methodology_focus": 2}
 
 
@@ -152,12 +135,8 @@ def _parse_version(v: str | None) -> tuple[int, int, int] | None:
 
 
 def warn_suspicious(contract: dict, ars_current_version: str | None) -> list[str]:
-    """Soft warnings per spec §4.3 (SC-1 baseline lag through SC-11
-    panel_size sanity). Non-blocking; printed to stderr by main().
-    """
     warnings: list[str] = []
 
-    # SC-1 baseline lag: contract.baseline_version lags current ARS by > 2 minor
     bv = _parse_version(contract.get("baseline_version"))
     cv = _parse_version(ars_current_version)
     if bv and cv:
@@ -175,7 +154,6 @@ def warn_suspicious(contract: dict, ars_current_version: str | None) -> list[str
                 f"current ARS v{cv_major}; retirement candidate"
             )
 
-    # SC-2 single dimension
     dims = contract.get("acceptance_dimensions", [])
     if len(dims) == 1:
         warnings.append(
@@ -183,16 +161,12 @@ def warn_suspicious(contract: dict, ars_current_version: str | None) -> list[str
             "consider whether this mode needs sprint contract at all"
         )
 
-    # SC-3 no mandatory dimension. Empty dims handled by schema validation
-    # (minItems: 1); SC-3 only fires when dims exist but lack mandatory.
     if dims and not any(d.get("priority") == "mandatory" for d in dims):
         warnings.append(
             f"SC-3 WARNING: 0 of {len(dims)} acceptance dimensions are mandatory; "
             "failure_conditions referencing 'mandatory' will be vacuous"
         )
 
-    # SC-4 orphan dimension reference in failure_conditions[].expression.
-    # Intentionally loose: does not parse expression semantics, just tokenises D\d+.
     dim_ids = {d.get("id") for d in dims if d.get("id") is not None}
     for fc in contract.get("failure_conditions", []):
         expr = fc.get("expression", "")
@@ -203,12 +177,6 @@ def warn_suspicious(contract: dict, ars_current_version: str | None) -> list[str
                     f"references {tok} which is not in acceptance_dimensions"
                 )
 
-    # SC-5 measurement_procedure.reviewer_must_output_before_paper missing required outputs.
-    # Schema enforces minItems:2 but cannot constrain which specific strings are present;
-    # SC-5 covers that semantic gap. Reviewer-only per v3.6.6 §7.1: writer / evaluator
-    # contracts intentionally omit measurement_procedure (§3.3.1 reviewer-conditional),
-    # so firing SC-5 on every clean generator template is noise. Hoist mp here too so SC-9
-    # below can also detect the reviewer-mode field path.
     mode = contract.get("mode", "")
     mp = contract.get("measurement_procedure", {})
     if mode.startswith("reviewer_"):
@@ -221,8 +189,6 @@ def warn_suspicious(contract: dict, ars_current_version: str | None) -> list[str
                 f"and 'scoring_plan' in reviewer_must_output_before_paper; missing: {sorted(missing)}"
             )
 
-    # SC-7 conflicting failure-condition actions at same severity.
-    # Skip entries with missing severity — schema validation catches those upstream.
     by_sev: dict[int, list[tuple[str, str]]] = defaultdict(list)
     for fc in contract.get("failure_conditions", []):
         sev = fc.get("severity")
@@ -237,13 +203,6 @@ def warn_suspicious(contract: dict, ars_current_version: str | None) -> list[str
                 "precedence tie-breaking falls back to ordinal position"
             )
 
-    # SC-9 impossible paraphrase_minimum_dimensions.
-    # The paraphrase-count gate is mode-conditional per v3.6.6 §7.1: each mode reads its
-    # own field. Reviewer reads mp.paraphrase_minimum_dimensions; writer reads
-    # pre_commitment_artifacts.acceptance_criteria_paraphrase.minimum_dimensions;
-    # evaluator reads disagreement_handling.paraphrase_minimum_dimensions. The lint
-    # rule (paraphrase count must not exceed dimension count) is identical across
-    # all three modes — only the source field changes.
     if mode.startswith("reviewer_"):
         pmd = mp.get("paraphrase_minimum_dimensions")
         pmd_source = "measurement_procedure.paraphrase_minimum_dimensions"
@@ -268,12 +227,6 @@ def warn_suspicious(contract: dict, ars_current_version: str | None) -> list[str
             f"count {len(dims)}; {phase_label} lint will always fail"
         )
 
-    # SC-10 unreferenced mandatory/high dimension.
-    # Covered = directly referenced via Dn token in any expression, OR
-    # any expression contains a priority-scope keyword matching this
-    # dimension's priority (e.g., "any mandatory ...", "every mandatory ...",
-    # "any high-priority ...", "two or more high-priority ..."). See
-    # spec §5.5 recognised expression vocabulary patterns 1-3.
     referenced: set[str] = set()
     for fc in contract.get("failure_conditions", []):
         referenced.update(_DIM_REF_RE.findall(fc.get("expression", "")))
@@ -298,9 +251,6 @@ def warn_suspicious(contract: dict, ars_current_version: str | None) -> list[str
             "its score cannot influence the editorial decision"
         )
 
-    # SC-11 panel_size sanity. Reviewer-only per v3.6.6 §7.1: writer / evaluator
-    # contracts intentionally omit panel_size (§3.3.5 reviewer-conditional). Each runs a
-    # single agent so panel cardinality has no semantic anchor in those modes.
     if mode.startswith("reviewer_"):
         ps = contract.get("panel_size")
         if ps == 1:

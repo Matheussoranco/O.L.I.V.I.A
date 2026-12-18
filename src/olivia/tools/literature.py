@@ -1,9 +1,3 @@
-"""Literature search — arXiv, Crossref, and Semantic Scholar over plain httpx.
-
-No API keys required; every function degrades to an empty list on network
-failure so the research cycle keeps running offline (the LLM then reasons from
-its own knowledge and says so, per the epistemic-honesty principle).
-"""
 
 from __future__ import annotations
 
@@ -28,7 +22,6 @@ logger = logging.getLogger(__name__)
 
 _TIMEOUT = 15.0
 _AGENT = "olivia-research-agent/0.1"
-# A plain address and nothing that could add a header or a second field.
 _CONTACT_RE = re.compile(r"[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,255}\.[A-Za-z]{2,63}")
 
 _ATOM = "{http://www.w3.org/2005/Atom}"
@@ -36,12 +29,6 @@ _ARXIV = "{http://arxiv.org/schemas/atom}"
 
 
 def _request_headers() -> dict[str, str]:
-    """Headers for outbound requests: no personal data unless the user opts in.
-
-    Some services (Crossref) give better rate limits to clients that name a
-    contact.  That address is only sent when the user sets
-    ``OLIVIA_CONTACT_EMAIL`` themselves; nothing is built into the source.
-    """
     from olivia.config import settings
 
     contact = settings.contact_email.strip()
@@ -111,7 +98,6 @@ def _request(url: str, params: dict, allow_network: bool | None) -> Any | None:
 def search_arxiv(
     query: str, max_results: int = 10, allow_network: bool | None = None
 ) -> list[Paper]:
-    """Search the arXiv Atom API."""
     response = _request(
         "https://export.arxiv.org/api/query",
         {"search_query": f"all:{query}", "max_results": max_results, "sortBy": "relevance"},
@@ -153,15 +139,12 @@ def search_arxiv(
     return papers
 
 
-# "[^<>]" rather than "[^>]": each attempt stops at the next "<", so a long run of
-# unclosed "<" in an abstract cannot make this quadratic.
 _JATS_TAG_RE = re.compile(r"<[^<>]+>")
 
 
 def search_crossref(
     query: str, max_results: int = 10, allow_network: bool | None = None
 ) -> list[Paper]:
-    """Search the Crossref works API (peer-reviewed venues, DOIs, citations)."""
     response = _request(
         "https://api.crossref.org/works",
         {
@@ -209,7 +192,6 @@ def search_crossref(
 def search_semanticscholar(
     query: str, max_results: int = 10, allow_network: bool | None = None
 ) -> list[Paper]:
-    """Search the Semantic Scholar Graph API (free tier, rate-limited)."""
     response = _request(
         "https://api.semanticscholar.org/graph/v1/paper/search",
         {
@@ -247,10 +229,6 @@ def search_semanticscholar(
     return papers
 
 
-# Allowlist of literature backends. Only these source names are honored;
-# anything else in `sources` is silently dropped (defense against prompt-
-# injected source names pointing at attacker hosts). Network itself is gated
-# by settings.network_enabled / allow_network + _safe_url (no private nets).
 _SOURCE_ALLOWLIST = frozenset({"arxiv", "crossref", "semanticscholar"})
 
 _SOURCES = {
@@ -276,7 +254,6 @@ def literature_search(
     sources: list[str] | None = None,
     allow_network: bool | None = None,
 ) -> list[Paper]:
-    """Fan out across sources concurrently, dedupe by DOI/title, rank by citations."""
     from concurrent.futures import ThreadPoolExecutor
 
     max_results = min(max(int(max_results), 1), 100)
@@ -296,8 +273,6 @@ def literature_search(
 
     seen: dict[str, Paper] = {}
     for paper in (p for batch in batches for p in batch):
-        # Title is the merge key (sources disagree on DOI presence); DOI only
-        # identifies records whose title is missing.
         key = _title_key(paper.title) or paper.doi.lower()
         if not key:
             continue
@@ -310,7 +285,6 @@ def literature_search(
 
 
 def fetch_url(url: str, max_chars: int = 20000, allow_network: bool | None = None) -> str:
-    """Fetch a URL and return readable plain text."""
     max_chars = min(max(int(max_chars), 100), 100_000)
     response = _get(url) if allow_network is None else _get(url, allow_network=allow_network)
     if response is None:

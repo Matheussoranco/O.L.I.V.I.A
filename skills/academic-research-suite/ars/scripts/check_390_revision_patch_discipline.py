@@ -1,40 +1,4 @@
 #!/usr/bin/env python3
-"""#390 Slice B revision-mode patch-adoption lint (#424).
-
-Block-scoped string checks per repo convention (check_394 pattern) on the
-prompt surfaces that carry the patch protocol, plus schema example
-validation. Spec: docs/design/2026-06-10-390-diff-patch-revision-mode-
-spec.md (§0 Slice B amendment + §3.2-§3.6 + §8.5).
-
-Invariants:
-  1. draft_writer_agent.md carries the patch-output discipline block:
-     patch-not-full-draft, sidecar emission path, copy-hashes-never-compute,
-     the pre-drafting escalation tag, the <!--block: prohibition, the
-     retry-once rule, and the provisional-response role boundary.
-  2. pipeline_orchestrator_agent.md carries the sequencing block with the
-     current steps IN ORDER (anchorize → authority → dispatch → apply →
-     finalizer → Schema 8/bundle completion), the no-rewrite window, both
-     escalation trigger layers, the MANDATORY checkpoint, current/legacy
-     isolation, exact-authority rebinding, and the 0.6 threshold.
-  3. academic-paper/WORKFLOW.md: mode-table revision row says patch document;
-     the Revision Mode Patch Protocol section exists with the #670 exact
-     authority/bundle boundary and the protocol-doc pointer.
-  4. Schema 8 (shared/handoff_schemas.md): ResponseItem carries
-     change_block_ids, populated by the orchestrator, never by the writer.
-  5. revision_patch_protocol.md ships the exact Mode B commands
-     (anchorize / apply / --acknowledge-structural), exit codes, the
-     apply-report-as-re-review-input rule, and the marker lifecycle.
-  6. Marker rules exist at both consumers: formatter_agent.md ARS Marker
-     Stripping (all three kinds, after-gates ordering, working drafts
-     keep markers) and word_count_conventions.md strip-before-count.
-  7. Threshold value lock: DEFAULT_TOUCHED_RATIO_THRESHOLD == 0.6 in
-     ars_apply_revision_patch.py, the argparse --touched-ratio-threshold
-     default IS that constant (AST, so a regression to None/literal is
-     caught even when the constant still reads 0.6), and the spec §0
-     amendment records the same decisions the prose cites.
-  8. The spec §3.2 example patch validates against
-     revision_patch.schema.json (schema example validation, §8.5).
-"""
 from __future__ import annotations
 
 import json
@@ -71,7 +35,6 @@ ESCALATION_TAG = "[PATCH-ESCALATION-REQUIRED:"
 
 
 def check_writer(text: str) -> list[str]:
-    """Invariant 1."""
     return check_section_literals(1, text, WRITER_HEADING, "writer", {
         "patch-not-full-draft": "cannot produce a current #670 authorization witness",
         "schema path": "shared/contracts/patch/revision_patch.schema.json",
@@ -85,7 +48,6 @@ def check_writer(text: str) -> list[str]:
 
 
 def check_orchestrator(text: str) -> list[str]:
-    """Invariant 2."""
     fails = check_section_literals(2, text, ORCH_HEADING, "orchestrator", {
         "no-rewrite window": "nothing may rewrite the draft between steps 1 and 3",
         "layer-1 trigger": ESCALATION_TAG,
@@ -124,7 +86,6 @@ def check_orchestrator(text: str) -> list[str]:
 
 
 def check_paper_skill(text: str) -> list[str]:
-    """Invariant 3."""
     fails = check_section_literals(3, text, SKILL_HEADING, "SKILL.md", {
         "protocol doc pointer": "references/revision_patch_protocol.md",
         "current patch": "patch 1.1",
@@ -145,7 +106,6 @@ def check_paper_skill(text: str) -> list[str]:
 
 
 def check_schema8(text: str) -> list[str]:
-    """Invariant 4."""
     return check_section_literals(
         4, text, "## Schema 8: Response to Reviewers", "Schema 8", {
             "field row": "`change_block_ids`",
@@ -155,7 +115,6 @@ def check_schema8(text: str) -> list[str]:
 
 
 def check_protocol_doc(text: str | None) -> list[str]:
-    """Invariant 5."""
     if text is None:
         return [f"invariant 5: protocol doc missing ({PROTOCOL})"]
     literals = {
@@ -176,7 +135,6 @@ def check_protocol_doc(text: str | None) -> list[str]:
 
 
 def check_marker_rules(formatter_text: str, word_count_text: str) -> list[str]:
-    """Invariant 6."""
     fails = check_section_literals(
         6, formatter_text, FMT_HEADING, "formatter", {
             "block marker": "<!--block:",
@@ -197,10 +155,6 @@ def check_marker_rules(formatter_text: str, word_count_text: str) -> list[str]:
 
 
 def _cli_default_is_the_constant(apply_src: str) -> bool:
-    """True iff the apply script's --touched-ratio-threshold argparse arg
-    has `default=DEFAULT_TOUCHED_RATIO_THRESHOLD`. AST, not string match,
-    so a regression to `default=None` or a re-hardcoded literal is caught
-    even though the constant itself still equals 0.6."""
     import ast
     tree = ast.parse(apply_src)
     for node in ast.walk(tree):
@@ -219,7 +173,6 @@ def _cli_default_is_the_constant(apply_src: str) -> bool:
 
 
 def check_threshold_lock(spec_text: str, apply_src: str) -> list[str]:
-    """Invariant 7."""
     fails: list[str] = []
     if DEFAULT_TOUCHED_RATIO_THRESHOLD != 0.6:
         fails.append(
@@ -243,7 +196,6 @@ def check_threshold_lock(spec_text: str, apply_src: str) -> list[str]:
 
 
 def spec_example_patch(spec_text: str) -> dict | None:
-    """First ```json block of spec §3.2, parsed."""
     section = spec_text.split("### 3.2 Patch document", 1)
     if len(section) < 2:
         return None
@@ -254,7 +206,6 @@ def spec_example_patch(spec_text: str) -> dict | None:
 
 
 def check_spec_example(spec_text: str, schema: dict) -> list[str]:
-    """Invariant 8."""
     example = spec_example_patch(spec_text)
     if example is None:
         return ["invariant 8: spec §3.2 example patch JSON block not found"]

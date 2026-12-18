@@ -1,4 +1,3 @@
-"""LLM layer: tiered clients + Hermes tool-calling protocol."""
 
 from olivia.llm.client import (
     AnthropicClient,

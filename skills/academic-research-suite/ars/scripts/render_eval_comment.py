@@ -1,21 +1,4 @@
 #!/usr/bin/env python3
-"""Render a ``run_evals`` report as the eval-harness PR comment markdown.
-
-Display layer ONLY (#184 follow-up): the workflow used to paste the whole
-``eval_report.json`` into the PR comment as one raw fenced block. This module
-renders the same report as a one-line verdict + a per-task table, with the
-full JSON folded into a ``<details>`` block. The threshold verdict itself is
-computed by ``scripts._eval_threshold_gate`` — this renderer never gates.
-
-Kept out of the workflow YAML (no inline heredoc) per the same house rule as
-the gate module; see scripts/test_eval_harness_workflow.py.
-
-CLI::
-
-    python -m scripts.render_eval_comment <report.json>
-
-prints the comment markdown to stdout.
-"""
 from __future__ import annotations
 
 import json
@@ -34,14 +17,10 @@ def _fmt_value(value: Any) -> str:
 
 
 def _cell(text: Any) -> str:
-    """Markdown-table-safe cell: report strings (task_name, metric, comparison)
-    come from eval manifests, so a `|` or any line boundary (\\n, \\r, U+2028…)
-    would break the table or spoof extra rows/results."""
     return " ".join(str(text).splitlines()).replace("|", "\\|")
 
 
 def _task_failures(task: dict[str, Any]) -> tuple[bool, bool]:
-    """(aggregate_failed, per_class_failed) — mirrors the gate's failure signal."""
     agg = task.get("aggregate_metric") or {}
     agg_failed = agg.get("passed") is False
     pc_failed = any(pc.get("passed") is False for pc in task.get("per_class", []))
@@ -65,8 +44,6 @@ def _table_row(task: dict[str, Any]) -> str:
     if agg_failed:
         result = "❌"
     elif pc_failed:
-        # Aggregate met its threshold but a per-class metric did not — the gate
-        # still blocks (#328), so the row must not show a clean pass.
         result = "❌ (per-class)"
     else:
         result = "✅"

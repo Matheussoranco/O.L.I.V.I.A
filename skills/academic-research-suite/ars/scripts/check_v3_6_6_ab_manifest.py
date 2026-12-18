@@ -1,24 +1,4 @@
 #!/usr/bin/env python3
-"""Enforce the v3.6.6 A/B evidence fixture manifest contract per §6.2 schema +
-§6.5 git-tracked invariants per design doc 2026-04-27-ars-v3.6.6-generator-evaluator-contract-design.md.
-
-Three rule families per spec body §7.5:
-
-1. Schema-shape checks: top-level fields exist with declared types;
-   per-paper required fields present; paper-A vs paper-C asymmetric rules.
-
-2. Path-existence checks (mode-conditional + populated-optional):
-   - Required-paths-exist: every required-under-current-mode path declared in
-     the manifest must exist git-tracked.
-   - Declared-paths-exist: any populated optional path must also exist.
-   - Reverse-scan: every git-tracked file under tests/fixtures/v3.6.6-ab/
-     must be referenced from the manifest (no orphans).
-
-3. Behaviour on malformed input: exit 1 with parse-error message
-   identifying the file (mirrors check_sprint_contract.py convention).
-
-Exit code: 0 on pass, 1 on any rule violation. CLI: `--root <path>` (default `.`).
-"""
 from __future__ import annotations
 
 import argparse
@@ -50,8 +30,6 @@ TREATMENT_SUBFIELDS = {
 
 
 def _load_manifest(manifest_path: Path) -> dict | None:
-    """Load YAML manifest. Return parsed dict, or None on parse failure
-    (caller emits the parse error)."""
     try:
         with manifest_path.open("r", encoding="utf-8") as f:
             data = yaml.safe_load(f)
@@ -72,10 +50,8 @@ def _load_manifest(manifest_path: Path) -> dict | None:
 
 
 def _check_schema_shape(manifest: dict) -> list[str]:
-    """Schema-shape checks per §6.2 + §7.5. Returns list of error messages."""
     errors: list[str] = []
 
-    # Top-level required fields
     fixture_version = manifest.get("fixture_version")
     if not isinstance(fixture_version, str) or not SEMVER_RE.match(fixture_version):
         errors.append(
@@ -97,11 +73,10 @@ def _check_schema_shape(manifest: dict) -> list[str]:
     papers = manifest.get("papers")
     if not isinstance(papers, list):
         errors.append("papers must be an array")
-        return errors  # cannot continue per-paper checks
+        return errors
     if len(papers) != 7:
         errors.append(f"papers must contain exactly 7 entries; got {len(papers)}")
 
-    # summary_output type check (mode-conditional requirement handled in path-existence)
     summary_output = manifest.get("summary_output")
     if summary_output is not None and not isinstance(summary_output, str):
         errors.append(
@@ -110,7 +85,6 @@ def _check_schema_shape(manifest: dict) -> list[str]:
     if mode == "implementation_pr" and summary_output is None:
         errors.append("summary_output is required under manifest_lint_mode=implementation_pr")
 
-    # Per-paper checks
     paper_a_count = 0
     paper_c_count = 0
     paper_a_types: dict[str, int] = {}
@@ -120,7 +94,6 @@ def _check_schema_shape(manifest: dict) -> list[str]:
             errors.append(f"papers[{i}] must be an object")
             continue
         ctx = f"papers[{i}]"
-        # paper_id
         pid = p.get("paper_id")
         if not isinstance(pid, str) or not pid:
             errors.append(f"{ctx}.paper_id must be a non-empty string slug")
@@ -129,7 +102,6 @@ def _check_schema_shape(manifest: dict) -> list[str]:
                 errors.append(f"{ctx}.paper_id={pid!r} is not unique across papers[]")
             seen_paper_ids.add(pid)
             ctx = f"papers[{pid}]"
-        # role
         role = p.get("role")
         if role not in PAPER_ROLES:
             errors.append(f"{ctx}.role must be one of {sorted(PAPER_ROLES)}; got {role!r}")
@@ -137,7 +109,6 @@ def _check_schema_shape(manifest: dict) -> list[str]:
             paper_a_count += 1
         elif role == "paper-C":
             paper_c_count += 1
-        # paper_type + topic_label required strings
         for field in ("paper_type", "topic_label"):
             val = p.get(field)
             if not isinstance(val, str) or not val:
@@ -146,7 +117,6 @@ def _check_schema_shape(manifest: dict) -> list[str]:
             pt = p.get("paper_type")
             if isinstance(pt, str):
                 paper_a_types[pt] = paper_a_types.get(pt, 0) + 1
-        # input_artefacts
         ia = p.get("input_artefacts")
         if not isinstance(ia, dict) or not any(
             ia.get(f) for f in INPUT_ARTEFACT_FIELDS
@@ -161,7 +131,6 @@ def _check_schema_shape(manifest: dict) -> list[str]:
             errors.append(
                 f"{ctx}.input_artefacts populated sub-fields must be non-empty string paths"
             )
-        # baseline_output (object with two required sub-fields, both string paths)
         bo = p.get("baseline_output")
         if not isinstance(bo, dict):
             errors.append(f"{ctx}.baseline_output must be an object")
@@ -172,7 +141,6 @@ def _check_schema_shape(manifest: dict) -> list[str]:
                     errors.append(
                         f"{ctx}.baseline_output.{sub} must be a non-empty string path"
                     )
-        # treatment_output (object with four sub-fields when present)
         to = p.get("treatment_output")
         if to is not None:
             if not isinstance(to, dict):
@@ -184,7 +152,6 @@ def _check_schema_shape(manifest: dict) -> list[str]:
                         errors.append(
                             f"{ctx}.treatment_output.{sub} (when present) must be a non-empty string path"
                         )
-                # implementation_pr mode: all four sub-fields required
                 if mode == "implementation_pr":
                     for sub in TREATMENT_SUBFIELDS:
                         if to.get(sub) is None:
@@ -195,7 +162,6 @@ def _check_schema_shape(manifest: dict) -> list[str]:
             errors.append(
                 f"{ctx}.treatment_output (object with phase4a/4b/6a/6b sub-fields) is required under manifest_lint_mode=implementation_pr"
             )
-        # role-conditional fields
         if role == "paper-A":
             judge_baseline = p.get("judge_output_baseline")
             if not isinstance(judge_baseline, str) or not judge_baseline:
@@ -227,13 +193,11 @@ def _check_schema_shape(manifest: dict) -> list[str]:
                     f"{ctx}.metrics_output (when present) must be a non-empty string path"
                 )
         elif role == "paper-C":
-            # paper-C must-not-have rules
             for forbidden in ("judge_output_baseline", "judge_output_treatment", "metrics_output"):
                 if forbidden in p:
                     errors.append(
                         f"{ctx}.{forbidden} must NOT be present on paper-C entries (paper-C is categorical and exempt from codex H1/H3 judge + per-paper metrics)"
                     )
-            # paper-C must-have rules
             kfm = p.get("known_failure_mode")
             if not isinstance(kfm, str) or not kfm:
                 errors.append(f"{ctx}.known_failure_mode is required for paper-C entries (non-empty string)")
@@ -241,7 +205,6 @@ def _check_schema_shape(manifest: dict) -> list[str]:
             if not isinstance(fe, str) or not fe:
                 errors.append(f"{ctx}.failure_evidence is required for paper-C entries (non-empty string path)")
 
-    # Aggregate role + paper-type counts
     if paper_a_count != 6:
         errors.append(f"len([p for p in papers if p.role == 'paper-A']) must == 6; got {paper_a_count}")
     if paper_c_count != 1:
@@ -260,7 +223,6 @@ def _check_schema_shape(manifest: dict) -> list[str]:
 
 
 def _collect_declared_paths(manifest: dict) -> set[str]:
-    """All paths declared in the manifest. Used for both required + reverse-scan."""
     declared: set[str] = set()
     for p in manifest.get("documentation_paths", []) or []:
         if isinstance(p, str):
@@ -296,10 +258,6 @@ def _collect_declared_paths(manifest: dict) -> set[str]:
 
 
 def _check_path_existence(manifest: dict, fixture_root: Path) -> list[str]:
-    """Path-existence checks: every declared path must exist git-tracked.
-    Schema-shape already enforced mode-conditional required-vs-optional;
-    here we just check declared-paths-exist (which subsumes required-paths-exist
-    because all required paths are declared)."""
     errors: list[str] = []
     declared = _collect_declared_paths(manifest)
     for rel in sorted(declared):
@@ -310,8 +268,6 @@ def _check_path_existence(manifest: dict, fixture_root: Path) -> list[str]:
 
 
 def _check_reverse_scan(manifest: dict, fixture_root: Path) -> list[str]:
-    """Reverse-scan: every file under fixture_root (except manifest.yaml itself)
-    must be referenced from the manifest. Orphans fail lint."""
     errors: list[str] = []
     declared = _collect_declared_paths(manifest)
     for path in sorted(fixture_root.rglob("*")):

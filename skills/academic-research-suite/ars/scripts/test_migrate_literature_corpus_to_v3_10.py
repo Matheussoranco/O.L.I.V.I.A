@@ -1,13 +1,3 @@
-"""Tests for the #127 v3.10 terminal-policy-layer seed migration tool.
-
-Pure local YAML transform — NO API client / mock (codex consult 2026-05-31 Q3:
-carrying the v3.9.0 client fixtures forward would add test noise without covering
-the new risk). Covers the deep-merge idempotent seed matrix + codex Q3's added
-structural / malformed cases.
-
-Spec: docs/design/2026-05-31-ars-v3.10-policy-layer-rescope-spec.md §3 PR-B item 12
-      + §4 acceptance #7.
-"""
 from __future__ import annotations
 
 import sys
@@ -29,7 +19,6 @@ def _yaml():
 
 
 def _v3_9_0_entry(**overrides):
-    """A v3.9.0-onward entry (carries a lookup signal → passport in scope)."""
     e = {
         "citation_key": "smith2024",
         "title": "Sample",
@@ -71,8 +60,6 @@ class SeedWholeBlockTest(unittest.TestCase):
 
 class DeepMergeTest(unittest.TestCase):
     def test_partial_preexisting_strict_preserved(self) -> None:
-        """User pre-set contamination_triangulation: strict → preserved; the
-        missing temporal_integrity key seeded advisory (deep-merge, R1 P1)."""
         with tempfile.TemporaryDirectory() as d:
             tmp = Path(d)
             p = _write_passport(tmp, {
@@ -109,7 +96,7 @@ class IdempotencyTest(unittest.TestCase):
             first = p.read_text()
             report2 = mig.migrate_passport(p, dry_run=False)
             second = p.read_text()
-            self.assertEqual(report2["seeded_keys"], [])  # nothing left to seed
+            self.assertEqual(report2["seeded_keys"], [])
             self.assertEqual(first, second, "second run must be byte-stable")
 
 
@@ -129,7 +116,6 @@ class DryRunTest(unittest.TestCase):
 
 class NoVenueBackfillTest(unittest.TestCase):
     def test_does_not_touch_venue_type(self) -> None:
-        """Forbidden: backfill venue_type from free-form venue (R-L3-2-D)."""
         with tempfile.TemporaryDirectory() as d:
             tmp = Path(d)
             entry = _v3_9_0_entry(venue="Journal of Examples")
@@ -142,8 +128,6 @@ class NoVenueBackfillTest(unittest.TestCase):
 
 class ScopeBoundaryTest(unittest.TestCase):
     def test_pre_v3_9_0_passport_reported_out_of_scope(self) -> None:
-        """A non-empty corpus with no v3.9.0 lookup signal anywhere is pre-v3.9.0:
-        out of scope, NOT silently skipped (run v3.9.0 migration first)."""
         with tempfile.TemporaryDirectory() as d:
             tmp = Path(d)
             entry = {
@@ -152,7 +136,7 @@ class ScopeBoundaryTest(unittest.TestCase):
                 "authors": [{"family": "Old"}],
                 "year": 2020,
                 "source_pointer": "file:///old.pdf",
-            }  # no contamination_signals at all
+            }
             p = _write_passport(tmp, {"literature_corpus": [entry]})
             before = p.read_text()
             report = mig.migrate_passport(p, dry_run=False)
@@ -161,7 +145,6 @@ class ScopeBoundaryTest(unittest.TestCase):
             self.assertEqual(p.read_text(), before, "out-of-scope passport untouched")
 
     def test_empty_corpus_seeded_corpus_independent(self) -> None:
-        """Empty corpus → seed is corpus-independent, treated as in scope."""
         with tempfile.TemporaryDirectory() as d:
             tmp = Path(d)
             p = _write_passport(tmp, {"literature_corpus": []})
@@ -174,7 +157,6 @@ class ScopeBoundaryTest(unittest.TestCase):
 
 
 class MalformedShapeTest(unittest.TestCase):
-    """codex Q3: malformed / round-trip structural cases."""
 
     def test_top_level_not_a_dict_errors(self) -> None:
         with tempfile.TemporaryDirectory() as d:
@@ -197,7 +179,7 @@ class MalformedShapeTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             tmp = Path(d)
             p = _write_passport(tmp, {
-                "terminal_policies": "strict",  # scalar, not a mapping
+                "terminal_policies": "strict",
                 "literature_corpus": [_v3_9_0_entry()],
             })
             with self.assertRaises(mig.PassportShapeError):
@@ -206,7 +188,6 @@ class MalformedShapeTest(unittest.TestCase):
 
 class CommentPreservationTest(unittest.TestCase):
     def test_existing_comments_survive_round_trip(self) -> None:
-        """ruamel round-trip must preserve comments / key order (codex Q3)."""
         with tempfile.TemporaryDirectory() as d:
             tmp = Path(d)
             p = tmp / "passport.yaml"
@@ -230,8 +211,6 @@ class CommentPreservationTest(unittest.TestCase):
             self.assertIn("terminal_policies", text)
 
     def test_unknown_existing_terminal_policies_key_preserved(self) -> None:
-        """A future / unknown key already under terminal_policies is preserved
-        (the seed only ADDS the two known default keys)."""
         with tempfile.TemporaryDirectory() as d:
             tmp = Path(d)
             p = _write_passport(tmp, {

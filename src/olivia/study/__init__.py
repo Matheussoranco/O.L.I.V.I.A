@@ -1,4 +1,3 @@
-"""Study package: spaced repetition, flashcards, quizzes, planning, tutoring."""
 
 from olivia.study.flashcards import generate_flashcards
 from olivia.study.planner import make_study_plan, plan_to_markdown

@@ -1,4 +1,3 @@
-"""Mutation tests for check_reviewer_scoring_honesty.py."""
 from __future__ import annotations
 
 import shutil

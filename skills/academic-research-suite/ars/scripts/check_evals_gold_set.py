@@ -1,16 +1,4 @@
 #!/usr/bin/env python3
-"""Validator for evals/gold/<task>/ gold subsets.
-
-Enforces 9 invariants documented in
-docs/design/2026-05-21-v3.10-184-extend-eval-harness-spec.md
-implementation plan (Task 4 of #184 Phase 1a; I10 added in 2026-05-24 amendment).
-
-Usage:
-    python -m scripts.check_evals_gold_set <gold-set-dir>
-
-Exit code 0 = clean, non-zero = invariants violated. Prints one line per
-violation prefixed with the invariant tag (I1-I7, I9, I10; I8 retired).
-"""
 from __future__ import annotations
 
 import json
@@ -32,9 +20,6 @@ LABEL_ENUM = {"true", "false", "unresolvable"}
 KIND_ENUM = {"valid_doi", "valid_arxiv", "manual_exempt", "fabricated",
              "fabricated_title_only"}
 RESOLVER_NAMES = ("crossref", "openalex", "semantic_scholar", "arxiv")
-# status + queried_by enums (and their status↔queried_by coherence) are now
-# enforced by _RESOLVER_OUTCOME_VALIDATOR against the shipped summary-schema $def,
-# not local constants (#332 P2).
 
 _CORPUS_ENTRY_SCHEMA_PATH = (
     Path(__file__).resolve().parent.parent
@@ -45,26 +30,16 @@ _CORPUS_ENTRY_VALIDATOR = Draft202012Validator(
     format_checker=Draft202012Validator.FORMAT_CHECKER,
 )
 
-# Validate each resolver_outcome against the SHIPPED summary-schema $def rather
-# than a hand-rolled coherence check, so the gold validator can't drift from the
-# contract it pins (the I9b single-source-of-truth philosophy, applied to shape).
-# The $def carries the status↔queried_by allOf coherence (ran → {id,title};
-# skipped/unreachable → null) plus the required-present rule that a flat enum
-# check silently under-enforced (#332 P2).
 _SUMMARY_SCHEMA_PATH = (
     Path(__file__).resolve().parent.parent
     / "shared" / "contracts" / "passport" / "citation_verification_summary.schema.json"
 )
-# Safe to validate the extracted $def in isolation because resolver_outcome is
-# $ref-less today. If it ever gains a $ref into a sibling $def, build the validator
-# from the full schema document (with a registry) instead of the slice.
 _RESOLVER_OUTCOME_VALIDATOR = Draft202012Validator(
     json.loads(_SUMMARY_SCHEMA_PATH.read_text(encoding="utf-8"))["$defs"]["resolver_outcome"]
 )
 
 
 def _load_json_strict(path: Path) -> Any:
-    """Load JSON; raise on duplicate keys (I4)."""
     def _no_duplicates(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
         seen: set[str] = set()
         for k, _ in pairs:
@@ -76,7 +51,6 @@ def _load_json_strict(path: Path) -> Any:
 
 
 def validate(root: Path) -> list[str]:
-    """Return a list of invariant-violation messages. Empty list = clean."""
     errors: list[str] = []
     root = Path(root)
     expected_path = root / "expected_outcomes.json"
@@ -87,7 +61,6 @@ def validate(root: Path) -> list[str]:
         errors.append(f"I1: tuples/ directory not found at {tuples_dir}")
         return errors
 
-    # I1: tuple filename stems == expected_outcomes keys
     tuple_stems = {p.stem for p in tuples_dir.glob("*.json")}
     try:
         expected = _load_json_strict(expected_path)
@@ -102,22 +75,18 @@ def validate(root: Path) -> list[str]:
     if extra:
         errors.append(f"I1: extra tuple files without expected_outcomes entry: {sorted(extra)}")
 
-    # Load all tuple files ONCE into tuples_by_id
     tuples_by_id: dict[str, dict] = {}
     for path in sorted(tuples_dir.glob("*.json")):
         try:
             tuples_by_id[path.stem] = json.loads(path.read_text(encoding="utf-8"))
         except json.JSONDecodeError as e:
             errors.append(f"I2: {path.name} is not valid JSON: {e}")
-            # malformed tuple gets a single I2 error; I3/I5/I6/I7/I10 skip it
 
-    # I2: tuple_id == filename stem
     for stem, tup in tuples_by_id.items():
         tid = tup.get("tuple_id")
         if tid != stem:
             errors.append(f"I2: {stem}.json tuple_id={tid!r} != filename stem {stem!r}")
 
-    # I3: kind distribution matches manifest tuple_distribution
     if not manifest_path.is_file():
         errors.append(f"I3: manifest.yaml not found at {manifest_path}")
         return errors
@@ -143,7 +112,6 @@ def validate(root: Path) -> list[str]:
             return errors
         declared[entry["kind"]] = entry["n"]
 
-    # I3 observed accumulator
     observed: dict[str, int] = {}
     for stem, tup in tuples_by_id.items():
         k = tup.get("kind")
@@ -152,7 +120,6 @@ def validate(root: Path) -> list[str]:
             continue
         observed[k] = observed.get(k, 0) + 1
 
-    # I3 declared-vs-observed comparison (Change 2: add observed-but-not-declared loop)
     for k, declared_n in declared.items():
         obs_n = observed.get(k, 0)
         if obs_n != declared_n:
@@ -160,7 +127,6 @@ def validate(root: Path) -> list[str]:
     for k in observed.keys() - declared.keys():
         errors.append(f"I3: kind {k!r} observed in tuples but not declared in manifest tuple_distribution")
 
-    # I5: expected_outcomes label matches manifest's kind->label mapping
     kind_to_label = {entry["kind"]: entry["expected_lookup_verified"] for entry in tuple_dist}
     tuple_id_to_kind = {stem: tup.get("kind") for stem, tup in tuples_by_id.items()}
     for tid, outcome in expected.items():
@@ -170,7 +136,7 @@ def validate(root: Path) -> list[str]:
             continue
         kind = tuple_id_to_kind.get(tid)
         if kind is None:
-            continue  # I1 already reported missing tuple
+            continue
         expected_label = kind_to_label.get(kind)
         if expected_label is not None and label != expected_label:
             errors.append(
@@ -178,7 +144,6 @@ def validate(root: Path) -> list[str]:
                 f"kind {kind!r} -> {expected_label!r}"
             )
 
-    # I6: arxiv_id placement consistency
     for stem, tup in tuples_by_id.items():
         kind = tup.get("kind")
         arxiv_id = tup.get("arxiv_id")
@@ -197,9 +162,6 @@ def validate(root: Path) -> list[str]:
             if arxiv_id:
                 errors.append(f"I6: {stem}.json kind={kind!r} but arxiv_id={arxiv_id!r} present (must be null)")
 
-    # I7: fabrication_intent <-> kind is a fabrication kind. Both `fabricated`
-    # (ID-keyed → false) and `fabricated_title_only` (no identifier → unresolvable,
-    # the C-V6(a) by-design FN fixture) are fabrications and MUST carry the marker.
     fabrication_kinds = {"fabricated", "fabricated_title_only"}
     for stem, tup in tuples_by_id.items():
         kind = tup.get("kind")
@@ -209,14 +171,6 @@ def validate(root: Path) -> list[str]:
         if kind not in fabrication_kinds and marker is True:
             errors.append(f"I7: {stem}.json kind={kind!r} but fabrication_intent=true (must be false)")
 
-    # I9: resolver_outcomes has all four resolver keys with valid status enum
-    # + valid queried_by enum (v3.11 #182 Delta 4 / C-V6(a)).
-    # I9b: every gold label must be REPRODUCIBLE by the shipped reducer (the
-    # single source of truth, C-V6(a) narrowed-false). Rather than hand-rolling
-    # the false condition here (which would drift from the reducer if C-V6(a) is
-    # ever amended), recompute each label via reduce_lookup_verified and assert
-    # it matches — pinning the gold to the reducer, not a parallel copy of its
-    # logic. Both share a single pass over expected.items().
     for tid, outcome in expected.items():
         ros = outcome.get("resolver_outcomes", {})
         for resolver in RESOLVER_NAMES:
@@ -224,11 +178,6 @@ def validate(root: Path) -> list[str]:
             if entry is None:
                 errors.append(f"I9: {tid} resolver_outcomes missing resolver {resolver!r}")
                 continue
-            # Validate the resolver_outcome against the shipped summary-schema
-            # $def: status enum, queried_by enum, queried_by required-present, AND
-            # the status↔queried_by coherence allOf (ran → {id,title};
-            # skipped/unreachable → null). A flat enum check under-enforced the
-            # last two (#332 P2).
             for verr in _RESOLVER_OUTCOME_VALIDATOR.iter_errors(entry):
                 errors.append(
                     f"I9: {tid} resolver_outcomes.{resolver} violates "
@@ -246,7 +195,6 @@ def validate(root: Path) -> list[str]:
                 f"C-V6(a) narrowed-false: false needs an ID-keyed unmatched)"
             )
 
-    # I10: per-tuple corpus_entry validates against literature_corpus_entry.schema.json
     for stem, tup in tuples_by_id.items():
         corpus_entry = tup.get("corpus_entry")
         if corpus_entry is None:

@@ -1,4 +1,3 @@
-"""Validates rejection_log.schema.json self-consistency and example round-trip."""
 from pathlib import Path
 import json
 import pytest
@@ -15,9 +14,6 @@ def _load_schema():
 
 
 def _validator(schema):
-    """Validator with format_checker so format keywords (date-time on
-    generated_at) are actually enforced. Same pattern as T2's
-    test_literature_corpus_entry_schema._validator."""
     return Draft202012Validator(
         schema, format_checker=Draft202012Validator.FORMAT_CHECKER
     )
@@ -130,11 +126,6 @@ def test_additional_properties_false_on_rejection():
         _validator(schema).validate(log)
 
 
-# --- conditional enforcement: detail required when reason='other' ---
-# Spec §4 says "Required when reason='other'. Recommended otherwise."
-# Following the T2 lesson (codex review caught the same prose-only
-# conditional pattern for adapter_name), we enforce this via allOf
-# at schema-write time and test it here.
 
 def test_reason_other_without_detail_fails():
     schema = _load_schema()
@@ -162,8 +153,6 @@ def test_reason_other_with_detail_passes():
 
 
 def test_reason_known_value_does_not_require_detail():
-    """Conditional only fires for reason='other'. Categorical reasons
-    (missing_required_field, etc.) must validate without detail."""
     schema = _load_schema()
     log = {
         "adapter_name": "x",
@@ -174,7 +163,6 @@ def test_reason_known_value_does_not_require_detail():
     _validator(schema).validate(log)
 
 
-# --- format enforcement (T2 lesson) ---
 
 def test_invalid_generated_at_format_fails():
     schema = _load_schema()
@@ -188,12 +176,8 @@ def test_invalid_generated_at_format_fails():
         _validator(schema).validate(log)
 
 
-# --- T3-review P2 + test gaps (codex 2026-04-25) ---
 
 def test_reason_other_with_empty_detail_fails():
-    """detail must be non-empty when present. Spec calls it a
-    'free-text explanation'; empty string defeats that contract.
-    Schema enforces via detail.minLength=1."""
     schema = _load_schema()
     log = {
         "adapter_name": "x",

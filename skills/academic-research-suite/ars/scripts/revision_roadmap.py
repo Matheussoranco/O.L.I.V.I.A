@@ -1,12 +1,4 @@
 #!/usr/bin/env python3
-"""Validate and replay the #670 revision-authority contract.
-
-The runtime is hermetic. It opens only explicitly named local artifacts, never
-calls a model or network service, never reads an ambient clock, and never
-supplies an author choice. Reviewer-owned roadmap bytes, explicit author-choice
-bytes, registered claim surfaces, patch bytes, reports, and draft-chain bytes
-remain separate and are joined only through exact SHA-256 bindings.
-"""
 from __future__ import annotations
 
 import argparse
@@ -99,7 +91,6 @@ _PREDICTION_LANGUAGE_RE = re.compile(
 
 
 class ContractError(ValueError):
-    """Closed validation failure collection; callers fail before writing."""
 
     def __init__(self, failures: list[str]):
         self.failures = failures
@@ -122,7 +113,6 @@ def _reject_non_jcs_numbers(value: Any, path: str = "$") -> None:
 
 
 def canonical_bytes(value: Any) -> bytes:
-    """Canonical UTF-8 JSON for the contract's string/int/bool/null domain."""
     _reject_non_jcs_numbers(value)
     return json.dumps(
         value, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False
@@ -134,7 +124,6 @@ def canonical_hash(value: Any) -> str:
 
 
 def author_decision_projection(adjudication: dict) -> dict:
-    """Exact author-owned state used for the stable JCS audit digest."""
     return {
         "author_events": copy.deepcopy(adjudication.get("author_events")),
         "display_order": copy.deepcopy(adjudication.get("display_order")),
@@ -150,7 +139,6 @@ def author_decision_digest(adjudication: dict) -> str:
 
 
 def source_finding_projection(roadmap: dict) -> list[dict]:
-    """Project transported reviewer data only; never author/view authority."""
     fields = (
         "id",
         "source_refs",
@@ -272,7 +260,6 @@ class LoadedArtifact:
 
 
 class ArtifactStore:
-    """Containment-safe, no-symlink, hash-checked, read-once bundle store."""
 
     def __init__(self, root: Path):
         try:
@@ -389,7 +376,7 @@ def validate_block_manifest(manifest: dict, manifest_raw: bytes, base_raw: bytes
         failures.extend(exc.failures)
     if failures:
         raise ContractError(failures)
-    assert parsed is not None  # established by the failure gate above
+    assert parsed is not None
     expected_base = base_draft_hash(base_raw)
     if manifest["base_draft_hash"] != expected_base:
         failures.append("block manifest base_draft_hash does not match exact base bytes")
@@ -652,9 +639,6 @@ def validate_claim_surface_manifest(
             if not (block_start <= start < end <= block_end):
                 failures.append(f"claim surface {surface_id}: UTF-8 span escapes declared block")
             count_key = (surface["block_id"], surface["original_text"])
-            # Use the exact raw block slice. Normalization is appropriate for
-            # block hashes, but a registered claim surface is an absolute
-            # UTF-8 byte witness and must replay against the original bytes.
             count = text[block.span[0] : block.span[1]].count(surface["original_text"])
             block_text_counts[count_key] = count
             if count != 1:
@@ -1122,7 +1106,6 @@ def validate_integrity_authorization(
     patch_raw: bytes,
     base_raw: bytes,
 ) -> dict:
-    """Replay explicit author approval of one exact integrity patch."""
     failures = _schema_failures(
         authorization,
         INTEGRITY_AUTH_SCHEMA_PATH,
@@ -1349,14 +1332,7 @@ def _replay_patch_and_report(
     report: dict,
     label: str,
 ) -> list[str]:
-    """Re-run the deterministic patch engine and recompute report mechanics.
-
-    Authorization replay alone proves that a patch was permitted; it does not
-    prove that the declared post draft is what that patch produces. Bundle
-    validation therefore runs the pure validate/apply functions in memory and
-    compares both output bytes and every mechanically derived report field.
-    """
-    from scripts.ars_apply_revision_patch import (  # local: avoids import cycle
+    from scripts.ars_apply_revision_patch import (
         ApplyRejection,
         apply_patch as apply_patch_bytes,
         validate_patch,

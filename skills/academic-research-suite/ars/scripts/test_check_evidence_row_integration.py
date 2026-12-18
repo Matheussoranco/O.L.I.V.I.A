@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Mutation tests for the #656 cross-file integration guard."""
 
 from __future__ import annotations
 

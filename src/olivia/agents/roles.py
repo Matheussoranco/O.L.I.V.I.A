@@ -1,9 +1,3 @@
-"""Role specs — who a sub-agent is and which tools it may touch.
-
-``tool_names=None`` grants the full registry; ``[]`` grants none.  Critics,
-writers, and tutors get no tools on purpose: their value is judgement, and a
-tool-less agent cannot wander.
-"""
 
 from __future__ import annotations
 
@@ -25,7 +19,6 @@ differences with stats_test. Print one final JSON object from any simulation.
 
 @dataclass
 class RoleSpec:
-    """A named sub-agent role: persona plus tool allowance."""
 
     name: str
     system_prompt: str

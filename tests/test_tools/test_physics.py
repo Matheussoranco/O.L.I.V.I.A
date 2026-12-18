@@ -1,4 +1,3 @@
-"""Physics constants — lookup by symbol, name, and natural-language alias."""
 
 from __future__ import annotations
 
@@ -25,7 +24,6 @@ def test_lookup_common_constants():
 
 
 def test_most_specific_alias_wins():
-    # "reduced Planck constant" must not be shadowed by "Planck constant".
     assert physics.physical_constant("reduced planck constant")["symbol"] == "hbar"
 
 

@@ -1,39 +1,4 @@
 #!/usr/bin/env python3
-"""Degradation-registry lint (#511 Part A).
-
-Pins shared/contracts/degradation_registry.json — the machine-readable INDEX of
-ARS's graceful-degradation mechanisms — to the repo state it cites, so the
-registry can never drift into a stale (or second) authority:
-
-  D1. Registry parses, carries registry_version + a non-empty mechanisms list,
-      and every row has all required fields with non-empty string values
-      (fail-closed: a missing or unparseable registry is an error, never a
-      silent pass).
-  D2. Mechanism ids are unique.
-  D3. Every authority reference names an EXISTING repo file (no ':<line>'
-      suffixes — line numbers drift; content anchors are required) and its
-      anchor appears VERBATIM in that file. Anchors must be >= 16 chars so a
-      trivially-common fragment cannot vacuously satisfy the pin.
-  D4. Every pinned_by entry ('path' or 'path::test_function') names an existing
-      file; when a ::function is given on a .py path, that function is defined
-      in the file.
-  D5. The mechanism-id set equals the pinned _EXPECTED_MECHANISMS constant
-      (standard lock semantics: silently deleting or renaming a row cannot
-      pass — adding/removing a mechanism requires touching this lint in the
-      same commit). JSON parsing also rejects duplicate object keys (a
-      last-value-wins duplicate would let two consumers read different rows
-      from one "machine-readable" file).
-
-The registry indexes, it does not re-author (#511): this lint deliberately does
-NOT re-verify the degradation SEMANTICS — those live in each row's authority
-file and the tests/lints the row cites (row-prose accuracy is owned by code
-review, anchored by D3's per-clause anchors). What this lint guarantees is
-that every citation in the index still resolves and the mechanism inventory
-cannot silently shrink.
-
-Usage: python3 scripts/check_degradation_registry.py [--registry PATH]
-Exit 0 = all invariants hold; exit 1 = violations (listed on stderr).
-"""
 from __future__ import annotations
 
 import argparse
@@ -57,11 +22,8 @@ _REQUIRED_ROW_FIELDS = (
     "pinned_by",
 )
 _MIN_ANCHOR_LEN = 16
-# 'path::test_function' — the '::' form is pytest's node-id convention.
 _PINNED_BY_RE = re.compile(r"^(?P<path>[^:]+)(?:::(?P<func>\w+))?$")
 
-# D5 lock: the shipped mechanism inventory. Deleting or renaming a registry
-# row must fail CI until this constant is updated in the same commit.
 _EXPECTED_MECHANISMS = frozenset({
     "citation_resolver_outage",
     "contamination_signal_api_degradation",
@@ -69,9 +31,6 @@ _EXPECTED_MECHANISMS = frozenset({
     "submission_package_incompleteness",
     "cross_model_unavailable",
     "compliance_non_sr_warn_cap",
-    # #576 Spec B current 1.1 re-review contract marker family. The three
-    # missing-original mechanisms remain archived 1.0 behavior and are not
-    # reachable current degradations now that original_manuscript is required.
     "re_review_attribution_indeterminate",
     "re_review_criteria_layer_absent_no_letter",
     "re_review_criteria_layer_absent_ordinal_mismatch",
@@ -82,10 +41,6 @@ _EXPECTED_MECHANISMS = frozenset({
     "re_review_routing_degraded_no_cards",
     "re_review_legacy_no_contract",
     "re_review_apply_chain_witness_not_run",
-    # #769: write-scope guard launcher degradations (hooks/run_guard.sh).
-    # No degraded path ever blocks: launcher failure paths resolve to
-    # pass-through, and the no-timeout fallback still forwards the guard's
-    # real decision. Optional hardening outside the terminal-policy layer.
     "write_scope_guard_no_python",
     "write_scope_guard_no_git_bash",
     "write_scope_guard_no_timeout_binary",
@@ -95,9 +50,6 @@ _EXPECTED_MECHANISMS = frozenset({
 
 
 def _reject_duplicate_keys(pairs):
-    """object_pairs_hook: plain json.loads is last-value-wins on duplicate
-    keys, so a duplicated 'mechanisms' (or any) key would let two consumers
-    read different content from one registry. Fail-closed instead."""
     obj: dict = {}
     for key, value in pairs:
         if key in obj:
@@ -107,8 +59,6 @@ def _reject_duplicate_keys(pairs):
 
 
 def _load_registry(path: Path) -> tuple[dict | None, list[str]]:
-    """D1 fail-closed loader: missing file, bad JSON, or duplicate keys is
-    an ERROR."""
     if not path.is_file():
         return None, [f"D1: registry file missing: {path}"]
     try:
@@ -117,7 +67,6 @@ def _load_registry(path: Path) -> tuple[dict | None, list[str]]:
             object_pairs_hook=_reject_duplicate_keys,
         )
     except (json.JSONDecodeError, UnicodeDecodeError, ValueError) as e:
-        # ValueError also covers the duplicate-key hook.
         return None, [f"D1: registry is not parseable JSON: {e}"]
     if not isinstance(data, dict):
         return None, ["D1: registry top level must be a JSON object"]
@@ -160,19 +109,10 @@ def _check_shape(data: dict) -> list[str]:
 
 @lru_cache(maxsize=None)
 def _read(path: Path) -> str:
-    """Memoized file read: authority files repeat across rows as the registry
-    grows (firm_rules.md, the corpus-entry schema), and the mutation-test
-    suite calls run() dozens of times against the same unchanged repo files."""
     return path.read_text(encoding="utf-8")
 
 
 def _repo_relative(ref: str) -> Path | None:
-    """Resolve a registry-supplied path and refuse anything outside the repo.
-
-    The registry is repo-committed (same trust level as this lint), so a
-    traversal ref is a registry bug, not an attack — but containment keeps the
-    lint from ever reading or existence-probing outside the checkout
-    (hardening per the #511 security review)."""
     resolved = (REPO_ROOT / ref).resolve()
     return resolved if resolved.is_relative_to(REPO_ROOT) else None
 

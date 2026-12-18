@@ -1,4 +1,3 @@
-"""Mixture-of-Experts — symbolic scoring, honest offline answers, routing."""
 
 from __future__ import annotations
 
@@ -23,7 +22,7 @@ _STATS_QUESTION = "What sample size do I need to detect an effect size of 0.5?"
 def test_keyword_score_additive_and_capped():
     assert keyword_score("nothing relevant", ["alpha"]) == 0.0
     assert keyword_score("alpha beta", ["alpha", "beta"]) == 0.5
-    assert keyword_score("a b c d e", ["a", "b", "c", "d", "e"]) == 0.95  # capped
+    assert keyword_score("a b c d e", ["a", "b", "c", "d", "e"]) == 0.95
 
 
 def test_math_expert_scores_math_questions_higher():
@@ -143,7 +142,7 @@ def test_route_blends_in_metalearner_history():
     for _ in range(20):
         get_meta_learner().record("ask", "code", True)
     boosted = {e.name: s for e, s in route(question)}
-    assert boosted["code"] > baseline["code"]  # history moved the blend
+    assert boosted["code"] > baseline["code"]
 
 
 def test_answer_cascade_returns_confident_specialist_and_records():
@@ -152,14 +151,12 @@ def test_answer_cascade_returns_confident_specialist_and_records():
     result = answer(_STATS_QUESTION, client=NullClient())
     assert result.expert == "stats"
     assert "63" in result.answer
-    assert get_meta_learner().stats()["total"] >= 1  # outcome was recorded
+    assert get_meta_learner().stats()["total"] >= 1
 
 
 def test_answer_offline_unanswerable_returns_best_attempt():
     result = answer("Tell me something interesting.", client=NullClient())
     assert isinstance(result, ExpertAnswer)
-    # Nothing clears the cascade threshold offline; the best sub-threshold
-    # attempt wins (the literature expert's honest 0.2 beats general's 0.0).
     assert result.confidence < 0.35
     assert result.answer
 

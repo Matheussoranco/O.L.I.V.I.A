@@ -1,21 +1,4 @@
 #!/usr/bin/env python3
-"""Canonical repro_lock field set — single source of truth (#260).
-
-The `repro_lock` block is declared in two places:
-  1. The standalone passport-level validator (`scripts/check_repro_lock.py`).
-  2. The nested `repro_lock` sub-shape inside
-     `shared/contracts/passport/experiment_provenance_entry.schema.json`
-     (each experiment_provenance[] entry carries its own lock, #260 D1).
-
-Without a single source, the two copies silently diverge over time. This
-module holds the canonical required-field constants; both `check_repro_lock.py`
-imports them, and a drift test
-(`scripts/test_repro_lock_validation_drift.py`) asserts the nested schema's
-required keys equal these constants. See
-shared/artifact_reproducibility_pattern.md for the field-by-field rationale.
-
-This module is pure data + a stateless validate function — no I/O, no CLI.
-"""
 from __future__ import annotations
 
 from typing import Any
@@ -40,7 +23,6 @@ REQUIRED_MATERIALS = {"list_hash", "count"}
 REQUIRED_EXTERNAL = {"s2_api_protocol_version", "s2_snapshot_available"}
 REQUIRED_CROSSMODEL = {"enabled", "secondary_model_id"}
 
-# (sub-block name, required field set) pairs, iteration-ordered for stable output.
 _SUBBLOCKS = (
     ("model", REQUIRED_MODEL),
     ("prompts", REQUIRED_PROMPTS),
@@ -51,11 +33,6 @@ _SUBBLOCKS = (
 
 
 def validate_block(lock: dict[str, Any]) -> list[str]:
-    """Validate a populated repro_lock mapping; return a list of error strings.
-
-    Shape-only: caller handles the missing-key / null-opt-out / non-mapping
-    top-level cases (those need passport-level context the block alone lacks).
-    """
     errors: list[str] = []
 
     missing = REQUIRED_FIELDS - set(lock.keys())
@@ -71,7 +48,7 @@ def validate_block(lock: dict[str, Any]) -> list[str]:
     for name, required in _SUBBLOCKS:
         sub = lock.get(name)
         if sub is None:
-            continue  # missing top-level already reported
+            continue
         if not isinstance(sub, dict):
             errors.append(f"repro_lock.{name} must be a mapping")
             continue

@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Mutation tests for the static #667 integration boundary."""
 from __future__ import annotations
 
 import json

@@ -1,9 +1,3 @@
-"""Manifest schema loading and validation.
-
-Cross-repo agnostic per INVARIANT 12. No domain assumptions, no language
-literals (INVARIANT 3, 20). Pure schema + path safety logic; no network,
-no file writes (INVARIANT 4, 17).
-"""
 
 from __future__ import annotations
 
@@ -32,8 +26,6 @@ class ManifestError(Exception):
 
 
 def _load_manifest_toml(manifest_path: Path) -> dict[str, Any]:
-    """Existence + TOML-decode prongs of manifest loading (shared by both
-    validators' loaders)."""
     if not manifest_path.exists():
         raise ManifestError(
             kind="manifest_not_found",
@@ -50,10 +42,6 @@ def _load_manifest_toml(manifest_path: Path) -> dict[str, Any]:
 
 
 def load_manifest(manifest_path: Path) -> dict[str, Any]:
-    """Load and minimally validate the manifest TOML.
-
-    Raises ManifestError with .kind set per §10 failure catalog.
-    """
     manifest_path = Path(manifest_path)
     data = _load_manifest_toml(manifest_path)
 
@@ -79,11 +67,6 @@ def load_manifest(manifest_path: Path) -> dict[str, Any]:
     return data
 
 
-# Allow-list of top-level keys + per-section keys. Per INVARIANT 14, any key
-# outside these is a hard error. Ordered tuples (not sets) so that key-driven
-# validation loops raise deterministically (INVARIANT 4) and so the same
-# catalog drives both _check_unknown_keys and _check_value_types — a key added
-# here is automatically type-checked.
 _TOP_LEVEL_KEYS: tuple[str, ...] = (
     "changelog_path",
     "changelog_entry_pattern",
@@ -123,11 +106,6 @@ _ALLOWED_VARS: frozenset[str] = frozenset({"version", "date"})
 
 
 def _check_template_format(template: str, *, field: str) -> None:
-    """Raise ManifestError(template_format_error) if template has unknown vars
-    or unclosed braces. Allowed: {version}, {date}; any other {...} fails.
-    Caller must guarantee template is not None (see _check_all_templates).
-    """
-    # Quick unbalanced-brace check: count { vs } and matched pairs via the regex.
     opens = template.count("{")
     closes = template.count("}")
     if opens != closes:
@@ -156,17 +134,6 @@ def _require_str(value: Any, *, field: str) -> None:
 
 
 def _check_value_types(data: dict[str, Any]) -> None:
-    """Validate scalar value types for known keys (manifest_invalid_type).
-
-    Must run after _check_unknown_keys (which guarantees section/entry
-    container shapes) and before every other check: downstream code assumes
-    correct Python types, so a wrong-typed TOML value (e.g. a float where a
-    version string is expected) would otherwise surface as an uncaught
-    TypeError/AttributeError deep inside a check instead of a structured error.
-
-    Driven by the same key catalogs as _check_unknown_keys; every known key is
-    a string except changelog.near_miss_whitelist (array of strings).
-    """
     _require_str(data.get("changelog_path"), field="changelog_path")
     _require_str(data.get("changelog_entry_pattern"), field="changelog_entry_pattern")
 
@@ -198,7 +165,6 @@ def _check_value_types(data: dict[str, Any]) -> None:
 
 
 def _check_all_templates(data: dict[str, Any]) -> None:
-    """Validate all template fields in [[file]] entries (INVARIANT 21)."""
     for idx, entry in enumerate(data.get("file", [])):
         for tf in _TEMPLATE_FIELDS:
             value = entry.get(tf)
@@ -218,12 +184,6 @@ _DEFAULT_CHANGELOG_PATTERN: str = (
 
 
 def changelog_settings(data: dict[str, Any]) -> dict[str, Any]:
-    """Return effective changelog settings (defaults merged with manifest overrides).
-
-    Caller should pass the dict returned by load_manifest (validated). Returned
-    dict is a deep-enough copy that mutating the result (incl. the
-    near_miss_whitelist list) does NOT poison the module-level _DEFAULT_CHANGELOG.
-    """
     settings = dict(_DEFAULT_CHANGELOG)
     settings["near_miss_whitelist"] = list(settings["near_miss_whitelist"])
     settings.update(data.get("changelog") or {})
@@ -238,10 +198,6 @@ def _check_regex(
     kind_missing: str,
     field: str,
 ) -> None:
-    """Validate that a manifest-declared regex compiles (re.MULTILINE) and
-    contains all required named groups. Shared by the changelog-pattern and
-    package-pattern checks so both fail at manifest-parse with their
-    respective §10 kinds."""
     try:
         compiled = re.compile(pattern_text, re.MULTILINE)
     except re.error as exc:
@@ -260,10 +216,6 @@ def _check_regex(
 
 
 def _check_changelog_pattern(data: dict[str, Any]) -> None:
-    """Validate an explicit changelog_entry_pattern at manifest-parse time.
-
-    The default pattern (used when the key is absent) is known-good, so only
-    a manifest-declared override is checked."""
     pattern_text = data.get("changelog_entry_pattern")
     if pattern_text is None:
         return
@@ -304,22 +256,12 @@ def _check_pattern_against_comment_marker(data: dict[str, Any]) -> None:
 
 
 def render_template(template: str, *, version: str, date: str | None) -> str | None:
-    """Render a template with {version}/{date} substitutions.
-
-    Returns None if the template references {date} but date is None — callers
-    should emit a WARN (template_uses_date_but_date_unavailable) and skip the
-    check per INVARIANT 21 + §10.
-    """
     if "{date}" in template and date is None:
         return None
     return template.replace("{version}", version).replace("{date}", date or "")
 
 
 def _check_path_shape(declared: str, *, field: str) -> Path:
-    """Filesystem-free path-shape prongs of INVARIANT 13: non-empty, relative,
-    no '..' segments. Returns Path(declared). Shared by single-file path
-    validation (_check_path, which adds resolve/exists checks) and glob-pattern
-    validation (shape only — a glob is not a single existing file)."""
     if declared is None or declared == "":
         raise ManifestError(
             kind="path_unsafe",
@@ -348,11 +290,6 @@ def _check_path_shape(declared: str, *, field: str) -> Path:
 
 
 def _check_path(declared: str, *, field: str, manifest_parent: Path) -> Path:
-    """Validate a single manifest-declared path.
-
-    Returns the resolved Path on success. Raises ManifestError(kind="path_unsafe")
-    with reason sub-field on failure, per INVARIANT 13.
-    """
     raw = _check_path_shape(declared, field=field)
 
     parent_resolved = manifest_parent.resolve()
@@ -386,7 +323,6 @@ def _check_path(declared: str, *, field: str, manifest_parent: Path) -> Path:
 
 
 def _check_all_paths(data: dict[str, Any], manifest_path: Path) -> None:
-    """Validate all declared paths in the manifest (INVARIANT 13)."""
     parent = manifest_path.parent
     _check_path(data["changelog_path"], field="changelog_path", manifest_parent=parent)
     for idx, entry in enumerate(data.get("file", [])):
@@ -396,7 +332,6 @@ def _check_all_paths(data: dict[str, Any], manifest_path: Path) -> None:
 
 
 def _check_file_entries(data: dict[str, Any]) -> None:
-    """Raise ManifestError for missing path, empty, or duplicate [[file]] entries (INVARIANT 15)."""
     seen: set[str] = set()
     for idx, entry in enumerate(data.get("file", [])):
         path = entry.get("path")
@@ -425,7 +360,6 @@ def _check_file_entries(data: dict[str, Any]) -> None:
 
 
 def _check_package_uniqueness(data: dict[str, Any]) -> None:
-    """Raise ManifestError for duplicate [[package]] paths (INVARIANT 15)."""
     seen: set[str | None] = set()
     for idx, entry in enumerate(data.get("package", [])):
         path = entry.get("path")
@@ -439,7 +373,6 @@ def _check_package_uniqueness(data: dict[str, Any]) -> None:
 
 
 def _check_package_schema(data: dict[str, Any]) -> None:
-    """Validate type discriminator and field exclusivity for [[package]] entries."""
     for idx, entry in enumerate(data.get("package", [])):
         if entry.get("path") is None:
             raise ManifestError(
@@ -544,11 +477,6 @@ def _is_release_like_heading(line: str, whitelist: list[str]) -> bool:
 
 def scan_changelog(text: str, *, pattern: re.Pattern[str], fence_marker: str, comment_open: str,
                    comment_close: str, near_miss_whitelist: list[str]) -> list[dict[str, Any]]:
-    """Per §8: state-aware fence + comment scanner. Returns parsed entries.
-
-    Raises ScannerError on duplicate_version or near_miss_heading.
-    """
-    # INVARIANT 19: BOM strip + CRLF normalize.
     text = text.lstrip("﻿").replace("\r\n", "\n").replace("\r", "\n")
 
     NORMAL = "NORMAL"
@@ -610,13 +538,6 @@ def scan_changelog_file(
     comment_close: str,
     near_miss_whitelist: list[str],
 ) -> list[dict[str, Any]]:
-    """Read a CHANGELOG file and scan it — the shared read/decode/empty
-    failure semantics for both validators.
-
-    Raises ScannerError with kind ``changelog_decode_error`` (file is not
-    valid UTF-8) or ``changelog_empty_after_scan`` (pattern matched zero
-    entries), in addition to the scanner's own kinds.
-    """
     try:
         text = path.read_text(encoding="utf-8")
     except UnicodeDecodeError as exc:
@@ -641,7 +562,6 @@ def scan_changelog_file(
 
 
 def _check_unknown_keys(data: dict[str, Any]) -> None:
-    """Raise ManifestError for any key not in the allow-list (INVARIANT 14)."""
     for key in data:
         if key not in _TOP_LEVEL_KEYS:
             raise ManifestError(
@@ -692,20 +612,10 @@ def _check_unknown_keys(data: dict[str, Any]) -> None:
                     )
 
 
-# ---------------------------------------------------------------------------
-# Package version extractors
-# ---------------------------------------------------------------------------
 
 
 @dataclass
 class PackageError(Exception):
-    """Raised when a package version cannot be extracted from a declared file.
-
-    Attributes:
-        kind: machine-readable failure code per §10 failure catalog.
-        message: human-readable explanation.
-        path: resolved file path as a string, or None if not applicable.
-    """
 
     kind: str
     message: str
@@ -716,11 +626,6 @@ class PackageError(Exception):
 
 
 def _walk_dotted(obj: Any, key: str) -> Any:
-    """Walk a dotted key path into a nested dict.
-
-    Returns the value at the terminal node, or None if any segment is
-    missing or the current node is not a dict.
-    """
     cur = obj
     for part in key.split("."):
         if not isinstance(cur, dict) or part not in cur:
@@ -736,30 +641,6 @@ def extract_package_version(
     key: str | None,
     pattern: str | None,
 ) -> str:
-    """Extract a version string from a declared package metadata file.
-
-    Supported types:
-    - ``"toml"``: reads via tomllib, walks ``key`` (dotted notation).
-    - ``"json"``: reads via json.loads, walks ``key`` (dotted notation).
-    - ``"regex"``: compiles ``pattern`` with re.MULTILINE, requires named group
-      ``version``; exactly one match required.
-
-    Returns the extracted version string on success.
-
-    Raises:
-        PackageError(kind="package_decode_error"): file is not valid UTF-8.
-        PackageError(kind="package_version_unparseable"): key not found, not
-            a string, or zero regex matches.
-        PackageError(kind="package_version_ambiguous"): regex matched more
-            than one line (hard error per spec §10).
-        PackageError(kind="package_type_invalid"): ``ptype`` is not one of the
-            three supported values.
-
-    Precondition: when ptype in {"toml", "json"}, key must be a non-empty string;
-    when ptype == "regex", pattern must be a valid regex with named group
-    ``version``. Schema validation in load_manifest() enforces this for
-    manifest-derived calls.
-    """
     try:
         text = path.read_text(encoding="utf-8")
     except UnicodeDecodeError as exc:
@@ -823,8 +704,6 @@ def extract_package_version(
                 ),
                 path=str(path),
             )
-        # Named group presence is a precondition (validated at manifest-parse
-        # by _check_regex for manifest-derived calls).
         return matches[0].group("version")
 
     raise PackageError(
@@ -834,16 +713,13 @@ def extract_package_version(
     )
 
 
-# ---------------------------------------------------------------------------
-# Version resolution (§3 + INVARIANT 22)
-# ---------------------------------------------------------------------------
 
 
 @dataclass
 class ResolutionResult:
     version: str
     date: str | None
-    source: str  # "cli_flag" | "package" | "suite_fallback"
+    source: str
     warnings: list[str] = field(default_factory=list)
 
 
@@ -864,31 +740,12 @@ def resolve_authoritative_version(
     expected_version: str | None,
     ci: bool,
 ) -> ResolutionResult:
-    """Per §3 + INVARIANT 22.
-
-    Order:
-      1. --expected-version wins (source=cli_flag)
-      2. [[package]] non-empty: all packages must agree (INVARIANT 22)
-      3. [suite].latest (only if --ci NOT set)
-      4. fail
-
-    Returns:
-        ResolutionResult with source in {"cli_flag", "package", "suite_fallback"}.
-
-    Raises:
-        ResolutionError with kind in {"packages_disagree",
-            "version_resolution_failed_in_ci", "version_resolution_failed"}.
-        PackageError (propagated from extract_package_version) when a declared
-            package file cannot be parsed. Can only escape when
-            expected_version is None (the CLI flag returns before any package
-            file is read), so for the caller it is always the cascade path.
-    """
     if expected_version is not None:
         return ResolutionResult(version=expected_version, date=None, source="cli_flag")
 
     packages = manifest.get("package") or []
     if packages:
-        versions: list[tuple[str, str]] = []  # (path, version)
+        versions: list[tuple[str, str]] = []
         for entry in packages:
             v = extract_package_version(
                 manifest_parent / entry["path"],
@@ -929,13 +786,9 @@ def resolve_authoritative_version(
     )
 
 
-# ---------------------------------------------------------------------------
-# Per-file check primitives (§7 + INVARIANT 21)
-# ---------------------------------------------------------------------------
 
 
 def _normalize(text: str) -> str:
-    """Strip leading BOM and normalise line endings to LF."""
     return text.lstrip("﻿").replace("\r\n", "\n").replace("\r", "\n")
 
 
@@ -945,18 +798,6 @@ def check_release_block_presence(
     entries: list[dict[str, Any]],
     release_block_form: str,
 ) -> list[dict[str, Any]]:
-    """Per INVARIANT 21: uses per-historical-entry version+date (not authoritative).
-
-    Iterates each historical CHANGELOG entry and asserts that
-    ``release_block_form`` (filled with that entry's version+date) appears in
-    ``file_text``.
-
-    Returns:
-        List of check results, one per entry, each shaped::
-
-            {"kind": "release_block_presence", "version": "<v>",
-             "expected_needle": "<rendered>", "status": "pass" | "fail"}
-    """
     text = _normalize(file_text)
     results: list[dict[str, Any]] = []
     for entry in entries:
@@ -980,22 +821,6 @@ def check_simple_template(
     authoritative_date: str | None,
     kind: str,
 ) -> dict[str, Any]:
-    """Needle check for badge_match / tag_url_match / last_updated_match.
-
-    Composes the needle from ``template`` + authoritative version/date.
-    Skips with ``reason="template_uses_date_but_date_unavailable"`` when
-    the template references ``{date}`` but ``authoritative_date`` is None.
-
-    Returns:
-        Dict shaped::
-
-            {"kind": <kind>, "status": "pass" | "fail" | "skip",
-             "expected_needle": "<rendered>"}   # absent when status=="skip"
-
-        When skipped, an additional key is present::
-
-            {"reason": "template_uses_date_but_date_unavailable"}
-    """
     rendered = render_template(template, version=authoritative_version, date=authoritative_date)
     if rendered is None:
         return {

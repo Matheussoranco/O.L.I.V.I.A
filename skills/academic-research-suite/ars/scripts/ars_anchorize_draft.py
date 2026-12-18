@@ -1,35 +1,4 @@
 #!/usr/bin/env python3
-"""Anchorize a draft: stamp block markers + emit the block manifest.
-
-#89 Item 7 Slice A. Normative source:
-`docs/design/2026-06-10-390-diff-patch-revision-mode-spec.md` §3.1.
-
-What this script owns (and the LLM never does): block-ID assignment.
-It stamps every unlabeled block with a fresh `<!--block:BNNNN-->` marker
-(`max(existing) + 1`, document order, never renumbered) and emits the
-block manifest — the ONLY legitimate source for every hash a patch
-document carries (`base_draft_hash` + per-op `old_hash`). The writer
-copies hashes from the manifest; it never computes them (§3.1: a Bucket A
-agent with all Bash denied would hallucinate a hash if asked).
-
-Properties the test suite pins (§8.1):
-  - idempotent: a second run is byte-identical and rewrites nothing;
-  - content-neutral: output minus marker lines == input bytes;
-  - manifest agreement: per-block hashes and `base_draft_hash` equal an
-    independent recomputation over the final anchored file.
-
-Manifest sidecar: `<draft>.block-manifest.json` (override with
-`--manifest-out`), shape per
-`shared/contracts/patch/block_manifest.schema.json`.
-
-Exit codes: 0 = ok; 2 = the parser refused the document (§3.1
-malformed-state / unsupported-construct rules — fail closed, fix the
-draft and re-run).
-
-Usage:
-    python scripts/ars_anchorize_draft.py path/to/draft.md
-    python scripts/ars_anchorize_draft.py draft.md --manifest-out m.json
-"""
 from __future__ import annotations
 
 import argparse
@@ -54,7 +23,6 @@ MANIFEST_FORMAT_VERSION = "1.0"
 
 
 def _line_eol(text: str, span_start: int) -> str:
-    """EOL style of the line starting at span_start ('\\r\\n' or '\\n')."""
     nl = text.find("\n", span_start)
     if nl == -1:
         return "\n"
@@ -62,7 +30,6 @@ def _line_eol(text: str, span_start: int) -> str:
 
 
 def _anchorize(text: str) -> tuple[str, int]:
-    """Anchorize ``text``; returns (anchored text, newly labeled count)."""
     parsed = parse_document(text)
     next_num = parsed.next_fresh_id_num()
     newly_labeled = 0
@@ -83,7 +50,6 @@ def _anchorize(text: str) -> tuple[str, int]:
 
 
 def anchorize_text(text: str) -> str:
-    """Return the anchored document text (pure function; parser may raise)."""
     return _anchorize(text)[0]
 
 
@@ -108,7 +74,6 @@ def build_manifest(anchored_raw: bytes, parsed: ParsedDocument) -> dict:
 
 
 def anchorize_file(draft_path: Path, manifest_path: Path) -> dict:
-    """Anchorize in place (atomic), write the manifest, return summary."""
     raw = draft_path.read_bytes()
     text = raw.decode("utf-8")
 
@@ -118,8 +83,6 @@ def anchorize_file(draft_path: Path, manifest_path: Path) -> dict:
     if changed:
         atomic_write_bytes(draft_path, anchored_raw)
 
-    # Defensive re-parse of what is now on disk: every block labeled,
-    # grammar intact. A failure here is a bug, not a user error.
     reparsed = parse_document(anchored)
     unlabeled = [b for b in reparsed.blocks if b.block_id is None]
     if unlabeled:  # pragma: no cover - self-check

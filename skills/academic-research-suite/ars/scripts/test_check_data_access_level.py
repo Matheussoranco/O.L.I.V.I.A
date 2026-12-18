@@ -1,14 +1,3 @@
-"""Unit + mutation tests for check_data_access_level.py.
-
-Two layers, matching the lint's shape after the #756 single-pass rewrite:
-- CLI-level tests (subprocess via `--path`, preserving the stdout-not-stderr
-  reporting contract for frontmatter failures);
-- in-process mutation tests for the EXPECTED_LEVELS pin layer.
-
-Since #756 the pin layer runs on every skill, so scenarios that probe field
-handling use REGISTERED skill names (an arbitrary synthetic skill correctly
-fails as unregistered before its field is examined).
-"""
 import shutil
 import subprocess
 import textwrap
@@ -31,7 +20,6 @@ def _run(root: Path) -> subprocess.CompletedProcess:
 
 
 def _write_registered_fleet(root: Path) -> None:
-    """All four registered skills at their pinned levels."""
     for name, level in EXPECTED_LEVELS.items():
         _write_skill(
             root,
@@ -101,8 +89,6 @@ class TestLintScript(unittest.TestCase):
             self.assertEqual(result.returncode, 0, msg=result.stderr)
 
     def test_non_mapping_metadata_reports_violation(self) -> None:
-        # codex R1: `metadata: active` is valid YAML but not a mapping — the
-        # pin layer must report it as a violation, not crash.
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
             _write_registered_fleet(root)
@@ -116,22 +102,17 @@ class TestLintScript(unittest.TestCase):
             self.assertIn("metadata must be a mapping/object", result.stdout)
 
     def test_malformed_yaml_reports_on_stdout(self) -> None:
-        """FrontmatterError detail must appear on stdout, not only stderr."""
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
             skill_dir = root / "bad-skill"
             skill_dir.mkdir()
-            # Deliberately invalid YAML: tab character where spaces are required
             (skill_dir / "SKILL.md").write_text(
                 "---\nkey: valid\n\tbad_indent: boom\n---\n\n# bad-skill\n",
                 encoding="utf-8",
             )
             result = _run(root)
             self.assertEqual(result.returncode, 1)
-            # The yaml.YAMLError detail must be on stdout so CI stdout-only
-            # capture preserves the root cause.
             self.assertIn("malformed YAML frontmatter", result.stdout)
-            # Nothing about this error should leak only to stderr.
             self.assertNotIn("malformed YAML frontmatter", result.stderr)
 
     def test_missing_closing_fence_reports_on_stdout(self) -> None:
@@ -163,7 +144,6 @@ class TestLintScript(unittest.TestCase):
             self.assertNotIn("must be a mapping/object", result.stderr)
 
 
-# --- #756 EXPECTED_LEVELS pin layer (in-process mutation tests) ---
 
 
 @pytest.fixture()
@@ -177,8 +157,6 @@ def test_real_tree_passes() -> None:
 
 
 def test_pipeline_reverting_to_verified_only_fires(fixture_repo: Path) -> None:
-    # The #756 regression itself: silently flipping the pipeline back to
-    # verified_only must fail against the pin.
     _write_skill(
         fixture_repo,
         "academic-pipeline",
@@ -214,8 +192,6 @@ def test_pin_without_skill_dir_fires(fixture_repo: Path) -> None:
 
 
 def test_one_violation_per_problem(fixture_repo: Path) -> None:
-    # The single-pass rewrite exists so one broken skill yields ONE row, not
-    # a vocabulary row plus a pin row.
     _write_skill(
         fixture_repo,
         "academic-pipeline",

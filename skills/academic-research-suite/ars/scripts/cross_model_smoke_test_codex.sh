@@ -1,6 +1,4 @@
 #!/bin/bash
-# Manual LIVE smoke test. CI must never invoke this file.
-# Uses public citation metadata only and the exact production detect/verify paths.
 set -u
 
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd) || exit 1

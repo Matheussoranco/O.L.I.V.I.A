@@ -1,8 +1,3 @@
-"""General expert — the LLM catch-all with a constant routing floor.
-
-Its 0.2 floor means it only wins routing when no specialist scores higher,
-and it is the honest last resort offline (confidence 0, clear explanation).
-"""
 
 from __future__ import annotations
 

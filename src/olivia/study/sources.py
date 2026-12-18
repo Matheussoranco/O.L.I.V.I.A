@@ -1,13 +1,3 @@
-"""Study source loading — plain text, Markdown, HTML, PDF, and arXiv papers.
-
-Provides a single deterministic loader for ``olivia study cards | worksheet | quiz``
-so local files (including ``.pdf``) and arXiv identifiers can ground study material
-without crashing on binary encodings.
-
-PDF extraction prefers PyMuPDF (``fitz``, from the ``olivia[docs]`` extra) when
-installed and falls back to a pure-Python standard-library extractor for
-uncompressed and FlateDecode text PDFs so minimal/offline installs remain usable.
-"""
 
 from __future__ import annotations
 
@@ -26,8 +16,8 @@ from olivia.tools.html_text import html_to_text
 
 logger = logging.getLogger(__name__)
 
-_MAX_STREAM_BYTES = 10 * 1024 * 1024  # 10 MiB safety cap per FlateDecode stream
-_MAX_SOURCE_BYTES = 50 * 1024 * 1024  # 50 MiB file-size cap for all local study sources
+_MAX_STREAM_BYTES = 10 * 1024 * 1024
+_MAX_SOURCE_BYTES = 50 * 1024 * 1024
 _MAX_PDF_BYTES = _MAX_SOURCE_BYTES
 
 _ARXIV_NEW_RE = re.compile(r"^\d{4}\.\d{4,5}(?:v\d+)?$", re.IGNORECASE)
@@ -37,12 +27,10 @@ _ATOM = "{http://www.w3.org/2005/Atom}"
 
 
 class StudySourceError(OliviaError):
-    """Raised when a study source file or arXiv reference cannot be loaded."""
+    pass
 
 
 _STANDALONE_LINE_RE = re.compile(
-    # "(?:\d+\s*)?" rather than "\d*\s*": two adjacent \s* are quadratic on a
-    # long run of spaces.  The same applies to the page-number pattern below.
     r"^(?:(?:problem|exercise|question)\s*(?:\d+\s*)?[:.)-]|"
     r"(?:solve|differentiate|integrate|factor|simplify|expand|convert|balance)\b|"
     r"\d{1,3}[.)]\s+)",
@@ -51,19 +39,15 @@ _STANDALONE_LINE_RE = re.compile(
 
 
 def clean_extracted_text(text: str) -> str:
-    """Normalize extracted document text for sentence-level study generation."""
     normalized = text.replace("\r\n", "\n").replace("\r", "\n")
-    # Rejoin words split across PDF line wraps: "photo-\nsynthesis" -> "photosynthesis".
     normalized = re.sub(r"([A-Za-zÀ-ÿ])-\n([a-zà-ÿ])", r"\1\2", normalized)
     cleaned_lines: list[str] = []
     for raw_line in normalized.split("\n"):
         line = raw_line.strip()
-        # Drop bare page numbers ("12", "Page 12", "- 4 -") that fragment sentences.
         if re.fullmatch(r"(?:page\s*)?(?:[-–—]\s*)?\d{1,4}(?:\s*[-–—])?", line, re.IGNORECASE):
             continue
         cleaned_lines.append(line)
 
-    # Collapse wrapped prose lines while keeping blank lines and standalone problem/equation lines.
     paragraphs: list[str] = []
     current: list[str] = []
     for line in cleaned_lines:
@@ -87,7 +71,6 @@ def clean_extracted_text(text: str) -> str:
     return re.sub(r"[ \t]{2,}", " ", joined).strip()
 
 
-# Pure-Python PDF text extraction fallback (stdlib only)
 
 
 def _decode_pdf_literal(raw: bytes, start: int) -> tuple[str, int]:
@@ -97,7 +80,7 @@ def _decode_pdf_literal(raw: bytes, start: int) -> tuple[str, int]:
     n = len(raw)
     while i < n and depth > 0:
         b = raw[i]
-        if b == 0x5C:  # backslash escape
+        if b == 0x5C:
             i += 1
             if i >= n:
                 break
@@ -118,8 +101,8 @@ def _decode_pdf_literal(raw: bytes, start: int) -> tuple[str, int]:
                 if i + 1 < n and raw[i + 1] == 0x0A:
                     i += 1
             elif esc == 0x0A:
-                pass  # line continuation
-            elif 0x30 <= esc <= 0x37:  # octal \ddd (1 to 3 digits)
+                pass
+            elif 0x30 <= esc <= 0x37:
                 digits = [esc]
                 for _ in range(2):
                     if i + 1 < n and 0x30 <= raw[i + 1] <= 0x37:
@@ -183,7 +166,7 @@ def _extract_text_from_content_stream(stream: bytes) -> str:
             b = block[i]
             if b in (0x09, 0x0A, 0x0C, 0x0D, 0x20):
                 i += 1
-            elif b == ord("%"):  # comment to end of line
+            elif b == ord("%"):
                 nl = block.find(b"\n", i)
                 i = n if nl == -1 else nl + 1
             elif b == ord("("):
@@ -191,7 +174,7 @@ def _extract_text_from_content_stream(stream: bytes) -> str:
                 tokens.append(("str", text))
             elif b == ord("<"):
                 if i + 1 < n and block[i + 1] == ord("<"):
-                    i += 2  # skip PDF dictionary opener '<<' in O(1)
+                    i += 2
                 else:
                     text, i = _decode_pdf_hex(block, i)
                     tokens.append(("str", text))
@@ -215,7 +198,6 @@ def _extract_text_from_content_stream(stream: bytes) -> str:
                             j += 1
                         try:
                             kern = float(block[i:j])
-                            # Large negative kerning in TJ arrays represents a word space.
                             if kern <= -120.0:
                                 arr_parts.append(" ")
                         except ValueError:
@@ -285,7 +267,6 @@ def _extract_pdf_text_stdlib(raw: bytes) -> str:
         idx = raw.find(b"stream", pos)
         if idx == -1:
             break
-        # Must be a standalone keyword followed by LF or CRLF.
         if idx > 0 and raw[idx - 1 : idx] not in b" \t\r\n>":
             pos = idx + 6
             continue
@@ -307,7 +288,6 @@ def _extract_pdf_text_stdlib(raw: bytes) -> str:
         elif body.endswith(b"\n"):
             body = body[:-1]
 
-        # Inspect only the enclosing object dictionary preceding this stream.
         obj_start = raw.rfind(b"obj", max(0, idx - 2048), idx)
         header = raw[obj_start if obj_start != -1 else max(0, idx - 512) : idx]
         pos = end_idx + 9
@@ -318,7 +298,6 @@ def _extract_pdf_text_stdlib(raw: bytes) -> str:
                 continue
             payload = inflated
         elif b"/Filter" in header:
-            # Unsupported filter (e.g., LZW, DCTDecode image) — skip safely.
             continue
         else:
             payload = body
@@ -332,7 +311,6 @@ def _extract_pdf_text_stdlib(raw: bytes) -> str:
 
 
 def extract_pdf_text(path: str | Path, *, max_chars: int = 200_000) -> str:
-    """Extract clean readable text from a local PDF file."""
     pdf_path = Path(path)
     try:
         size = pdf_path.stat().st_size
@@ -369,9 +347,6 @@ def extract_pdf_text(path: str | Path, *, max_chars: int = 200_000) -> str:
         except Exception as exc:
             raise StudySourceError(f"PyMuPDF failed to read {pdf_path}: {exc}") from exc
         if not text:
-            # Minimal or non-standard PDFs (e.g. without an xref/Pages catalog)
-            # may yield zero pages in PyMuPDF; fall back to the stdlib parser
-            # which also checks raw /Encrypt markers.
             text = _extract_pdf_text_stdlib(raw)
     else:
         text = _extract_pdf_text_stdlib(raw)
@@ -384,11 +359,9 @@ def extract_pdf_text(path: str | Path, *, max_chars: int = 200_000) -> str:
     return text[:max_chars]
 
 
-# arXiv fetching (guarded by literature network policy)
 
 
 def normalize_arxiv_id(raw: str) -> str:
-    """Validate and normalize an arXiv identifier or arXiv URL."""
     cleaned = raw.strip()
     if not cleaned:
         raise StudySourceError("arXiv reference cannot be empty.")
@@ -426,7 +399,6 @@ def fetch_arxiv_content(
     allow_network: bool | None = None,
     max_chars: int = 200_000,
 ) -> str:
-    """Fetch an arXiv paper's title and abstract via the guarded Atom API."""
     from olivia.tools.literature import _get, _network_enabled
 
     arxiv_id = normalize_arxiv_id(arxiv_ref)
@@ -473,7 +445,6 @@ def load_study_content(
     allow_network: bool | None = None,
     max_chars: int = 200_000,
 ) -> str:
-    """Load study content from a local file (text/Markdown/HTML/PDF) and/or arXiv."""
     parts: list[str] = []
 
     if content_file:

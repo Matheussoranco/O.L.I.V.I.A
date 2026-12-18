@@ -1,10 +1,4 @@
 #!/usr/bin/env python3
-"""Mutation tests for check_firm_rules_sync.py (v3.10 PR-A).
-
-Confirms the lint is not a trivial accept-all: each mutation that breaks the
-sync or reintroduces the ID collision MUST make the lint FAIL, and the clean
-repo MUST PASS. Per `feedback_schema_mutation_test_for_constraints`.
-"""
 from __future__ import annotations
 
 import re
@@ -35,7 +29,6 @@ def _run(root: Path) -> subprocess.CompletedProcess[str]:
 
 @pytest.fixture()
 def tree(tmp_path: Path) -> Path:
-    """A copy of just the files the lint reads, under a temp root."""
     rels = [
         SYNTHESIS, COMPILER, WRITER, SCHEMA, FORMATTER, FIRM_RULES,
         "deep-research/references/crossref_api_protocol.md",
@@ -58,17 +51,14 @@ def _mutate(root: Path, rel: str, old: str, new: str) -> None:
     path.write_text(text.replace(old, new, 1), encoding="utf-8")
 
 
-# --- positive: clean tree passes ---
 
 def test_clean_tree_passes(tree: Path) -> None:
     r = _run(tree)
     assert r.returncode == 0, r.stderr
 
 
-# --- mutation: sync drift in a mirror ---
 
 def test_mirror_wording_drift_fails(tree: Path) -> None:
-    # Alter the canonical operative clause in the synthesis mirror.
     _mutate(
         tree, SYNTHESIS,
         "Emit exactly ONE manifest entry per agent invocation",
@@ -91,9 +81,6 @@ def test_mirror_wording_drift_in_writer_fails(tree: Path) -> None:
 
 
 def test_semantic_edit_in_agent_slot_fails(tree: Path) -> None:
-    # The <AGENT> wildcard must not be wide enough to swallow a semantic edit
-    # smuggled into the self-reference slot. "agent or compiler" is 4 words /
-    # contains "or" → must NOT match → flagged as drift.
     _mutate(
         tree, SYNTHESIS,
         "per agent invocation",
@@ -104,13 +91,8 @@ def test_semantic_edit_in_agent_slot_fails(tree: Path) -> None:
     assert "drifted" in r.stderr
 
 
-# --- mutation: collision regression (contamination ID back in claim-manifest) ---
 
 def test_renaming_cim_back_to_contamination_id_fails(tree: Path) -> None:
-    # Reverting the rule heading to the contamination ID breaks BOTH the sync
-    # check (canonical clause's ID no longer matches) AND the collision guard.
-    # Either failure is acceptable here; this test guards the rename, not the
-    # collision guard in isolation (see test_stray_contamination_id_in_section).
     _mutate(tree, SYNTHESIS, "R-CIM-A (one-shot", "R-L3-2-A (one-shot")
     r = _run(tree)
     assert r.returncode == 1
@@ -118,11 +100,6 @@ def test_renaming_cim_back_to_contamination_id_fails(tree: Path) -> None:
 
 
 def test_stray_contamination_id_in_section_fails(tree: Path) -> None:
-    # Inject a stray contamination ID into the Claim Intent Manifest section
-    # body WITHOUT touching any R-CIM canonical clause. This isolates the
-    # collision guard: the sync check still passes, so only the collision guard
-    # can catch this. Regression test for the (v3.8)-header bug that silently
-    # disabled the guard.
     _mutate(
         tree, SYNTHESIS,
         "Three firm rules:\n\n- **R-CIM-A",
@@ -131,18 +108,10 @@ def test_stray_contamination_id_in_section_fails(tree: Path) -> None:
     r = _run(tree)
     assert r.returncode == 1
     assert "collision regression" in r.stderr
-    assert "drifted" not in r.stderr  # the sync check must NOT be what fires
+    assert "drifted" not in r.stderr
 
 
 def test_stray_contamination_id_behind_fenced_fake_heading_fails(tree: Path) -> None:
-    # A forbidden contamination ID hidden inside the section after a FENCED fake
-    # `## heading` must still be caught. A naive section extractor that stops at
-    # any `## ` line would terminate the section early at the fake heading and
-    # miss the ID. Regression guard for the fence-aware _extract_section: the
-    # fake `## Legacy` is inside a ``` block, so it does NOT end the section.
-    # Anchor on the section-internal R-CIM-A bullet (unique to the Claim Intent
-    # Manifest section — "Three firm rules:" also appears earlier in the prompt,
-    # outside the section, so anchoring there would inject out-of-section).
     _mutate(
         tree, SYNTHESIS,
         "- **R-CIM-A (one-shot pre-commitment):**",
@@ -151,13 +120,10 @@ def test_stray_contamination_id_behind_fenced_fake_heading_fails(tree: Path) -> 
     r = _run(tree)
     assert r.returncode == 1
     assert "collision regression" in r.stderr
-    assert "drifted" not in r.stderr  # the sync check must NOT be what fires
+    assert "drifted" not in r.stderr
 
 
 def test_full_contamination_namespace_guarded_in_section(tree: Path) -> None:
-    # The guard seals the whole R-L3-2-A..E namespace, not just the A/B/C that
-    # historically collided. A D/E ID appearing in the claim-manifest section is
-    # still a leak (claim-manifest surfaces carry no contamination IDs at all).
     _mutate(
         tree, SYNTHESIS,
         "- **R-CIM-A (one-shot pre-commitment):**",
@@ -176,10 +142,8 @@ def test_contamination_id_in_schema_fails(tree: Path) -> None:
     assert "R-L3-2-A" in r.stderr
 
 
-# --- mutation: collision regression (R-CIM leaked into contamination context) ---
 
 def test_cim_id_in_formatter_fails(tree: Path) -> None:
-    # Inject an R-CIM token into the contamination pass-through paragraph.
     _mutate(
         tree, FORMATTER,
         "v3.7.3 R-L3-2-A",
@@ -190,11 +154,8 @@ def test_cim_id_in_formatter_fails(tree: Path) -> None:
     assert "R-CIM-A leaked" in r.stderr
 
 
-# --- v3.10 PR-B: contradiction guard (R-L3-2-A reword) ---
 
 def test_contradiction_phrase_in_r_l3_2_a_sentence_fails(tree: Path) -> None:
-    """Injecting an unqualified non-blocking claim into the R-L3-2-A reference
-    sentence must fail — a strict policy can now block."""
     _mutate(
         tree, "deep-research/references/crossref_api_protocol.md",
         "handled per R-L3-2-A (advisory by default",
@@ -207,14 +168,6 @@ def test_contradiction_phrase_in_r_l3_2_a_sentence_fails(tree: Path) -> None:
 
 
 def test_contradiction_guard_does_not_flag_collaboration_observer(tree: Path) -> None:
-    """False-positive guard: the Collaboration Depth Observer's legitimate
-    'never blocks' wording (a different subsystem, NOT in an R-L3-2-A sentence)
-    must NOT trip the contradiction guard. The orchestrator file carries both
-    'Collaboration Depth Observer (advisory, never blocks)' and contamination
-    R-L3-2-* references; only the latter are scanned."""
-    # The clean tree already contains the collaboration-observer 'never blocks'
-    # prose in the orchestrator. A clean run must pass — proving the guard scopes
-    # to R-L3-2-A sentences only, not the whole file.
     r = _run(tree)
     assert r.returncode == 0, (
         "contradiction guard false-flagged the collaboration-observer prose: "
@@ -223,9 +176,6 @@ def test_contradiction_guard_does_not_flag_collaboration_observer(tree: Path) ->
 
 
 def test_contradiction_phrase_after_semicolon_still_caught(tree: Path) -> None:
-    """codex P2: a contradiction phrase joined to the R-L3-2-A reference by a
-    semicolon must still be caught — the guard must NOT split on ';' (which would
-    put the phrase in a different chunk and miss it)."""
     _mutate(
         tree, "deep-research/references/crossref_api_protocol.md",
         "handled per R-L3-2-A (advisory by default",
@@ -237,8 +187,6 @@ def test_contradiction_phrase_after_semicolon_still_caught(tree: Path) -> None:
 
 
 def test_contradiction_phrase_outside_r_l3_2_a_sentence_passes(tree: Path) -> None:
-    """Adding a 'never blocks' clause in a sentence that does NOT name R-L3-2-A
-    must pass — the guard scopes to the R-L3-2-A reference, not the file."""
     _mutate(
         tree, "deep-research/references/crossref_api_protocol.md",
         "Mirrors the structure of",
@@ -248,12 +196,10 @@ def test_contradiction_phrase_outside_r_l3_2_a_sentence_passes(tree: Path) -> No
     assert r.returncode == 0, r.stderr
 
 
-# --- mutation: canonical block removed → invocation error ---
 
 def test_missing_canonical_block_fails(tree: Path) -> None:
     path = tree / FIRM_RULES
     text = path.read_text(encoding="utf-8")
-    # Drop the R-CIM-A canonical block entirely.
     text2 = re.sub(
         r"<!-- canonical:R-CIM-A -->.*?<!-- /canonical:R-CIM-A -->",
         "",
@@ -267,11 +213,8 @@ def test_missing_canonical_block_fails(tree: Path) -> None:
     assert "R-CIM-A" in r.stderr
 
 
-# --- mutation: missing CIM section header / missing guard file → violation ---
 
 def test_missing_cim_section_header_fails(tree: Path) -> None:
-    # Rename the section header so it no longer matches. The collision guard
-    # must REFUSE (flag the missing section), not pass vacuously.
     _mutate(
         tree, SYNTHESIS,
         "## Claim Intent Manifest Emission",
@@ -283,15 +226,12 @@ def test_missing_cim_section_header_fails(tree: Path) -> None:
 
 
 def test_missing_guard_file_fails(tree: Path) -> None:
-    # Delete a contamination-context file. The guard must flag the absence,
-    # not silently skip it.
     (tree / FORMATTER).unlink()
     r = _run(tree)
     assert r.returncode == 1
     assert "missing collision-guard file" in r.stderr
 
 
-# --- unit: _extract_section header/boundary handling ---
 
 def test_extract_section_tolerates_version_suffix() -> None:
     text = "## Claim Intent Manifest Emission (v3.8)\nbody line\n## Next\nafter"
@@ -315,9 +255,6 @@ def test_extract_section_stops_at_next_level2() -> None:
 
 
 def test_extract_section_does_not_stop_at_fenced_heading() -> None:
-    # A `## ` line inside a fenced code block is example text, not a real
-    # section boundary; the section must continue past it so the collision guard
-    # still scans content after the fence.
     text = (
         "## Claim Intent Manifest Emission\n"
         "intro\n"
@@ -331,7 +268,7 @@ def test_extract_section_does_not_stop_at_fenced_heading() -> None:
     )
     body = _extract_section(text, CIM_SECTION_HEADER)
     assert "R-L3-2-A" in body and "tail" in body
-    assert "after" not in body  # real H2 after the closed fence still stops it
+    assert "after" not in body
 
 
 def test_extract_section_returns_none_when_header_absent() -> None:

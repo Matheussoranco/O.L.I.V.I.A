@@ -1,11 +1,4 @@
 #!/usr/bin/env python3
-"""Pin the four-value decision enum and its per-mode authority.
-
-Threat model: accidental drift. Historical records and design documents are
-excluded deliberately; they may truthfully mention retired grammar.
-
-Exit 0 pass / 1 drift / 2 missing input.
-"""
 from __future__ import annotations
 
 import argparse
@@ -27,14 +20,6 @@ ACTIONS = (
 VALUES = ("Accept", "Minor Revision", "Major Revision", "Reject")
 QUALITY = "academic-paper-reviewer/references/quality_rubrics.md"
 RE_REVIEW_PROTOCOL = "academic-paper-reviewer/references/re_review_mode_protocol.md"
-# #576 Spec B: the re-review protocol's §6 decision derivation carries
-# ITEM-PROPORTION quantifiers that share numerals (50/80) with the retired
-# 0-100 rubric scale but are a different decision system — verdict counts
-# over roadmap items, normatively defined in the #576 spec and recomputed by
-# scripts/check_re_review_synthesis.py. EXACTLY these literals are sanctioned;
-# they are masked out before the score-scale scans run, so any OTHER
-# decision-linked numeric threshold (e.g. a reintroduced "Accept: score >= 80")
-# in that file still fails the residency rule.
 RE_REVIEW_SANCTIONED_LITERALS = (
     "≥ 50% of must_fix items",
     "`should_fix_addressed_rate < 80%`",
@@ -229,7 +214,6 @@ def _read(root: Path, rel: str) -> str:
 
 
 def _panel_action_enum(panel: str) -> tuple[str, ...] | None:
-    """Return the literal ACTION_ENUM, rejecting aliases and computed values."""
     try:
         tree = ast.parse(panel)
     except SyntaxError:
@@ -264,7 +248,6 @@ def _panel_action_enum(panel: str) -> tuple[str, ...] | None:
 
 
 def _heading_threshold_drift(text: str) -> bool:
-    """Detect threshold atoms anywhere inside a decision-labelled section."""
     active_level: int | None = None
     for line in text.splitlines():
         heading = HEADING_RE.match(line)
@@ -281,7 +264,6 @@ def _heading_threshold_drift(text: str) -> bool:
 
 
 def _inline_threshold_drift(text: str) -> bool:
-    """Detect a decision label and threshold atom within 80 chars on one line."""
     for line in text.splitlines():
         labels = tuple(DECISION_LABEL_RE.finditer(line))
         atoms = tuple(THRESHOLD_ATOM_RE.finditer(line))
@@ -298,7 +280,6 @@ def _inline_threshold_drift(text: str) -> bool:
 
 
 def _nearby_threshold_drift(text: str) -> bool:
-    """Detect a label and threshold atom across a compact Markdown block."""
     lines = text.splitlines()
     for index, line in enumerate(lines):
         if not DECISION_LABEL_RE.search(line):
@@ -413,10 +394,6 @@ def check(root: Path) -> list[str]:
         rel = str(path.relative_to(root))
         text = path.read_text(encoding="utf-8")
         if rel == RE_REVIEW_PROTOCOL:
-            # Mask ONLY the sanctioned #576 §6 item-proportion literals
-            # (see RE_REVIEW_SANCTIONED_LITERALS above); every scan below
-            # still runs on the residue, so a reintroduced 0-100 score rule
-            # in this file fails exactly like anywhere else.
             for literal in RE_REVIEW_SANCTIONED_LITERALS:
                 text = text.replace(literal, "<§6-item-proportion>")
         for threshold in thresholds:

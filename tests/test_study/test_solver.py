@@ -1,4 +1,3 @@
-"""Step-by-step solver — symbolic maths, science tools, honest offline gaps."""
 
 from __future__ import annotations
 
@@ -22,7 +21,7 @@ def test_solve_quadratic_shows_work():
     assert sol.confidence == 0.9
     assert "x = 2" in sol.final_answer and "x = 3" in sol.final_answer
     descriptions = " ".join(s.description.lower() for s in sol.steps)
-    assert "factor" in descriptions  # the factoring step appears for a factorable poly
+    assert "factor" in descriptions
     assert len(sol.steps) >= 3
 
 
@@ -46,7 +45,7 @@ def test_chemistry_molar_mass_route():
     assert sol.method == "chemistry"
     assert sol.confidence == 0.95
     assert "98" in sol.final_answer
-    assert sol.steps  # one line per element plus the total
+    assert sol.steps
 
 
 def test_chemistry_balance_route():
@@ -88,7 +87,6 @@ def test_unsolvable_offline_is_honest():
 
 
 def test_forced_subject_skips_other_solvers():
-    # A chemistry problem forced to 'math' finds no maths and, offline, abstains.
     sol = solve_problem("molar mass of H2O", subject="math", client=NullClient())
     assert sol.method == "none"
 

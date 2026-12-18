@@ -40,7 +40,6 @@ const skillLocations = new Set(
     .filter((location) => location !== undefined),
 );
 
-// Upstream SKILL.md files stay unmodified, so hide their exact Pi listings while ARS is inactive.
 function hideArsSkills(systemPrompt) {
   return systemPrompt.replace(
     /(?:\r?\n)?[ \t]*<skill>(?:(?!<skill>)[\s\S])*?<\/skill>/g,

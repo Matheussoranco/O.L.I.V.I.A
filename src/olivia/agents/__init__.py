@@ -1,4 +1,3 @@
-"""Agents package: Hermes-style role-typed sub-agents and orchestration."""
 
 from olivia.agents.lab import ResearchLab
 from olivia.agents.pool import AgentPool

@@ -1,13 +1,3 @@
-"""Units and dimensional analysis — deterministic, offline, SI-based.
-
-Every quantity is reduced to a factor over the seven SI base dimensions
-(m, kg, s, A, K, mol, cd), so conversions are exact ratios and dimensional
-compatibility is a tuple comparison.  Temperature is affine (°C/°F have an
-offset) and is handled separately from the multiplicative unit algebra.
-
-This is a hard-science foundation for the physics/chemistry study paths: no
-network, no LLM, no third-party dependency.
-"""
 
 from __future__ import annotations
 
@@ -41,10 +31,7 @@ _NAMED_DIMENSIONS: dict[Dimension, str] = {
     (0, 0, -1, 0, 0, 0, 0): "frequency",
 }
 
-# Base and named units → (factor to SI, dimension).  "Unprefixed" forms only;
-# metric prefixes are applied by _resolve() to any unit in _PREFIXABLE.
 _UNITS: dict[str, tuple[float, Dimension]] = {
-    # SI base (mass is stored as gram so prefixes give kg = k+g).
     "m": (1.0, (1, 0, 0, 0, 0, 0, 0)),
     "g": (1e-3, (0, 1, 0, 0, 0, 0, 0)),
     "s": (1.0, (0, 0, 1, 0, 0, 0, 0)),
@@ -160,11 +147,9 @@ _PREFIXABLE = {
 }
 
 _TOKEN_RE = re.compile(r"([*/])?([A-Za-zµμΩ]+)(?:\^(-?\d+))?")
-# Temperature words that are unambiguous (bare "C"/"F" stay coulomb/farad in parse_unit).
 _TEMP_UNITS = {"k", "kelvin", "°c", "celsius", "degc", "°f", "fahrenheit", "degf"}
 _TEMP_SHORTHAND = _TEMP_UNITS | {"c", "f"}
 
-# Full English unit names and common plurals mapped to canonical unit tokens.
 _UNIT_ALIASES: dict[str, str] = {
     "meter": "m",
     "meters": "m",
@@ -294,7 +279,7 @@ def _resolve(token: str) -> tuple[float, Dimension] | None:
     canonical = _UNIT_ALIASES.get(token.lower(), token) if token not in _UNITS else token
     if canonical in _UNITS:
         return _UNITS[canonical]
-    for plen in (2, 1):  # 'da' (deca) before single-character prefixes
+    for plen in (2, 1):
         prefix, rest = canonical[:plen], canonical[plen:]
         if prefix in _PREFIXES and rest in _UNITS and rest in _PREFIXABLE:
             factor, dim = _UNITS[rest]
@@ -303,7 +288,6 @@ def _resolve(token: str) -> tuple[float, Dimension] | None:
 
 
 def parse_unit(unit_str: str) -> tuple[float, Dimension] | None:
-    """Parse a compound unit ('kg*m/s^2', 'km/h', 'mmHg') → (factor, dim)."""
     text = unit_str.strip().replace("**", "^").replace("·", "*").replace("×", "*")
     text = text.replace(" ", "")
     if not text:
@@ -312,7 +296,7 @@ def parse_unit(unit_str: str) -> tuple[float, Dimension] | None:
     dim = [0, 0, 0, 0, 0, 0, 0]
     cursor = 0
     for match in _TOKEN_RE.finditer(text):
-        if match.start() != cursor:  # an unparseable gap between tokens
+        if match.start() != cursor:
             return None
         cursor = match.end()
         op, name, exp = match.groups()
@@ -373,7 +357,6 @@ def _from_kelvin(value: float, unit: str) -> float | None:
 
 
 def convert(value: float, from_unit: str, to_unit: str) -> float | None:
-    """Convert ``value`` from one unit to another; ``None`` if incompatible."""
     if not math.isfinite(value):
         return None
     if _is_temperature(from_unit) and _is_temperature(to_unit):
@@ -390,7 +373,6 @@ def convert(value: float, from_unit: str, to_unit: str) -> float | None:
 
 
 def to_si(value: float, unit: str) -> tuple[float, Dimension] | None:
-    """Reduce a quantity to its SI value and dimension."""
     parsed = parse_unit(unit)
     if parsed is None:
         return None
@@ -398,7 +380,6 @@ def to_si(value: float, unit: str) -> tuple[float, Dimension] | None:
 
 
 def format_dimension(dim: Dimension) -> str:
-    """Render a dimension tuple as 'm·kg·s^-2' (base-unit product form)."""
     parts = [
         label if exp == 1 else f"{label}^{exp}"
         for label, exp in zip(_DIM_LABELS, dim, strict=False)
@@ -408,12 +389,10 @@ def format_dimension(dim: Dimension) -> str:
 
 
 def dimension_name(dim: Dimension) -> str:
-    """A friendly physical-quantity name, or the base-unit product otherwise."""
     return _NAMED_DIMENSIONS.get(tuple(dim), format_dimension(dim))
 
 
 def convert_units(value: float, from_unit: str, to_unit: str) -> dict:
-    """Convert a quantity, returning a structured result (never raising)."""
     result = convert(value, from_unit, to_unit)
     if result is None:
         return {
@@ -430,7 +409,6 @@ def convert_units(value: float, from_unit: str, to_unit: str) -> dict:
 
 
 def dimensional_analysis(unit: str) -> dict:
-    """Break a unit down to its SI factor, base dimensions, and quantity name."""
     parsed = parse_unit(unit)
     if parsed is None:
         return {"ok": False, "error": f"could not parse unit '{unit}'"}

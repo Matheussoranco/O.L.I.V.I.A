@@ -1,11 +1,4 @@
 #!/usr/bin/env python3
-"""Guard criterion-bound reviewer judgement and calibration honesty.
-
-This lint protects current runtime/documentation surfaces. Historical design
-records and unrelated scoring systems are intentionally out of scope.
-
-Exit 0: contract present; 1: drift; 2: required input missing.
-"""
 from __future__ import annotations
 
 import argparse
@@ -153,8 +146,6 @@ for _agent in (
         "Confidence is an uncertainty/scope disclosure only",
     )
 
-# Positive forms only. Prohibitory prose such as "do not calculate a weighted
-# total" is allowed and protected by REQUIRED witnesses.
 FORBIDDEN = (
     ("fixed 0-100 decision boundary", re.compile(
         r"(?i)(?:>=|≥)\s*80.{0,35}\baccept|"

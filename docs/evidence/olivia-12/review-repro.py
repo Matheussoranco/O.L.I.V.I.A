@@ -1,4 +1,3 @@
-"""Reproduce Gemini's PR #22 findings, one subprocess per case with a hard timeout."""
 
 import subprocess
 import sys

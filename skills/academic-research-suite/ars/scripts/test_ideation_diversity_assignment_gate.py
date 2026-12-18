@@ -166,11 +166,9 @@ def test_gate_passes_valid_ledger_and_writes_write_once_receipt(
         receipt["delivery_rule"]
         == "deliver_exactly_one_isolated_packet_per_first_round_judge_assignment"
     )
-    # Idempotent re-verify with the identical ledger keeps the exact bytes.
     again = gate.verify(_verify_args(run_dir, ledger_path))
     assert again["verdict"] == "pass"
     assert receipt_path.read_bytes() == receipt_raw
-    # A different ledger cannot replace the receipt.
     changed = _valid_ledger(run_dir)
     changed["adjudicator_id"] = "adjudicator-02"
     with pytest.raises(gate.GateError, match="RECEIPT-CONFLICT"):

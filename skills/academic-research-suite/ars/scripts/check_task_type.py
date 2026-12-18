@@ -1,8 +1,4 @@
 #!/usr/bin/env python3
-"""Lint: every top-level SKILL.md must declare metadata.task_type.
-
-Legal values: open-ended | outcome-gradable.
-"""
 from __future__ import annotations
 
 import sys

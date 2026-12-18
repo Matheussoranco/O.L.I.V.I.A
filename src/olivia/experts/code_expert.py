@@ -1,8 +1,3 @@
-"""Code expert — runs fenced Python when execution is asked for, else reasons.
-
-Execution goes through the same isolated ``python_exec`` sandbox the research
-cycle uses; observed output always beats predicted output.
-"""
 
 from __future__ import annotations
 

@@ -1,9 +1,3 @@
-"""Shared scientific/study data records — the single source of truth.
-
-Every module (research, study, experts, agents, mcp) imports these from here;
-nothing else may redefine them.  Plain dataclasses keep serialisation trivial
-(``dataclasses.asdict``) and avoid heavyweight dependencies in the core.
-"""
 
 from __future__ import annotations
 
@@ -13,18 +7,15 @@ from typing import Any, Literal
 
 
 def new_id(prefix: str = "id") -> str:
-    """Short unique identifier, e.g. ``hyp_3f9a2c1b``."""
     return f"{prefix}_{uuid.uuid4().hex[:8]}"
 
 
 def to_dict(record: Any) -> dict[str, Any]:
-    """Serialise any record dataclass to a plain dict."""
     return asdict(record)
 
 
 @dataclass
 class Paper:
-    """A bibliographic record from arXiv / Crossref / Semantic Scholar / manual."""
 
     id: str = field(default_factory=lambda: new_id("ppr"))
     title: str = ""
@@ -42,7 +33,6 @@ class Paper:
 
 @dataclass
 class Hypothesis:
-    """A falsifiable scientific hypothesis (Popperian by construction)."""
 
     id: str = field(default_factory=lambda: new_id("hyp"))
     statement: str = ""
@@ -61,7 +51,6 @@ class Hypothesis:
 
 @dataclass
 class Variable:
-    """An experimental variable."""
 
     name: str = ""
     kind: Literal["independent", "dependent", "controlled", "confound"] = "independent"
@@ -70,7 +59,6 @@ class Variable:
 
 @dataclass
 class ExperimentPlan:
-    """A concrete experiment design derived from a hypothesis."""
 
     id: str = field(default_factory=lambda: new_id("exp"))
     hypothesis_id: str = ""
@@ -90,7 +78,6 @@ class ExperimentPlan:
 
 @dataclass
 class AnalysisResult:
-    """Statistical outcome of an experiment."""
 
     experiment_id: str = ""
     summary: str = ""
@@ -101,17 +88,12 @@ class AnalysisResult:
     ci_high: float | None = None
     interpretation: str = ""
     supports_hypothesis: bool | None = None
-    #: What the verdict rests on: "data" (observations of the world),
-    #: "simulation" (code run on numbers it chose itself) or "reasoned" (a
-    #: model's opinion). Only "data" may mark a hypothesis supported or refuted.
     basis: Literal["data", "simulation", "reasoned"] = "data"
-    #: The code that produced a simulated result, with the parameters it chose.
     code: str = ""
 
 
 @dataclass
 class DiscoveryReport:
-    """The end-to-end product of one research cycle."""
 
     question: str = ""
     papers: list[Paper] = field(default_factory=list)
@@ -126,7 +108,6 @@ class DiscoveryReport:
 
 @dataclass
 class Flashcard:
-    """An SM-2 spaced-repetition card."""
 
     id: str = field(default_factory=lambda: new_id("card"))
     front: str = ""
@@ -141,7 +122,6 @@ class Flashcard:
 
 @dataclass
 class QuizQuestion:
-    """A quiz item; multiple-choice when ``options`` is non-empty."""
 
     id: str = field(default_factory=lambda: new_id("qq"))
     prompt: str = ""
@@ -154,7 +134,6 @@ class QuizQuestion:
 
 @dataclass
 class StudyPlan:
-    """A structured curriculum for learning a topic."""
 
     topic: str = ""
     goal: str = ""
@@ -166,12 +145,10 @@ class StudyPlan:
     weeks: int = 4
 
 
-# Worked solutions (step-by-step problem solving, GPAI-style)
 
 
 @dataclass
 class SolutionStep:
-    """One line of a worked solution — a description with its intermediate result."""
 
     n: int = 0
     description: str = ""
@@ -181,7 +158,6 @@ class SolutionStep:
 
 @dataclass
 class WorkedSolution:
-    """A step-by-step solution to a STEM problem (math/chemistry/physics/units)."""
 
     id: str = field(default_factory=lambda: new_id("sol"))
     problem: str = ""

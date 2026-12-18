@@ -1,25 +1,4 @@
 #!/usr/bin/env python3
-"""Enforce the ARS v3.6.3 passport-reset-boundary co-location contract.
-
-Contract: any text file that mentions the env-flag token `ARS_PASSPORT_RESET`
-MUST also contain a reference to the protocol-doc stem `passport_as_reset_boundary`
-so a reader encountering the flag can trace it back to the authoritative spec at
-`academic-pipeline/references/passport_as_reset_boundary.md`.
-
-Also enforces: `pending_decision.options[]` must have unique `value` fields within
-each options array in YAML fenced blocks found in markdown files under the repo root.
-
-Exemptions:
-  - The protocol doc itself — identified by filename + parent-dir match
-    (`references/passport_as_reset_boundary.md`). More robust than path-suffix
-    match against `--root`: works whether the lint is invoked from repo root
-    or from a sub-tree.
-  - Binary / non-UTF-8 files — skipped silently to avoid false positives from
-    embedded bytes that happen to spell the flag token.
-
-Exit code: 0 clean, 1 on any violation (list of offending files printed to
-stderr). CLI: `--root <path>` (default `.`).
-"""
 from __future__ import annotations
 
 import argparse
@@ -34,11 +13,6 @@ PROTOCOL_TOKEN = "passport_as_reset_boundary"
 PROTOCOL_FILENAME = "passport_as_reset_boundary.md"
 PROTOCOL_PARENT_DIRNAME = "references"
 
-# Directories we never scan: VCS, caches, build output, local tooling scratch.
-# `.context` and `.codex-rounds` are hand-off / codex-review log scratch
-# (gitignored per repo .gitignore); files there routinely quote the
-# ARS_PASSPORT_RESET token from prior work without owing the protocol-doc
-# co-location.
 SKIP_DIRS = {
     ".git",
     "node_modules",
@@ -53,7 +27,6 @@ SKIP_DIRS = {
 
 
 def _is_under_skip_dir(path: Path, root: Path) -> bool:
-    """True if any path component between root and file is a skip-listed dir."""
     try:
         rel = path.relative_to(root)
     except ValueError:
@@ -62,7 +35,6 @@ def _is_under_skip_dir(path: Path, root: Path) -> bool:
 
 
 def _read_text_or_none(path: Path) -> str | None:
-    """Return file contents as UTF-8 text, or None if unreadable / non-text."""
     try:
         return path.read_text(encoding="utf-8")
     except (UnicodeDecodeError, OSError):
@@ -70,12 +42,10 @@ def _read_text_or_none(path: Path) -> str | None:
 
 
 def _is_protocol_doc(path: Path) -> bool:
-    """True if `path` IS the authoritative protocol reference doc."""
     return path.name == PROTOCOL_FILENAME and path.parent.name == PROTOCOL_PARENT_DIRNAME
 
 
 def scan(root: Path) -> list[str]:
-    """Walk `root` and return list of violation messages (empty if clean)."""
     violations: list[str] = []
     for path in sorted(root.rglob("*")):
         if not path.is_file():
@@ -88,7 +58,6 @@ def scan(root: Path) -> list[str]:
             continue
 
         if _is_protocol_doc(path):
-            # Protocol doc is exempt — it IS the reference.
             continue
 
         if PROTOCOL_TOKEN not in content:
@@ -101,9 +70,6 @@ def scan(root: Path) -> list[str]:
     return violations
 
 
-# Regex to extract fenced YAML blocks from markdown files.
-# Accepts `yaml`/`yml`, optional trailing whitespace after the fence,
-# and CRLF line endings (Windows-authored docs).
 _FENCED_YAML_RE = re.compile(
     r"```ya?ml[ \t]*\r?\n(.*?)\r?\n```",
     re.DOTALL,
@@ -111,11 +77,6 @@ _FENCED_YAML_RE = re.compile(
 
 
 def scan_duplicate_option_values(root: Path) -> list[str]:
-    """Walk `root` for markdown files; find YAML fenced blocks with pending_decision;
-    check each options array for duplicate `value` fields.
-
-    Returns a list of violation messages (empty if clean).
-    """
     violations: list[str] = []
     for path in sorted(root.rglob("*.md")):
         if not path.is_file():
@@ -136,7 +97,6 @@ def scan_duplicate_option_values(root: Path) -> list[str]:
             try:
                 data = yaml.safe_load(block_text)
             except yaml.YAMLError:
-                # Malformed YAML block: skip silently. Other lints cover schema validity.
                 continue
 
             if not isinstance(data, dict):

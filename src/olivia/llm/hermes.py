@@ -1,19 +1,3 @@
-"""Hermes-style tool calling — the Nous Research function-calling protocol.
-
-Instead of relying on a provider's native tool-use API, tools are described as
-JSON Schemas inside a ``<tools>`` block of the system prompt and the model
-emits calls as::
-
-    <tool_call>
-    {"name": "literature_search", "arguments": {"query": "spaced repetition"}}
-    </tool_call>
-
-Results are fed back inside ``<tool_response>`` blocks.  This makes the agent
-loop work identically on Claude, on local Ollama models with no tool-use
-training, and on anything in between — the same portability that makes the
-Hermes agent stack model-agnostic.  ``<think>...</think>`` blocks are treated
-as reasoning traces and stripped from user-facing answers.
-"""
 
 from __future__ import annotations
 
@@ -52,7 +36,6 @@ blocks. When you have enough information, answer directly WITHOUT any
 
 @dataclass
 class ToolCall:
-    """One parsed tool invocation."""
 
     name: str
     arguments: dict[str, Any] = field(default_factory=dict)
@@ -60,7 +43,6 @@ class ToolCall:
 
 @dataclass
 class AgentResult:
-    """Outcome of a HermesAgent run."""
 
     answer: str = ""
     reasoning: str = ""
@@ -113,7 +95,7 @@ def _balanced_json_span(s: str) -> str | None:
             depth -= 1
             if depth == 0:
                 return s[i : j + 1]
-    return None  # unbalanced — caller skips
+    return None
 
 
 def _strip_tool_call_blocks(text: str) -> str:
@@ -134,7 +116,6 @@ def _strip_tool_call_blocks(text: str) -> str:
 
 
 def render_tool_prompt(tools: list[Any]) -> str:
-    """Render the Hermes system-prompt section for a list of Tools."""
     schemas = [
         {"name": t.name, "description": t.description, "parameters": t.parameters} for t in tools
     ]
@@ -142,7 +123,6 @@ def render_tool_prompt(tools: list[Any]) -> str:
 
 
 def parse_tool_calls(text: str) -> list[ToolCall]:
-    """Extract every ``<tool_call>`` block; tolerate malformed JSON."""
     calls: list[ToolCall] = []
     for raw in _extract_tool_json_blocks(text):
         try:
@@ -161,7 +141,6 @@ def parse_tool_calls(text: str) -> list[ToolCall]:
 
 
 def strip_think(text: str) -> tuple[str, str]:
-    """Split text into (visible, reasoning-trace) parts."""
     thoughts = "\n".join(m.group(1).strip() for m in _THINK_RE.finditer(text))
     visible = _THINK_RE.sub("", text)
     visible = _strip_tool_call_blocks(visible).strip()
@@ -169,7 +148,6 @@ def strip_think(text: str) -> tuple[str, str]:
 
 
 def format_tool_response(name: str, result: Any) -> str:
-    """Wrap a tool result for feeding back to the model."""
     if not isinstance(result, str):
         try:
             result = json.dumps(result, ensure_ascii=False, default=str)
@@ -182,7 +160,6 @@ def format_tool_response(name: str, result: Any) -> str:
 
 
 class HermesAgent:
-    """A model-agnostic agent loop: complete → parse calls → execute → repeat."""
 
     def __init__(
         self,

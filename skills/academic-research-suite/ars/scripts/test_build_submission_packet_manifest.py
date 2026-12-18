@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Hermetic contract, replay, and adversarial tests for issue #667."""
 from __future__ import annotations
 
 import ast
@@ -213,7 +212,6 @@ def _reason_codes(manifest: dict[str, Any]) -> set[str]:
 def _synthetic_overlay_authority() -> tuple[
     dict[str, Any], dict[str, Any], dict[str, Any], dict[str, Any]
 ]:
-    """Add test-only certificate and exactly profiled waiver rows."""
     context = _context()
     registry = _registry()
     us_profile = next(
@@ -2418,8 +2416,6 @@ def test_renderer_neutralizes_markdown_active_inventory_path(
 
     markdown_it = pytest.importorskip("markdown_it")
     tokens = markdown_it.MarkdownIt().parse(rendered)
-    # link_open / image / html_inline nest under inline tokens' children;
-    # only html_block appears at the top level.
     flattened = [child for token in tokens for child in (token.children or [])]
     assert not any(
         token.type in {"link_open", "image", "html_inline", "html_block"}

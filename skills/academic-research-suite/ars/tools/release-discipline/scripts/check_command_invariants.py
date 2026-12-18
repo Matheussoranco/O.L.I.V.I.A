@@ -1,26 +1,10 @@
 #!/usr/bin/env python3
-"""Validate command-list invariants per a per-repo manifest TOML.
-
-A repo that packages a set of commands (one definition file per command,
-discovered by glob) often also maintains hand-written files that LIST those
-commands — announce scripts, launcher menus, docs. Those lists drift. This
-validator discovers the command inventory from the definition files and
-asserts every declared listing file is in lockstep: no missing entries, no
-stale extras, and (optionally) an accurate stated count. An optional
-version-lockstep section asserts a metadata file's version equals the newest
-CHANGELOG entry, reusing the release-doc-alignment scanner and extractor.
-
-Cross-repo agnostic per INVARIANT 12. Pure stdlib; deterministic; read-only.
-See docs/design/2026-07-03-command-invariants-spec.md (in the toolkit repo).
-"""
 
 from __future__ import annotations
 
 import sys
 from pathlib import Path
 
-# Ensure repo root is on sys.path so `scripts.*` is importable when the script
-# is invoked directly (e.g. python scripts/check_command_invariants.py).
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import argparse
@@ -45,13 +29,6 @@ from scripts._release_doc_alignment_schema import (
 )
 
 
-# Tokens are matched at a word-ish boundary: start of line or preceded by
-# whitespace, then a slash, then the command name. The possessive quantifier
-# (*+, Python 3.11+) plus the (?!/) lookahead rejects path-like tokens such as
-# absolute paths in prose without backtracking into a shorter false match.
-# Names containing dots need an explicit token_pattern; repos whose commands
-# share a distinctive prefix should declare a tighter pattern anyway, with
-# extra_whitelist for residual cases.
 _DEFAULT_TOKEN_PATTERN: str = r"(?:(?<=\s)|^)/(?P<name>[A-Za-z0-9][A-Za-z0-9_-]*+)(?!/)"
 
 _TOP_LEVEL_KEYS: tuple[str, ...] = ("command_glob", "announce", "version_lockstep")
@@ -71,14 +48,9 @@ _LOCKSTEP_KEYS: tuple[str, ...] = (
 
 
 def load_command_manifest(manifest_path: Path) -> dict[str, Any]:
-    """Load and validate the command-invariants manifest TOML.
-
-    Raises ManifestError with .kind set per the failure catalog in the spec.
-    """
     manifest_path = Path(manifest_path)
     data = _load_manifest_toml(manifest_path)
 
-    # Unknown keys (hard errors, INVARIANT 14) + container shapes.
     for key in data:
         if key not in _TOP_LEVEL_KEYS:
             raise ManifestError(
@@ -118,7 +90,6 @@ def load_command_manifest(manifest_path: Path) -> dict[str, Any]:
                 field=f"version_lockstep.{key}",
             )
 
-    # Scalar value types.
     _require_str(data.get("command_glob"), field="command_glob")
     for idx, entry in enumerate(announces):
         for key in ("path", "token_pattern", "region_pattern", "count_pattern"):
@@ -136,7 +107,6 @@ def load_command_manifest(manifest_path: Path) -> dict[str, Any]:
     for key in _LOCKSTEP_KEYS:
         _require_str((lockstep or {}).get(key), field=f"version_lockstep.{key}")
 
-    # Required fields.
     if "command_glob" not in data:
         raise ManifestError(
             kind="manifest_required_field_missing",
@@ -164,8 +134,6 @@ def load_command_manifest(manifest_path: Path) -> dict[str, Any]:
                     field=f"version_lockstep.{key}",
                 )
 
-    # Path + glob + pattern safety. Globs get the filesystem-free shape
-    # prongs only (a glob is not a single existing file).
     parent = manifest_path.parent
     _check_path_shape(data["command_glob"], field="command_glob")
     seen_paths: set[str] = set()
@@ -227,10 +195,6 @@ def load_command_manifest(manifest_path: Path) -> dict[str, Any]:
 
 
 def discover_commands(manifest_parent: Path, glob_pattern: str) -> list[str]:
-    """Return the sorted, deduplicated command names discovered by the glob.
-
-    A command's name is its definition file's stem.
-    """
     files = [p for p in manifest_parent.glob(glob_pattern) if p.is_file()]
     return sorted({p.stem for p in files})
 
@@ -250,7 +214,6 @@ def _check_announce(
     manifest_parent: Path,
     names: list[str],
 ) -> list[dict[str, Any]]:
-    """All checks for one [[announce]] entry."""
     path = entry["path"]
     try:
         text = _normalize((manifest_parent / path).read_text(encoding="utf-8"))
@@ -267,11 +230,6 @@ def _check_announce(
         entry.get("token_pattern") or _DEFAULT_TOKEN_PATTERN, re.MULTILINE
     )
 
-    # A region_pattern narrows the scan to each captured region and requires
-    # every discovered command in EVERY region: a file with several
-    # independently-maintained lists (e.g. a long and a short announce form)
-    # then cannot mask drift in one list with a hit in another, and text
-    # outside all regions (comments) stops counting as "listed".
     region_pattern = entry.get("region_pattern")
     if region_pattern is not None:
         regions = [
@@ -356,7 +314,6 @@ def _check_announce(
 def _check_version_lockstep(
     lockstep: dict[str, Any], *, manifest_parent: Path
 ) -> list[dict[str, Any]]:
-    """Newest CHANGELOG entry version must equal the metadata file's version."""
     changelog_path = lockstep["changelog_path"]
     pattern = re.compile(
         lockstep.get("changelog_entry_pattern") or _DEFAULT_CHANGELOG_PATTERN,
@@ -405,7 +362,6 @@ def _check_version_lockstep(
 
 
 def _sort_checks(checks: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    # Deterministic order, mirroring the release-doc validator (INVARIANT 18).
     return sorted(
         checks, key=lambda c: (c.get("file") or "", c["kind"], c.get("name") or "")
     )

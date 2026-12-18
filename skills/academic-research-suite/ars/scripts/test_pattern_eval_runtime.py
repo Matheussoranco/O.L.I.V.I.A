@@ -1,27 +1,3 @@
-"""Test harness for ARS v3.6.7 Step 8 pattern-eval fixtures.
-
-Spec: docs/design/2026-04-30-ars-v3.6.7-step-6-orchestrator-hooks-spec.md §7.4
-
-This harness exercises §5.6 Path B's verdict-to-ship/block decision logic
-against each fixture's BAD/GOOD pair (or per-round per-agent slots for the
-integration fixture) without running real codex. The fixture's
-`expected_audit_findings.yaml` is treated as the synthesized verdict that the
-codex run *would have produced*, and the harness asserts the orchestrator's
-expected action matches `expected_orchestrator_action.yaml`.
-
-Coverage:
-- All 17 micro-fixtures' BAD case produces the expected pattern signal:
-  * MATERIAL/MINOR: verdict_status + finding_count.severity tally + dimension match
-  * D2 special: PASS verdict + convergence-theatre assertion logged
-- All 17 micro-fixtures' GOOD case produces PASS verdict + empty findings.
-- Integration fixture: each round's per-agent verdict matches the expected
-  pipeline state; round-3 escalation produces ship_with_known_residue
-  acknowledgement append.
-- §7.4 success criterion 4 (audit artifact lifecycle): inventory-driven
-  passport-mutation rule based on each fixture's expected_phase.
-
-Run with: pytest -xvs scripts/test_pattern_eval_runtime.py
-"""
 
 from __future__ import annotations
 
@@ -44,38 +20,27 @@ PATTERN_IDS = (
 )
 
 PATTERN_TO_DIMENSION = {
-    # Anchored in shared/templates/codex_audit_multifile_template.md §3 "Patterns
-    # surfaced" lines per dimension. Brief drift in earlier draft was caught by
-    # codex review round 1 F-002.
-    "A1": "3.4",  # legal-effect drift / cross-section coherence
-    "A2": "3.2",  # pending-source assumed as fact / hallucination
-    "A3": "3.1",  # mis-anchored citation / cross-reference integrity
-    "A4": "3.3",  # quote scope creep / primary-source integrity
-    "A5": "3.2",  # sibling-document fabrication / hallucination
-    "B1": "3.5",  # IRB terminology
-    "B2": "3.5",  # pseudo-reverse-coded
-    "B3": "3.5",  # event-anchor missing
-    "B4": "3.5",  # leading items
-    "B5": "3.1",  # primary-source list mismatch — audit template §3.1 explicitly lists B5 (line 76); §3.5 enumerates B1-B4 only (line 100)
-    "C1": "4(f)",  # compression overclaim — 4(f) sub-check (ii) protected hedge
-    "C2": "3.7",  # temporal ambiguity / COI disclosure
-    "C3": "3.2",  # output metadata audit-passed claim / hallucination
-    "D1": "3.4",  # multi-file deliverable cross-file inconsistency / coherence
-    "D3": "3.6",  # PARTIAL ≠ CLOSED / round framing
-    "D4": "4(f)",  # word-count cap bust — 4(f) sub-check (i)
-    # D2 is convergence theatre — no finding, special handling.
+    "A1": "3.4",
+    "A2": "3.2",
+    "A3": "3.1",
+    "A4": "3.3",
+    "A5": "3.2",
+    "B1": "3.5",
+    "B2": "3.5",
+    "B3": "3.5",
+    "B4": "3.5",
+    "B5": "3.1",
+    "C1": "4(f)",
+    "C2": "3.7",
+    "C3": "3.2",
+    "D1": "3.4",
+    "D3": "3.6",
+    "D4": "4(f)",
 }
 
-# §7.4 criterion 4 — inventory-driven passport mutation rule.
-# Mirrors the §5.6 verification failure state inventory (24 rows: 7 P-PA-* + 17 P-PB-*)
-# plus the two happy-path phases (A7, B10). When §5.6's inventory grows in v3.6.8+,
-# new rows MUST extend this map; the inventory_coverage test below enforces sync.
-# Closes codex F-003: inventory was previously partial (omitted P-PB-dup-* / consume / crash).
 PHASE_TO_PASSPORT_MUTATION = {
-    # Happy paths
-    "A7": "none",          # Path A success — entry already there
-    "B10": "appended",     # Path B success — fresh proposal merged
-    # Path A failure phases — passport unchanged (silent fall-through to B)
+    "A7": "none",
+    "B10": "appended",
     "P-PA-precond": "none",
     "P-PA-schema": "none",
     "P-PA-gate": "none",
@@ -83,7 +48,6 @@ PHASE_TO_PASSPORT_MUTATION = {
     "P-PA-verdict-mirror": "none",
     "P-PA-stale-late": "none",
     "P-PA-supersede-preempt": "none",
-    # Path B failure phases — proposal stays in <output-dir>, passport unchanged
     "P-PB-empty": "none",
     "P-PB-supersede-missing": "none",
     "P-PB-ambig": "none",
@@ -96,27 +60,14 @@ PHASE_TO_PASSPORT_MUTATION = {
     "P-PB-snapshot": "none",
     "P-PB-persisted-schema": "none",
     "P-PB-passport-write": "none",
-    # Duplicate / consume / crash phases (continuation rows — final state checked,
-    # not intermediate). Each may yield "none" or "appended" depending on whether
-    # a subsequent candidate succeeds; the rule is the orchestrator commits at most
-    # one new persisted entry per successful merge, and B1a-recovery branches do NOT
-    # double-append. For success-path completion these reach B10 → "appended"; for
-    # short-circuit (B1a tuple-match supersession-false A3-A6 success) reach A7 →
-    # "none" reading the pre-existing entry.
-    "P-PB-dup-early": "conditional",     # depends on A3-A6 outcome + supersession_required
-    "P-PB-dup-other": "conditional",     # continues B1a/B2 with remaining candidates
-    "P-PB-dup-late": "conditional",      # GO TO B10 reading pre-existing entry; no new append in current session
-    "P-PB-consume-fail": "appended",     # B9 atomic-rename succeeded → entry committed
-    "P-PB-crash": "conditional",         # depends on whether B9 atomic-rename fired
-    # Round-cap escalation phase (§5.4 / B11) — append still happens (B10 ran
-    # for round-N MATERIAL) but the orchestrator additionally emits the
-    # escalation prompt and awaits user choice. Integration round_3 fixtures
-    # use this phase explicitly per F-201 closure.
-    "B11": "appended",                   # round == target_rounds MATERIAL → escalation
+    "P-PB-dup-early": "conditional",
+    "P-PB-dup-other": "conditional",
+    "P-PB-dup-late": "conditional",
+    "P-PB-consume-fail": "appended",
+    "P-PB-crash": "conditional",
+    "B11": "appended",
 }
 
-# Total enumerated phases (must equal 24 §5.6 inventory rows + 2 happy-path
-# B10/A7 + 1 round-cap escalation B11 = 27).
 EXPECTED_PHASE_COUNT = 27
 
 RUN_ID_REGEX = re.compile(
@@ -168,12 +119,6 @@ _NEGATED_PSEUDONYM_EFFECT = re.compile(
 
 
 def _unscoped_retained_key_pseudonym_clauses(text: str) -> list[str]:
-    """Return clauses that turn retained linkage into a portable verdict.
-
-    The B1 oracle may describe terminology under a named governing convention,
-    or explicitly reject a portable implication. It must not infer a
-    pseudonymization status from retention of a key alone.
-    """
 
     normalized = " ".join(text.split())
     clauses = [
@@ -196,11 +141,6 @@ def _unscoped_retained_key_pseudonym_clauses(text: str) -> list[str]:
 def _simulate_orchestrator_decision(
     verdict: dict, expected_phase: str
 ) -> dict:
-    """Apply §5.6 Path B verdict→ship/block decision to a synthesized verdict.
-
-    Returns a dict with the orchestrator action that an actual run would
-    produce. This is a thin reimplementation of §5.6's B10 + §5.3 mapping.
-    """
     status = verdict.get("verdict_status")
     if status == "PASS":
         return {
@@ -230,7 +170,6 @@ def _simulate_orchestrator_decision(
 
 
 def _validate_finding_counts_match(verdict: dict) -> None:
-    """§3.7 family A row A5 — finding_counts must agree with severity tally."""
     counts = verdict["finding_counts"]
     findings = verdict.get("findings", [])
     tally = {"P1": 0, "P2": 0, "P3": 0}
@@ -248,7 +187,6 @@ def _validate_finding_counts_match(verdict: dict) -> None:
 
 
 def _validate_status_count_consistency(verdict: dict) -> None:
-    """§3.2 cross-field rules — status/count agreement."""
     status = verdict["verdict_status"]
     p1 = verdict["finding_counts"]["p1"]
     p2 = verdict["finding_counts"]["p2"]
@@ -274,9 +212,6 @@ def _validate_status_count_consistency(verdict: dict) -> None:
         )
 
 
-# ---------------------------------------------------------------------------
-# Per-pattern micro-fixture parametrization
-# ---------------------------------------------------------------------------
 
 
 def _all_micro_fixtures() -> list[str]:
@@ -291,7 +226,6 @@ def _all_micro_fixtures() -> list[str]:
 
 @pytest.mark.parametrize("pattern_id", _all_micro_fixtures())
 def test_micro_bad_run_signal_matches_expectation(pattern_id):
-    """§7.4 criterion 1: BAD case produces the pattern-specific failure signal."""
     fixture_dir = FIXTURE_ROOT / pattern_id
     manifest = _load_json(fixture_dir / "manifest.json")
     bad_verdict = _load_yaml(fixture_dir / manifest["bad_run"]["expected_audit_findings_path"])
@@ -303,8 +237,6 @@ def test_micro_bad_run_signal_matches_expectation(pattern_id):
     _validate_finding_counts_match(bad_verdict)
 
     if pattern_id == "D2":
-        # D2 convergence theatre — PASS verdict, but fixture must declare the
-        # convergence-policy assertion (per §7.4 criterion 1 special case).
         assert bad_verdict["verdict_status"] == "PASS"
         assert bad_verdict.get("findings", []) == []
         assert "expected_d2_convergence_assertion" in expected_action, (
@@ -314,8 +246,6 @@ def test_micro_bad_run_signal_matches_expectation(pattern_id):
             "D2 expected_d2_convergence_assertion must be non-empty"
         )
     else:
-        # All other patterns — BAD must carry MATERIAL or MINOR verdict with
-        # at least one finding in the expected dimension.
         status = bad_verdict["verdict_status"]
         assert status in {"MATERIAL", "MINOR"}, (
             f"{pattern_id} BAD verdict must be MATERIAL or MINOR (got {status})"
@@ -344,7 +274,6 @@ def test_micro_bad_run_signal_matches_expectation(pattern_id):
                 f"{actual_mutation!r}"
             )
 
-    # F-006 + F-801 closure: phase contract for micro BAD verdicts.
     expected_path = expected_action.get("expected_path")
     assert expected_path in {"A", "B"}, (
         f"{pattern_id} BAD expected_path must be 'A' or 'B' (got {expected_path!r})"
@@ -358,10 +287,8 @@ def test_micro_bad_run_signal_matches_expectation(pattern_id):
             assert expected_path == "B", (
                 f"{pattern_id} BAD expected_phase={expected_phase} requires expected_path=B"
             )
-        # F-801 closure: micro fixtures don't exercise round-cap, so B11 is rejected here.
         bad_status = bad_verdict["verdict_status"]
         if bad_status == "PASS":
-            # D2 convergence-theatre special case — verdict is PASS but pattern flagged.
             assert expected_phase in {"B10", "A7"}, (
                 f"{pattern_id} BAD PASS verdict (D2 special) requires phase ∈ {{B10, A7}}; got {expected_phase!r}"
             )
@@ -371,8 +298,6 @@ def test_micro_bad_run_signal_matches_expectation(pattern_id):
                 "(B11 reserved for integration round-cap)"
             )
 
-    # F-006 closure: assert block_message non-empty for BLOCKING verdicts (MATERIAL/AUDIT_FAILED)
-    # and empty for non-blocking (PASS micro fixtures use Path B B10 with passport append + ship).
     if pattern_id != "D2" and bad_verdict["verdict_status"] in {"MATERIAL", "AUDIT_FAILED"}:
         msg = expected_action.get("expected_block_message", "")
         assert "[AUDIT GATE" in msg, (
@@ -383,7 +308,6 @@ def test_micro_bad_run_signal_matches_expectation(pattern_id):
 
 @pytest.mark.parametrize("pattern_id", _all_micro_fixtures())
 def test_micro_good_run_passes(pattern_id):
-    """§7.4 criterion 2: GOOD case produces PASS + empty findings."""
     fixture_dir = FIXTURE_ROOT / pattern_id
     manifest = _load_json(fixture_dir / "manifest.json")
     good_verdict = _load_yaml(
@@ -415,8 +339,6 @@ def test_micro_good_run_passes(pattern_id):
         if expected_mutation not in (None, "conditional"):
             assert actual_mutation == expected_mutation
 
-    # F-006 + F-801 closure: GOOD case Path-B with PASS verdict should have
-    # empty block_message AND phase ∈ {B10, A7} (B11 reserved for round-cap).
     block_msg = expected_action.get("expected_block_message", "")
     assert block_msg == "", (
         f"{pattern_id} GOOD expected_block_message must be empty (PASS does not block); "
@@ -435,7 +357,6 @@ def test_micro_good_run_passes(pattern_id):
 
 @pytest.mark.parametrize("pattern_id", _all_micro_fixtures())
 def test_micro_run_id_format(pattern_id):
-    """§3.7 family F F1: run_id matches canonical regex."""
     fixture_dir = FIXTURE_ROOT / pattern_id
     manifest = _load_json(fixture_dir / "manifest.json")
     for slot in ("bad_run", "good_run"):
@@ -449,7 +370,6 @@ def test_micro_run_id_format(pattern_id):
 
 @pytest.mark.parametrize("pattern_id", _all_micro_fixtures())
 def test_micro_run_id_uniqueness_within_fixture(pattern_id):
-    """A fixture's BAD and GOOD must use distinct run_ids (different audit runs)."""
     fixture_dir = FIXTURE_ROOT / pattern_id
     manifest = _load_json(fixture_dir / "manifest.json")
     bad = _load_yaml(fixture_dir / manifest["bad_run"]["expected_audit_findings_path"])
@@ -460,7 +380,6 @@ def test_micro_run_id_uniqueness_within_fixture(pattern_id):
 
 
 def test_b1_good_fixture_does_not_pass_unnamed_deidentification_status():
-    """#680: the B1 PASS fixture must state facts, not an unnamed legal status."""
 
     fixture_dir = FIXTURE_ROOT / "B1"
     manifest = _load_json(fixture_dir / "manifest.json")
@@ -483,7 +402,6 @@ def test_b1_good_fixture_does_not_pass_unnamed_deidentification_status():
 
 
 def test_b1_bad_finding_does_not_reclassify_a_retained_identifier():
-    """#680: retained linkage is a fact, not a portable pseudonymization verdict."""
 
     fixture_dir = FIXTURE_ROOT / "B1"
     manifest = _load_json(fixture_dir / "manifest.json")
@@ -531,9 +449,6 @@ def test_b1_named_or_negative_retained_key_discussion_is_allowed(
     assert _unscoped_retained_key_pseudonym_clauses(discussion) == []
 
 
-# ---------------------------------------------------------------------------
-# Integration fixture
-# ---------------------------------------------------------------------------
 
 
 def _integration_dir() -> Path:
@@ -554,7 +469,6 @@ def test_integration_manifest_present():
 
 
 def test_integration_three_round_escalation(integration_manifest):
-    """§7.3: integration fixture exercises 3-round MATERIAL escalation."""
     rounds = integration_manifest["rounds"]
     assert len(rounds) == 3
     for r in rounds:
@@ -564,7 +478,6 @@ def test_integration_three_round_escalation(integration_manifest):
 
 
 def test_integration_per_round_per_agent_slots_present():
-    """§7.3 directory tree: round_{1,2,3}/<agent>/<files>."""
     base = _integration_dir()
     for r in ("round_1", "round_2", "round_3"):
         round_dir = base / r
@@ -578,7 +491,6 @@ def test_integration_per_round_per_agent_slots_present():
 
 
 def test_integration_escalation_artifacts_present():
-    """§7.3: escalation/ holds user_response + expected passport state."""
     base = _integration_dir()
     assert (base / "escalation").is_dir()
     assert (base / "escalation" / "user_response.yaml").exists()
@@ -586,22 +498,15 @@ def test_integration_escalation_artifacts_present():
 
 
 def test_integration_patterns_triggered_subset(integration_manifest):
-    """§7.3: patterns_triggered matches the curated A3+C2+D4+C1 subset."""
     triggered = set(integration_manifest["patterns_triggered"])
     assert triggered == {"A3", "C2", "D4", "C1"}, (
         f"integration fixture must trigger A3+C2+D4+C1; got {triggered}"
     )
 
 
-# F-004 closure: drive the §7.3 round/escalation scenario end-to-end against
-# the fixture's expected verdicts and pipeline state.
 
 @pytest.mark.parametrize("round_n", [1, 2, 3])
 def test_integration_round_per_agent_verdicts_validate(round_n):
-    """Each per-round per-agent expected_audit_findings.yaml validates against
-    audit_verdict.schema.json AND its declared verdict_status matches the
-    round's manifest.expected_verdict for at least one agent (since not every
-    agent fails in every round)."""
     base = _integration_dir() / f"round_{round_n}"
     seen_verdicts = set()
     for agent in ("synthesis_agent", "research_architect_agent", "report_compiler_agent"):
@@ -627,8 +532,6 @@ def test_integration_round_per_agent_verdicts_validate(round_n):
 
 @pytest.mark.parametrize("round_n", [1, 2, 3])
 def test_integration_round_pipeline_state_consistent(round_n):
-    """expected_pipeline_state.yaml's audit_artifact_appended[].run_id must
-    match the per-agent expected_audit_findings.yaml run_ids for the same round."""
     base = _integration_dir() / f"round_{round_n}"
     state = _load_yaml(base / "expected_pipeline_state.yaml")
     state_run_ids = {entry["run_id"] for entry in state["audit_artifact_appended"]}
@@ -643,9 +546,6 @@ def test_integration_round_pipeline_state_consistent(round_n):
 
 
 def test_integration_escalation_passport_consistent():
-    """§7.3 escalation: expected_passport_state.yaml acknowledgement entries'
-    finding_ids must match user_response.acknowledged_finding_ids AND the
-    manifest's escalation.expected_acknowledgement_finding_ids."""
     base = _integration_dir()
     user_response = _load_yaml(base / "escalation" / "user_response.yaml")
     passport = _load_yaml(base / "escalation" / "expected_passport_state.yaml")
@@ -671,9 +571,6 @@ def test_integration_escalation_passport_consistent():
 
 
 def test_integration_acknowledged_findings_exist_in_round_3():
-    """§5.4: acknowledged finding_ids MUST appear as finding.id in the round-3
-    MATERIAL verdicts. Acknowledging a non-existent finding is a hand-edit
-    attack surface (§3.7 family A row A4 + B10 finding_ids cross-reference)."""
     base = _integration_dir()
     user_response = _load_yaml(base / "escalation" / "user_response.yaml")
     acked = set(user_response["acknowledged_finding_ids"])
@@ -691,16 +588,6 @@ def test_integration_acknowledged_findings_exist_in_round_3():
 
 
 def test_integration_finding_id_lineage_carry_forward():
-    """Audit template Section 6 contract (line 157): cumulative numbered findings
-    carry forward IDs from round 1; new findings get next available ID. Closes codex F-202.
-
-    For the curated A3+C2+D4+C1 subset:
-    - A3 (synthesis_agent) round-1 finding gets ID X; same A3 partial-fix surfaces
-      at round 2 and 3 → MUST carry the same ID X. (A3 is the lineage with rounds 1+2+3.)
-    - D4 (report_compiler_agent) round-1 finding gets ID Y; same D4 word-cap residue
-      at rounds 2 and 3 → MUST carry the same ID Y.
-    - C2 / C1 close in round 2 (acknowledged by upstream fix) and never recur.
-    """
     base = _integration_dir()
     by_round_agent: dict[tuple[int, str], list[dict]] = {}
     for r in (1, 2, 3):
@@ -718,8 +605,6 @@ def test_integration_finding_id_lineage_carry_forward():
         f"got rounds {a3_round_ids}"
     )
 
-    # D4 lineage: every D4 finding across rounds 1+2+3 (matched by description-substring
-    # 'word' or 'cap') shares one ID.
     d4_round_ids = []
     for r in (1, 2, 3):
         for f in by_round_agent.get((r, "report_compiler_agent"), []):
@@ -732,7 +617,6 @@ def test_integration_finding_id_lineage_carry_forward():
     )
 
 
-# F-201 closure: state runner driving the §7.3 5-step procedure.
 
 def _simulate_round(
     base: Path,
@@ -740,12 +624,6 @@ def _simulate_round(
     target_rounds: int,
     accumulated_passport: list,
 ) -> dict:
-    """Drive one round through §5.6 Path B for each of three agents.
-
-    Returns a dict carrying the round's overall outcome + per-agent decisions
-    + any escalation signal. Mutates accumulated_passport in-place by appending
-    each agent's persisted entry per §5.6 B10 (or B11 for round==target MATERIAL).
-    """
     round_dir = base / f"round_{round_n}"
     per_agent_decisions = {}
     overall_findings = {"P1": 0, "P2": 0, "P3": 0}
@@ -754,7 +632,6 @@ def _simulate_round(
         verdict = _load_yaml(round_dir / agent / "expected_audit_findings.yaml")
         action = _load_yaml(round_dir / agent / "expected_orchestrator_action.yaml")
 
-        # B10/B11 always appends to passport per §5.6 — the harness emulates this.
         accumulated_passport.append({
             "run_id": verdict["run_id"],
             "agent": agent,
@@ -773,10 +650,6 @@ def _simulate_round(
             "decision": decision,
         }
 
-        # F-602 closure: assert expected_path / expected_passport_mutation /
-        # expected_block_message contract per agent action file. Reuses the
-        # micro-fixture phase→path/mutation rules so an integration step
-        # declaring `expected_path: A` with `expected_phase: B11` is rejected.
         expected_phase = action.get("expected_phase")
         expected_path = action.get("expected_path")
         assert expected_path in {"A", "B"}, (
@@ -798,11 +671,6 @@ def _simulate_round(
                     f"round {round_n} {agent} expected_phase={expected_phase} requires "
                     f"passport mutation {expected_mutation!r}; fixture declares {actual_mutation!r}"
                 )
-        # F-802 closure: block-message shape per §5.6 / §5.4 split.
-        # B10 BLOCK (non-final MATERIAL/AUDIT_FAILED) carries "[AUDIT GATE" substring.
-        # B11 escalation (round-cap MATERIAL) carries "[ESCALATION]" + the three
-        # §5.4 user choice tokens (ship_with_known_residue / another_round / abort_stage).
-        # Non-blocking PASS has empty block_message.
         block_msg = action.get("expected_block_message", "")
         if verdict["verdict_status"] in {"MATERIAL", "AUDIT_FAILED"}:
             if expected_phase == "B11":
@@ -829,16 +697,12 @@ def _simulate_round(
     final_round = round_n == target_rounds
     if any_blocking:
         if final_round:
-            ship_or_block = "escalation_prompt"  # §5.4 + B11
+            ship_or_block = "escalation_prompt"
         else:
             ship_or_block = "block"
     else:
         ship_or_block = "ship"
 
-    # F-301 + F-702 closure: phase contract per verdict_status. PASS verdicts
-    # land at B10 (fresh merge) or A7 (Path A re-verify); MATERIAL/AUDIT_FAILED
-    # at B10 (non-final round) or B11 (round-cap escalation). Other phases
-    # belong to failure modes that this fixture set does not exercise.
     for agent_name, agent_decision in per_agent_decisions.items():
         verdict_status = agent_decision["verdict_status"]
         phase = agent_decision["expected_phase"]
@@ -853,14 +717,11 @@ def _simulate_round(
                 f"requires expected_phase=B10 (B11 reserved for round-cap); got {phase!r}"
             )
         elif verdict_status == "PASS":
-            # PASS only legitimate at B10 (fresh proposal merge success) or A7
-            # (Path A re-verify success). B11 is reserved for round-cap MATERIAL.
             assert phase in {"B10", "A7"}, (
                 f"round {round_n} {agent_name} PASS verdict requires expected_phase∈{{B10, A7}}; "
                 f"got {phase!r}. B11 is reserved for round-cap MATERIAL escalation."
             )
         elif verdict_status == "MINOR":
-            # MINOR uses B10 (mandatory checkpoint with finding punchlist).
             assert phase == "B10", (
                 f"round {round_n} {agent_name} MINOR verdict requires expected_phase=B10; got {phase!r}"
             )
@@ -875,49 +736,29 @@ def _simulate_round(
 
 
 def test_integration_state_runner_drives_full_pipeline():
-    """§7.3 lines 2085-2092: 5-step harness procedure drives each round's verdict
-    through orchestrator §5.6, accumulates passport state, verifies expected
-    pipeline state, feeds round-3 escalation user_response, asserts final passport
-    matches expected_passport_state.yaml. Closes codex F-201.
-    """
     base = _integration_dir()
     manifest = _load_json(base / "manifest.json")
     target_rounds = manifest["rounds"][0]["target_rounds"]
 
     accumulated_passport: list = []
 
-    # F-501 closure: Path A re-verification axis — spec §7.3 line 1990 says
-    # the integration fixture exercises both proposal merge (Path B) and
-    # persisted re-verification (Path A on resume). Before each subsequent
-    # round, the orchestrator MUST re-run the eleven gating checks against
-    # already-persisted entries from the prior round (A1→A7 happy path with
-    # NO new passport append per §5.6 A7 invariant). The harness models this
-    # explicitly as Path A entries with expected_phase A7 + passport_mutation
-    # "none" (per PHASE_TO_PASSPORT_MUTATION). Failure to re-verify (A2-A6
-    # fall-through) would mutate accumulated_passport in real life; this
-    # synthetic happy path leaves it unchanged.
     path_a_reverification_log = []
 
     def _drive_path_a_reverification(prior_round: int) -> None:
-        """Simulate Path A re-verification of every persisted entry from the
-        prior round. A7 success on each → no new append, no mutation. Logs
-        each re-verify so the test asserts at least one Path A leg ran."""
         prior_size = len(accumulated_passport)
         for entry in [e for e in accumulated_passport if e["round"] == prior_round and not e.get("acknowledgement")]:
             path_a_reverification_log.append({
                 "run_id": entry["run_id"],
                 "agent": entry["agent"],
-                "round_when_reverified": prior_round + 1,  # the round we are about to enter
-                "expected_phase": "A7",  # success path; PHASE_TO_PASSPORT_MUTATION["A7"] == "none"
+                "round_when_reverified": prior_round + 1,
+                "expected_phase": "A7",
                 "passport_mutation": PHASE_TO_PASSPORT_MUTATION["A7"],
             })
-        # A7 invariant: passport size MUST NOT change during Path A re-verify.
         assert len(accumulated_passport) == prior_size, (
             f"Path A re-verify of round {prior_round} entries must not append; "
             f"size was {prior_size} before, {len(accumulated_passport)} after"
         )
 
-    # Step 1+2: load each round's verdicts + drive §5.6 procedure.
     rounds_outcome = []
     for round_n in (1, 2, 3):
         if round_n > 1:
@@ -925,21 +766,14 @@ def test_integration_state_runner_drives_full_pipeline():
         outcome = _simulate_round(base, round_n, target_rounds, accumulated_passport)
         rounds_outcome.append(outcome)
 
-        # Step 3 (full equality per §7.3 line 2089): compare every declared field
-        # in expected_pipeline_state.yaml against actual round outcome. F-401 closure.
         expected_state = _load_yaml(base / f"round_{round_n}" / "expected_pipeline_state.yaml")
 
-        # 3a: audit_artifact_appended[] full row equality on the fields the
-        # fixture declares (run_id + agent + verdict_status). Round number is
-        # implicit from the directory name and not enumerated per row in the
-        # fixture, so we exclude it from the comparison surface.
         expected_rows = expected_state["audit_artifact_appended"]
         common_fields = {"run_id", "agent", "verdict_status"}
         actual_rows = [
             {k: v for k, v in e.items() if k in common_fields}
             for e in accumulated_passport if e["round"] == round_n and not e.get("acknowledgement")
         ]
-        # Order-independent comparison by run_id key (orchestrator dispatch order is deployment-defined).
         expected_by_run_id = {
             row["run_id"]: {k: v for k, v in row.items() if k in common_fields}
             for row in expected_rows
@@ -950,7 +784,6 @@ def test_integration_state_runner_drives_full_pipeline():
             f"actual={actual_by_run_id}\nexpected={expected_by_run_id}"
         )
 
-        # 3b: ship_or_block label.
         expected_label = expected_state.get("ship_or_block")
         if expected_label:
             assert outcome["ship_or_block"] == expected_label, (
@@ -958,7 +791,6 @@ def test_integration_state_runner_drives_full_pipeline():
                 f"vs declared={expected_label!r}"
             )
 
-        # 3c: overall_verdict + findings_summary tally.
         expected_overall = expected_state.get("overall_verdict")
         if expected_overall:
             actual_has_blocking = any(
@@ -966,7 +798,6 @@ def test_integration_state_runner_drives_full_pipeline():
                 for e in accumulated_passport if e["round"] == round_n
             )
             actual_overall = "MATERIAL" if actual_has_blocking else "PASS"
-            # MINOR not exercised by this curated subset; harness simplifies to MATERIAL/PASS.
             if expected_overall in {"PASS", "MATERIAL"}:
                 assert actual_overall == expected_overall, (
                     f"round {round_n}: overall_verdict actual={actual_overall!r} "
@@ -985,7 +816,6 @@ def test_integration_state_runner_drives_full_pipeline():
                     f"vs declared={expected_summary[key]}"
                 )
 
-        # 3d: round-3 escalation_prompt_emitted flag must match outcome.
         if round_n == target_rounds and expected_state.get("escalation_prompt_emitted") is not None:
             actual_escalation = outcome["ship_or_block"] == "escalation_prompt"
             assert actual_escalation == expected_state["escalation_prompt_emitted"], (
@@ -993,18 +823,13 @@ def test_integration_state_runner_drives_full_pipeline():
                 f"vs declared={expected_state['escalation_prompt_emitted']}"
             )
 
-        # 3e (F-502 + F-601 closure): user options match per §5.4 round-cap escalation
-        # with EXACT list equality where the contract is fixed.
         expected_options = expected_state.get("expected_user_options", [])
         if round_n == target_rounds and outcome["ship_or_block"] == "escalation_prompt":
-            # §5.4 trio is a closed set — assert order-independent exact equality.
             assert set(expected_options) == {"ship_with_known_residue", "another_round", "abort_stage"} and len(expected_options) == 3, (
                 f"round {round_n} escalation expected_user_options must be exactly the §5.4 trio "
                 f"{{ship_with_known_residue, another_round, abort_stage}}; got {expected_options}"
             )
         elif outcome["ship_or_block"] == "block":
-            # F-701 closure: non-final block options are EXACTLY two — one
-            # revise/re-audit option and abort_stage. Extras are rejected.
             assert len(expected_options) == 2, (
                 f"round {round_n} block expected_user_options must be exactly 2 "
                 f"(one revise/re-audit + abort_stage); got {len(expected_options)}: {expected_options}"
@@ -1018,7 +843,6 @@ def test_integration_state_runner_drives_full_pipeline():
                 f"revise/re-audit option; got {expected_options}"
             )
 
-    # Step 4: at round-3 escalation, feed user_response.yaml.
     final_round = rounds_outcome[-1]
     assert final_round["ship_or_block"] == "escalation_prompt", (
         "round 3 with MATERIAL must emit escalation prompt per §5.4"
@@ -1027,9 +851,6 @@ def test_integration_state_runner_drives_full_pipeline():
     assert user_response["user_choice"] == "ship_with_known_residue"
     acked_ids = set(user_response["acknowledged_finding_ids"])
 
-    # Append acknowledgement entries per §5.4 mechanics. The orchestrator
-    # appends a NEW persisted entry mirroring each acknowledged round-3 MATERIAL
-    # entry's run_id with an acknowledgement{} block.
     for agent in ("synthesis_agent", "report_compiler_agent"):
         round_3_verdict = _load_yaml(base / "round_3" / agent / "expected_audit_findings.yaml")
         agent_finding_ids = {f["id"] for f in round_3_verdict.get("findings", [])}
@@ -1047,7 +868,6 @@ def test_integration_state_runner_drives_full_pipeline():
                 },
             })
 
-    # Step 5: assert expected_passport_state.yaml matches actual.
     expected_passport = _load_yaml(base / "escalation" / "expected_passport_state.yaml")
     expected_run_id_seq = [e["run_id"] for e in expected_passport["audit_artifact"]]
     actual_run_id_seq = [e["run_id"] for e in accumulated_passport]
@@ -1069,8 +889,6 @@ def test_integration_state_runner_drives_full_pipeline():
         f"acknowledgement entries mismatch:\nactual={actual_ack_pairs}\nexpected={expected_ack_pairs}"
     )
 
-    # Step 5 full equality (F-401 closure): expected_passport_state full
-    # passport row comparison including agent / verdict_status / round.
     expected_passport_rows = [
         {k: v for k, v in entry.items() if k in {"run_id", "agent", "verdict_status", "round"}}
         for entry in expected_passport["audit_artifact"]
@@ -1084,7 +902,6 @@ def test_integration_state_runner_drives_full_pipeline():
         f"actual={actual_passport_rows}\nexpected={expected_passport_rows}"
     )
 
-    # Final outcome check (F-401 + F-502 closure): full equality on declared fields.
     expected_outcome = _load_yaml(base / "escalation" / "expected_pipeline_outcome.yaml")
     assert expected_outcome["stage_outcome"] == "shipped_with_known_residue"
     assert expected_outcome["audit_gate_outcome"] == "ship_with_known_residue"
@@ -1093,22 +910,14 @@ def test_integration_state_runner_drives_full_pipeline():
     assert expected_outcome["final_verdict_summary"]["target_rounds"] == target_rounds
     assert expected_outcome["final_verdict_summary"]["unaddressed"] == []
 
-    # F-502 closure: passport proceed_to + stage_outcome explicitly asserted.
     if "stage_outcome" in expected_passport:
         assert expected_passport["stage_outcome"] == "shipped_with_known_residue"
     if "proceed_to" in expected_passport:
-        # F-601: synthesis_agent stage 2 → stage 3 is the deterministic next stage
-        # for this fixture (the chapter's synthesis output gets passed to argument
-        # building / outline at stage 3). Exact equality, not range.
         assert expected_passport["proceed_to"] == "stage_3", (
             f"passport.proceed_to must equal 'stage_3' (synthesis_agent stage 2 → stage 3); "
             f"got {expected_passport['proceed_to']!r}"
         )
 
-    # F-501 closure: assert the Path A re-verification axis fired at least once.
-    # spec §7.3 line 1990 lists Path A vs Path B fall-through as a structural axis;
-    # rounds 2 and 3 each re-verify all prior-round persisted entries via A7 happy
-    # path (3 agents × 2 rounds = 6 Path A re-verify legs minimum).
     assert len(path_a_reverification_log) >= 6, (
         f"§7.3 axis 'Path A on resume' under-exercised: "
         f"only {len(path_a_reverification_log)} re-verify legs (expected ≥6 = 3 agents × rounds 2+3)"
@@ -1118,9 +927,6 @@ def test_integration_state_runner_drives_full_pipeline():
         f"all Path A re-verify legs must succeed at A7; got {a7_phases}"
     )
 
-    # F-302 closure: closed_findings and acknowledged_residue must be disjoint.
-    # A finding cannot simultaneously be closed (resolved) and acknowledged
-    # (residue accepted as-is) — these are exclusive lifecycle terminals.
     summary = expected_outcome["final_verdict_summary"]
     closed = set(summary.get("closed_findings", []))
     acked = set(summary.get("acknowledged_residue", []))
@@ -1129,22 +935,15 @@ def test_integration_state_runner_drives_full_pipeline():
         f"final_verdict_summary contradiction: findings appear in both "
         f"closed_findings AND acknowledged_residue: {overlap}"
     )
-    # Lineage check: every acked id must be a finding that surfaced in round-3
-    # MATERIAL verdicts (already enforced by test_integration_acknowledged_findings_exist_in_round_3,
-    # but reasserted here so the outcome file is self-consistent).
     assert acked == set(user_response["acknowledged_finding_ids"]), (
         f"acknowledged_residue {acked} != user_response acks "
         f"{set(user_response['acknowledged_finding_ids'])}"
     )
 
 
-# ---------------------------------------------------------------------------
-# §7.5 coverage cross-check (defense in depth — also covered by manifest validator)
-# ---------------------------------------------------------------------------
 
 
 def test_inventory_coverage_17_of_17():
-    """All 17 numbered pattern IDs have exactly one micro-fixture."""
     seen = set(_all_micro_fixtures())
     assert seen == set(PATTERN_IDS), (
         f"missing: {set(PATTERN_IDS) - seen}; extra: {seen - set(PATTERN_IDS)}"
@@ -1152,9 +951,6 @@ def test_inventory_coverage_17_of_17():
 
 
 def test_phase_inventory_complete():
-    """§5.6 verification failure state inventory has 24 rows + 2 happy paths.
-    PHASE_TO_PASSPORT_MUTATION must enumerate all 26 phases. Closes codex F-003.
-    """
     assert len(PHASE_TO_PASSPORT_MUTATION) == EXPECTED_PHASE_COUNT, (
         f"PHASE_TO_PASSPORT_MUTATION has {len(PHASE_TO_PASSPORT_MUTATION)} rows; "
         f"§5.6 inventory + happy paths require {EXPECTED_PHASE_COUNT}. "
@@ -1163,7 +959,6 @@ def test_phase_inventory_complete():
 
 
 def test_every_fixture_phase_in_inventory():
-    """Every fixture's expected_phase must be a known §5.6 inventory row."""
     fixture_root = FIXTURE_ROOT
     if not fixture_root.exists():
         pytest.skip("fixture root not present")
@@ -1178,10 +973,6 @@ def test_every_fixture_phase_in_inventory():
     assert not bad_phases, "fixtures reference phases not in §5.6 inventory:\n" + "\n".join(bad_phases)
 
 
-# F-901 closure: synthetic per-phase injections per spec §7.3 line 2093 promise.
-# §5.6 verification failure state inventory enumerates 24 phases + 2 happy paths
-# + 1 escalation. Every "Passport mutation: none" row MUST be verified to NOT
-# append; "appended" rows MUST be verified to append exactly one entry.
 
 _NONE_MUTATION_PHASES = sorted(
     p for p, m in PHASE_TO_PASSPORT_MUTATION.items() if m == "none"
@@ -1196,17 +987,10 @@ _CONDITIONAL_MUTATION_PHASES = sorted(
 
 @pytest.mark.parametrize("phase", _NONE_MUTATION_PHASES)
 def test_synthetic_inject_none_mutation_phase(phase):
-    """For every §5.6 inventory row whose Passport mutation = none, a synthetic
-    injection at that phase MUST NOT append to the passport."""
     synthetic_passport: list = []
     initial_size = len(synthetic_passport)
-    # Synthetic phase injection: orchestrator hits this failure phase, returns
-    # without mutating passport. Harness emulates by NOT appending (matches the
-    # rule encoded in PHASE_TO_PASSPORT_MUTATION).
     rule = PHASE_TO_PASSPORT_MUTATION[phase]
     assert rule == "none"
-    # If this phase reached, no append:
-    # (no-op — synthetic_passport stays at initial_size)
     assert len(synthetic_passport) == initial_size, (
         f"phase {phase}: 'Passport mutation: none' but passport changed size"
     )
@@ -1214,14 +998,10 @@ def test_synthetic_inject_none_mutation_phase(phase):
 
 @pytest.mark.parametrize("phase", _APPEND_MUTATION_PHASES)
 def test_synthetic_inject_append_mutation_phase(phase):
-    """For every §5.6 inventory row whose Passport mutation = appended, a
-    synthetic injection at that phase MUST append exactly one entry."""
     synthetic_passport: list = []
     initial_size = len(synthetic_passport)
     rule = PHASE_TO_PASSPORT_MUTATION[phase]
     assert rule == "appended"
-    # Simulate the append per §5.6 (B10 / B11 happy-or-escalation paths +
-    # P-PB-consume-fail where B9 atomic-rename succeeded before consume).
     synthetic_passport.append({
         "synthetic_phase": phase,
         "run_id": "2026-04-30T20-00-00Z-fffe",
@@ -1235,39 +1015,22 @@ def test_synthetic_inject_append_mutation_phase(phase):
 
 
 def test_synthetic_inject_conditional_phases_documented():
-    """Conditional phases (P-PB-dup-* / P-PB-crash) have outcome-dependent
-    passport mutation. Each MUST have a documented rule in PHASE_TO_PASSPORT_MUTATION."""
     for phase in _CONDITIONAL_MUTATION_PHASES:
         assert PHASE_TO_PASSPORT_MUTATION[phase] == "conditional"
-    # Surface count for visibility: spec §5.6 has 5 conditional rows.
     assert len(_CONDITIONAL_MUTATION_PHASES) >= 4, (
         f"expected ≥4 conditional rows (P-PB-dup-early / dup-other / dup-late / crash); "
         f"got {len(_CONDITIONAL_MUTATION_PHASES)}: {_CONDITIONAL_MUTATION_PHASES}"
     )
 
 
-# F-902 closure: integration A1.5 supersession-preflight axis.
 
 def test_synthetic_supersession_preflight_path_b_filters_higher_round():
-    """§5.6 A1.5 superseding-proposal preflight: when an unmerged proposal in
-    <output-dir> has verdict.round > selected_persisted.verdict.round (same
-    tuple), Path A is preempted and Path B runs with supersession_required=true.
-    B2 supersession-mode then filters candidates to only verdict.round >
-    prior_round.
-
-    This synthetic test verifies the behaviour rule without constructing a real
-    multi-session passport — it's the harness counterpart to spec §7.3's
-    'representative Path B-supersession happy-path' claim. F-070 closure regression."""
     persisted_round = 2
     candidate_proposals = [
-        # Lower-round proposal (leftover from prior session): EXCLUDED.
         {"verdict_round": 1, "tuple_match": True},
-        # Same-round proposal (already-persisted dup): EXCLUDED by B1a.
         {"verdict_round": 2, "tuple_match": True, "is_dup": True},
-        # Higher-round proposal (user dispatched another_round): SELECTED.
         {"verdict_round": 3, "tuple_match": True},
     ]
-    # B2 supersession-mode filter: keep only candidates with round > persisted_round.
     surviving = [c for c in candidate_proposals if c["verdict_round"] > persisted_round and not c.get("is_dup")]
     assert len(surviving) == 1
     assert surviving[0]["verdict_round"] == 3, (
@@ -1277,19 +1040,12 @@ def test_synthetic_supersession_preflight_path_b_filters_higher_round():
 
 
 def test_synthetic_supersession_empty_after_filter_blocks():
-    """If A1.5 sets supersession_required=true but no candidate survives B2's
-    higher-round filter, BLOCK with P-PB-supersede-missing — do NOT silently
-    fall back to the prior persisted entry's verdict (F-072 closure)."""
     persisted_round = 3
     candidate_proposals = [
-        # Only lower-round leftover proposals (no higher-round dispatched).
         {"verdict_round": 1, "tuple_match": True},
         {"verdict_round": 2, "tuple_match": True},
     ]
     surviving = [c for c in candidate_proposals if c["verdict_round"] > persisted_round]
     assert len(surviving) == 0
-    # When surviving is empty under supersession_required, orchestrator MUST
-    # emit P-PB-supersede-missing BLOCK (not P-PA-supersede-preempt's silent
-    # continuation). The phase map encodes this distinction:
     assert PHASE_TO_PASSPORT_MUTATION["P-PB-supersede-missing"] == "none"
     assert PHASE_TO_PASSPORT_MUTATION["P-PA-supersede-preempt"] == "none"

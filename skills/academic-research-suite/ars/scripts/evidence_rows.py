@@ -1,17 +1,4 @@
 #!/usr/bin/env python3
-"""Build, validate, page, and inertly render ARS shared evidence rows.
-
-The module is deliberately standard-library-only and hermetic.  Builders may
-inspect only the ``session_source_or_none`` string explicitly supplied by their
-caller.  Validators optionally replay against that same explicit string.
-Renderers require an explicit in-memory source map to replay source-bound rows;
-they never retrieve, re-extract, invoke a model, consult a cache, follow a row
-pointer, or read/write the human-read ledger.  Integrity validation checks that
-the persisted encoded and decoded anchors agree but never alters provenance.
-
-CLI exit codes: 0 success, 1 contract/data failure, 2 named-input or argparse
-usage failure.
-"""
 
 from __future__ import annotations
 
@@ -123,11 +110,11 @@ _HEX = frozenset("0123456789abcdefABCDEF")
 
 
 class EvidenceRowError(ValueError):
-    """A shared evidence row violates the closed #656 contract."""
+    pass
 
 
 class EvidenceRowInputError(EvidenceRowError):
-    """A named CLI input could not be read or parsed as strict JSON."""
+    pass
 
 
 def _fail(path: str, message: str) -> None:
@@ -248,11 +235,6 @@ def _hash_text(value: str, path: str = "text") -> str:
 
 
 def strict_percent_decode(value: str) -> str:
-    """Decode RFC-3986 percent escapes exactly once using strict UTF-8.
-
-    ``+`` remains a literal plus.  A decoded ``%HH`` sequence is deliberately
-    left as text, so ``%2520`` becomes ``%20`` rather than a space.
-    """
 
     _string(value, "value", maximum=12000)
     index = 0
@@ -470,7 +452,6 @@ def _template(row: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def _advisory_template(row: Mapping[str, Any]) -> dict[str, Any]:
-    """Normalize caller-supplied metadata for one #681 evidence row."""
 
     if not isinstance(row, Mapping):
         _fail("row", "must be a mapping")
@@ -667,11 +648,6 @@ def build_advisory(
     cached_row: Mapping[str, Any] | None = None,
     captured_at: str | None = None,
 ) -> dict[str, Any]:
-    """Build one closed #681 row from explicit evaluator metadata and source text.
-
-    This function verifies provenance only.  It never infers a coverage status,
-    invokes an evaluator, opens a source path, or performs retrieval.
-    """
 
     output = _advisory_template(row)
     if output["source"]["source_artifact_size_bytes"] > 64 * 1024 * 1024:
@@ -752,13 +728,6 @@ def build(
     failure_state: str | None = None,
     cached_row: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Build one closed evidence row from metadata and explicit session text.
-
-    ``failure_state`` accepts only an explicit empty state.  Positive states and
-    ``unconfirmed_anchor`` are derived, never caller-asserted.  ``cached_row`` is
-    an optional previously built whole row; a matching source-bound cache key
-    replays its excerpt block and original timestamp.
-    """
 
     output = _template(row)
     kind = output["anchor"]["kind"]
@@ -774,8 +743,6 @@ def build(
 
     if failure_state is not None:
         failure_state = _enum(failure_state, "failure_state", FAILURE_STATES)
-        # A current explicit failure always wins.  Do not even inspect a cached
-        # success: stale evidence must not overwrite access/retrieval reality.
         if extracted_text is not None:
             _fail("extracted_text", "cannot be combined with failure_state")
         if failure_state == "anchorless" and kind != "none":
@@ -819,7 +786,7 @@ def build(
                 prospective_state = "agent_extracted"
             else:
                 prospective_state = "not_checked"
-        else:  # Defensive totality; paragraph/none returned above.
+        else:
             _fail("anchor.kind", f"unsupported builder state for {kind}")
 
         cached: dict[str, Any] | None = None
@@ -852,9 +819,6 @@ def build(
                 if cached["cache"]["key_sha256"] != expected_key:
                     cached = None
         if cached is not None:
-            # Match first, then replay against the exact current source.  This
-            # catches a forged span/excerpt even if an attacker recomputed the
-            # row digest and cache key around it.
             try:
                 cached = validate(cached, session_source_or_none)
             except EvidenceRowError:
@@ -915,7 +879,6 @@ def build(
 
 
 def _validate_v1_0(row: Mapping[str, Any], session_source_or_none: str | None = None) -> dict[str, Any]:
-    """Return a deep-copied validated row; optionally replay source binding."""
 
     if not isinstance(row, Mapping):
         _fail("row", "must be a mapping")
@@ -1082,7 +1045,6 @@ def _validate_v1_0(row: Mapping[str, Any], session_source_or_none: str | None = 
 def _validate_v1_1(
     row: Mapping[str, Any], session_source_or_none: str | None = None
 ) -> dict[str, Any]:
-    """Validate an evidence-row/1.1 carrier and optionally replay held content."""
 
     if not isinstance(row, Mapping):
         _fail("row", "must be a mapping")
@@ -1306,7 +1268,6 @@ def _validate_v1_1(
 def validate(
     row: Mapping[str, Any], session_source_or_none: str | None = None
 ) -> dict[str, Any]:
-    """Validate evidence-row/1.0 or evidence-row/1.1 without version coercion."""
 
     if not isinstance(row, Mapping):
         _fail("row", "must be a mapping")
@@ -1326,12 +1287,6 @@ def paginate(
     page: int = 1,
     page_size: int = DEFAULT_PAGE_SIZE,
 ) -> dict[str, Any]:
-    """Validate and return one deterministic, document-order page.
-
-    Persistence is never capped or truncated.  A render call can expose at most
-    25 rows, so even a 1001-row report remains accessible page by page without a
-    resource-unbounded ``--all`` path.
-    """
 
     if isinstance(rows, (str, bytes, bytearray)) or not isinstance(rows, Sequence):
         _fail("rows", "must be a sequence of evidence-row mappings")
@@ -1459,13 +1414,8 @@ def _visible_single_line(value: Any) -> str:
 
 
 def _markdown_escape(value: Any) -> str:
-    # HTML escaping first prevents raw tags/autolinks.  Backslash escaping then
-    # neutralizes CommonMark table, link/image, emphasis, code, heading, and list
-    # syntax.  Newlines were already rendered as a visible data glyph.
     text = html.escape(_visible_single_line(value), quote=True)
     text = text.replace("\\", "\\\\")
-    # Colon, slash, and at-sign are included to disable GFM bare URL/email
-    # autolinking as well as explicit CommonMark link syntax.
     for char in "`*{}_[]()#+-.!|>~:/@":
         text = text.replace(char, "\\" + char)
     return text
@@ -1674,7 +1624,6 @@ def render_markdown(
     *,
     session_sources: Mapping[str, str] | None = None,
 ) -> str:
-    """Render one replay-validated page as inert Markdown without retrieval."""
 
     replayed = _rows_replayed_for_render(rows, session_sources)
     paged = paginate(replayed, page=page, page_size=page_size)
@@ -1722,7 +1671,6 @@ def render_html(
     *,
     session_sources: Mapping[str, str] | None = None,
 ) -> str:
-    """Render one replay-validated page as escaped HTML without retrieval."""
 
     replayed = _rows_replayed_for_render(rows, session_sources)
     paged = paginate(replayed, page=page, page_size=page_size)
@@ -1787,7 +1735,6 @@ def _no_duplicate_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
 
 
 def _reject_excessive_json_nesting(text: str, path: Path) -> None:
-    """Apply one parser-independent nesting limit before strict JSON decoding."""
     depth = 0
     in_string = False
     escaped = False
@@ -1845,8 +1792,6 @@ def _validate_report_claim_summary(
 
     checked = _integer(e_claims["checked"], "phases.E_claims.checked")
     verified = _integer(e_claims["verified"], "phases.E_claims.verified")
-    # This validates every row and enforces row/semantic-anchor uniqueness plus
-    # a single claim object and verdict for each repeated claim_id.
     paginate(rows)
     claim_verdicts: dict[str, str] = {}
     for row in rows:

@@ -1,33 +1,3 @@
-"""Tests for #260 Experiment Provenance Intake + claim->experiment alignment.
-
-Covers the two new schemas, the seven new cross-array invariants
-(EP-INV-1..5 / EA-INV-1..2 in check_claim_audit_consistency.py), the
-fail-closed legacy-boundary symmetry, mixed-evidence two-row handling, the
-verdict-derivation rules (schema + agent-prompt level), a mutation pass proving
-each new invariant is load-bearing, reverse-invariant pins on the writer/intake
-producers, and example + literature-only regressions.
-
-Spec: docs/design/2026-06-08-260-experiment-provenance-intake-spec.md
-(§"Test strategy", D4-D7).
-
-Layering note (open question flagged for ship-gate review): the fail-closed
-legacy boundary has TWO halves with different enforcement layers —
-  * the DECLARATION<->PROVENANCE SYMMETRY half (EP-INV-4) is deterministic and
-    lives in the lint; it is tested here against validate_passport.
-  * the ARS_VERSION numeric legacy gate (repro_lock.ars_version < #260 const =>
-    legacy_unknown advisory; everything else treated-as-post-#260 => declaration
-    REQUIRED) is described in integrity_verification_agent.md (D7) as a gate
-    HEURISTIC anchored on the version constant, NOT a deterministic lint check.
-    The lint does NOT compare ars_version numerically. We therefore test the
-    prose-layer existence of that boundary (the agent prompt carries the rule)
-    rather than asserting a numeric lint verdict that does not exist. Whether
-    the ars_version gate should be promoted into a deterministic lint is left to
-    the ship-gate codex consult.
-
-Run:
-    python -m unittest scripts.test_experiment_provenance -v
-    pytest scripts/test_experiment_provenance.py
-"""
 from __future__ import annotations
 
 import sys
@@ -45,10 +15,6 @@ LINT = REPO / "scripts/check_claim_audit_consistency.py"
 SHAPE_VALIDATOR = REPO / "scripts/check_experiment_provenance.py"
 EXAMPLE = REPO / "examples/passport_with_experiment_provenance.yaml"
 
-# Import the lint module once at module level (the dual-path insert handles the
-# CLI-vs-unittest sys.path gap). MutationTests monkeypatches attributes on this
-# object, so both the in-process _validate() driver and the mutation tests share
-# the same module reference.
 sys.path.insert(0, str(REPO / "scripts"))
 import check_claim_audit_consistency as _lint  # noqa: E402
 
@@ -56,7 +22,6 @@ PROVENANCE_SCHEMA = PASSPORT / "experiment_provenance_entry.schema.json"
 ALIGNMENT_SCHEMA = PASSPORT / "experiment_alignment_result.schema.json"
 MANIFEST_SCHEMA = PASSPORT / "claim_intent_manifest.schema.json"
 
-# Agent / writer prompts touched by #260.
 INTEGRITY_AGENT = REPO / "academic-pipeline/agents/integrity_verification_agent.md"
 WRITER_PROMPTS = {
     "synthesis_agent": REPO / "deep-research/agents/synthesis_agent.md",
@@ -67,14 +32,9 @@ WRITER_PROMPTS = {
 MANIFEST_ID = "M-2026-06-08T09:10:00Z-1a2b"
 
 
-# ---------------------------------------------------------------------------
-# Fixture builders. Each returns a fresh dict so a test can mutate one field
-# without leaking to siblings.
-# ---------------------------------------------------------------------------
 
 
 def repro_lock_block() -> dict[str, Any]:
-    """A well-formed nested repro_lock matching the canonical field set."""
     return {
         "schema_version": "1.0",
         "stochasticity_declaration": "Configuration lock, not a replay guarantee.",
@@ -95,7 +55,6 @@ def repro_lock_block() -> dict[str, Any]:
 
 
 def provenance_entry(experiment_id: str = "exp-pruning") -> dict[str, Any]:
-    """A well-formed experiment_provenance[] entry."""
     return {
         "experiment_id": experiment_id,
         "title": f"Experiment {experiment_id}",
@@ -121,7 +80,6 @@ def alignment_entry(
     experiment_id: str = "exp-pruning",
     verdict: str = "ALIGNED",
 ) -> dict[str, Any]:
-    """A well-formed experiment_alignment_results[] entry."""
     return {
         "finding_id": finding_id,
         "scoped_manifest_id": MANIFEST_ID,
@@ -175,8 +133,6 @@ def declaration(status: str = "experiments_declared") -> dict[str, Any]:
     }
 
 
-# Sentinel distinguishing "intake_declaration omitted" (insert the default
-# declaration) from an explicit None (omit the key — legacy-passport tests).
 _MISSING = object()
 
 
@@ -187,11 +143,6 @@ def build_passport(
     alignment: list[dict[str, Any]] | None = None,
     intake_declaration: Any = _MISSING,
 ) -> dict[str, Any]:
-    """Minimal passport carrying the #260 aggregates the lint reads.
-
-    A standard happy-path passport: one manifest with one experiment-backed
-    claim, one provenance entry, an experiments_declared declaration.
-    """
     body: dict[str, Any] = {
         "claim_intent_manifests": manifests
         if manifests is not None
@@ -214,19 +165,13 @@ def build_passport(
     return body
 
 
-# ---------------------------------------------------------------------------
-# Lint driver. Reuses check_claim_audit_consistency.validate_passport directly
-# (in-process) — faster than the subprocess and gives us the Finding objects.
-# ---------------------------------------------------------------------------
 
 
 def _validate(body: dict[str, Any]) -> list[str]:
-    """Run the lint in-process; return rendered finding strings."""
     return [f.render() for f in _lint.validate_passport(body)]
 
 
 def _invariant_tags(findings: list[str]) -> set[str]:
-    """Extract the leading invariant tag from each rendered finding."""
     return {f.split(":", 1)[0] for f in findings}
 
 
@@ -245,9 +190,6 @@ class _LintBase(unittest.TestCase):
         return findings
 
 
-# ===========================================================================
-# 1. Schema positive / negative.
-# ===========================================================================
 
 
 class SchemaTests(unittest.TestCase):
@@ -274,7 +216,6 @@ class SchemaTests(unittest.TestCase):
         self.assertNotEqual(errors, [], msg="missing repro_lock should fail")
 
     def test_provenance_absent_negative_results_key_is_malformed(self) -> None:
-        """D6 check-0 absent-key rule: the negative_results KEY must be present."""
         v = build_schema_validator(load_json_schema(PROVENANCE_SCHEMA))
         entry = provenance_entry()
         del entry["negative_results"]
@@ -282,7 +223,6 @@ class SchemaTests(unittest.TestCase):
         self.assertNotEqual(errors, [], msg="absent negative_results key is malformed")
 
     def test_provenance_empty_negative_results_is_well_formed(self) -> None:
-        """An empty [] is well-formed (routes to the check-4 advisory, not malformed)."""
         v = build_schema_validator(load_json_schema(PROVENANCE_SCHEMA))
         entry = provenance_entry()
         entry["negative_results"] = []
@@ -298,7 +238,6 @@ class SchemaTests(unittest.TestCase):
         self.assertNotEqual(errors, [], msg="absent known_limitations key is malformed")
 
     def test_planned_vs_executed_minitems_1(self) -> None:
-        """A provenance entry with empty planned_vs_executed is degenerate (minItems 1)."""
         v = build_schema_validator(load_json_schema(PROVENANCE_SCHEMA))
         entry = provenance_entry()
         entry["planned_vs_executed"] = []
@@ -306,7 +245,6 @@ class SchemaTests(unittest.TestCase):
         self.assertNotEqual(errors, [], msg="empty planned_vs_executed should fail minItems")
 
     def test_alignment_provenance_missing_not_a_verdict(self) -> None:
-        """PROVENANCE_MISSING is deliberately NOT in the verdict enum (D4)."""
         v = build_schema_validator(load_json_schema(ALIGNMENT_SCHEMA))
         entry = alignment_entry(verdict="PROVENANCE_MISSING")
         errors = list(v.iter_errors(entry))
@@ -317,7 +255,7 @@ class SchemaTests(unittest.TestCase):
 
     def test_alignment_finding_id_pattern(self) -> None:
         v = build_schema_validator(load_json_schema(ALIGNMENT_SCHEMA))
-        entry = alignment_entry(finding_id="UA-001")  # wrong prefix
+        entry = alignment_entry(finding_id="UA-001")
         errors = list(v.iter_errors(entry))
         self.assertTrue(
             any(e.validator == "pattern" for e in errors),
@@ -325,13 +263,11 @@ class SchemaTests(unittest.TestCase):
         )
 
     def test_manifest_planned_experiment_ids_optional(self) -> None:
-        """planned_experiment_ids is optional-absent; a claim without it validates."""
         v = build_schema_validator(load_json_schema(MANIFEST_SCHEMA))
         errors = list(v.iter_errors(manifest([claim()])))
         self.assertEqual(errors, [], msg=f"{errors}")
 
     def test_manifest_planned_experiment_ids_minitems_1(self) -> None:
-        """When present, planned_experiment_ids must be minItems 1 (omit the field, not [])."""
         v = build_schema_validator(load_json_schema(MANIFEST_SCHEMA))
         m = manifest([claim(planned_experiment_ids=[])])
         errors = list(v.iter_errors(m))
@@ -347,23 +283,18 @@ class SchemaTests(unittest.TestCase):
         )
 
 
-# ===========================================================================
-# 2. Cross-array invariants EP-INV-1..4 / EA-INV-1..2 (positive + negative).
-# ===========================================================================
 
 
 class CrossArrayInvariantTests(_LintBase):
     def test_baseline_positive(self) -> None:
         self.assertClean(build_passport())
 
-    # --- EP-INV-1: experiment_id unique within the passport ---
     def test_ep_inv_1_duplicate_experiment_id(self) -> None:
         body = build_passport(
             provenance=[provenance_entry("exp-x"), provenance_entry("exp-x")]
         )
         self.assertFinds(body, "EP-INV-1")
 
-    # --- EP-INV-2: planned_experiment_ids resolve ---
     def test_ep_inv_2_dangling_planned_experiment_id(self) -> None:
         body = build_passport(
             manifests=[manifest([claim(planned_experiment_ids=["exp-ghost"])])],
@@ -371,7 +302,6 @@ class CrossArrayInvariantTests(_LintBase):
         )
         self.assertFinds(body, "EP-INV-2")
 
-    # --- EP-INV-3: experiment ids => empirical kind ---
     def test_ep_inv_3_non_empirical_with_experiment_id(self) -> None:
         body = build_passport(
             manifests=[
@@ -383,7 +313,6 @@ class CrossArrayInvariantTests(_LintBase):
         self.assertFinds(body, "EP-INV-3")
 
     def test_ep_inv_3_mixed_evidence_allowed(self) -> None:
-        """Mixed literature + experiment on an empirical claim is allowed."""
         body = build_passport(
             manifests=[
                 manifest(
@@ -399,11 +328,10 @@ class CrossArrayInvariantTests(_LintBase):
         )
         self.assertClean(body, msg="mixed-evidence empirical claim must not trip EP-INV-3")
 
-    # --- EP-INV-4: declaration <-> provenance symmetry (deterministic half of D7) ---
     def test_ep_inv_4_declared_but_empty_provenance(self) -> None:
         body = build_passport(
             provenance=[],
-            manifests=[manifest([claim()])],  # no experiment ids => no EP-INV-2 noise
+            manifests=[manifest([claim()])],
             intake_declaration=declaration("experiments_declared"),
         )
         self.assertFinds(body, "EP-INV-4")
@@ -415,11 +343,9 @@ class CrossArrayInvariantTests(_LintBase):
         self.assertFinds(body, "EP-INV-4")
 
     def test_ep_inv_4_symmetry_clean_both_directions(self) -> None:
-        # experiments_declared + non-empty provenance: clean.
         self.assertClean(
             build_passport(intake_declaration=declaration("experiments_declared"))
         )
-        # no_experiments_declared + empty provenance: clean.
         self.assertClean(
             build_passport(
                 provenance=[],
@@ -428,7 +354,6 @@ class CrossArrayInvariantTests(_LintBase):
             )
         )
 
-    # --- EP-INV-5: declaration well-formedness when present ---
     def test_ep_inv_5_bad_status_enum(self) -> None:
         body = build_passport(
             intake_declaration={
@@ -459,11 +384,6 @@ class CrossArrayInvariantTests(_LintBase):
         self.assertFinds(body, "EP-INV-5")
 
     def test_ep_inv_5_legacy_unknown_is_valid_status(self) -> None:
-        """legacy_unknown is a valid declaration status (D7); it must not trip EP-INV-5.
-
-        Pair it with no provenance so the symmetry check (EP-INV-4) stays quiet
-        — legacy_unknown is neither experiments_declared nor no_experiments_declared,
-        so EP-INV-4 does not fire either way."""
         body = build_passport(
             provenance=[],
             manifests=[manifest([claim()])],
@@ -476,8 +396,6 @@ class CrossArrayInvariantTests(_LintBase):
         self.assertClean(body)
 
     def test_ep_inv_5_absent_declaration_does_not_fire(self) -> None:
-        """A wholly absent declaration is NOT an EP-INV-5 violation — presence/
-        absence is the gate's ars_version-anchored decision, not this shape check."""
         body = {
             "claim_intent_manifests": [manifest([claim()])],
             "claim_audit_results": [],
@@ -489,7 +407,6 @@ class CrossArrayInvariantTests(_LintBase):
         }
         self.assertClean(body)
 
-    # --- EA-INV-1: finding_id unique ---
     def test_ea_inv_1_duplicate_finding_id(self) -> None:
         body = build_passport(
             alignment=[
@@ -499,7 +416,6 @@ class CrossArrayInvariantTests(_LintBase):
         )
         self.assertFinds(body, "EA-INV-1")
 
-    # --- EA-INV-2: alignment row references resolve ---
     def test_ea_inv_2_dangling_claim(self) -> None:
         body = build_passport(
             alignment=[alignment_entry(claim_id="C-999")],
@@ -507,24 +423,16 @@ class CrossArrayInvariantTests(_LintBase):
         self.assertFinds(body, "EA-INV-2")
 
     def test_ea_inv_2_dangling_experiment_id_is_structural_not_verdict(self) -> None:
-        """A dangling experiment_id is a structural FAIL, never a PROVENANCE_MISSING verdict."""
         body = build_passport(
             alignment=[alignment_entry(experiment_id="exp-ghost")],
         )
         self.assertFinds(body, "EA-INV-2")
 
 
-# ===========================================================================
-# 3. Mixed-evidence two-row + worst-verdict-wins (structural correctness).
-# The gate combination (worst-verdict-wins) is the integrity agent's job; at
-# the lint/schema layer we pin that the two-row representation is well-formed
-# and an OVERSTATED experiment row coexists with a clean citation path.
-# ===========================================================================
 
 
 class MixedEvidenceTests(_LintBase):
     def test_mixed_evidence_two_rows_clean(self) -> None:
-        """C-002 mixed: a citation row (claim_audit_results) AND an experiment row."""
         m = manifest(
             [
                 claim(
@@ -547,8 +455,6 @@ class MixedEvidenceTests(_LintBase):
                 )
             ],
         )
-        # The citation-path row for the same claim lives in claim_audit_results[];
-        # add a SUPPORTED row keyed to the same (manifest, claim).
         body["claim_audit_results"] = [
             {
                 "claim_id": "C-002",
@@ -567,8 +473,6 @@ class MixedEvidenceTests(_LintBase):
                 "audit_run_id": "2026-06-08T09:10:00Z-9f8e",
             }
         ]
-        # Both rows are well-formed and cross-resolve: lint stays clean. The
-        # OVERSTATED verdict is a gate-decision input, not a lint violation.
         self.assertClean(body)
 
     def test_overstated_verdict_is_a_valid_enum_member(self) -> None:
@@ -579,14 +483,6 @@ class MixedEvidenceTests(_LintBase):
         )
 
 
-# ===========================================================================
-# 4. Verdict-derivation rules (D4) — schema + agent-prompt level.
-# The verdict is COMPUTED by the integrity agent at the gate; the derivation
-# rules (negative-result-contradiction => NOT_SUPPORTED; all-skipped =>
-# NOT_SUPPORTED) are encoded in integrity_verification_agent.md. We pin (a) the
-# verdict enum admits NOT_SUPPORTED_BY_PROVENANCE, and (b) the agent prompt
-# states both derivation rules so the heuristic and structured layers agree.
-# ===========================================================================
 
 
 class VerdictDerivationTests(unittest.TestCase):
@@ -603,19 +499,10 @@ class VerdictDerivationTests(unittest.TestCase):
         self.assertIn("NOT_SUPPORTED_BY_PROVENANCE", text)
 
     def test_agent_prompt_states_all_skipped_derivation(self) -> None:
-        """The all-executed:false rule must TIE executed:false to the verdict.
-
-        `planned_vs_executed` / `executed` are structural schema vocabulary that
-        survive even if the derivation rule is stripped, so bare presence is too
-        weak. We require an `executed:false ... NOT_SUPPORTED_BY_PROVENANCE`
-        co-occurrence within a small window — the rule's actual triggering shape
-        — so a prompt that mentions the fields but drops the rule fails."""
         import re
 
         text = INTEGRITY_AGENT.read_text(encoding="utf-8")
         self.assertIn("planned_vs_executed", text)
-        # executed:false (any whitespace) followed by the verdict within ~300
-        # chars — the all-skipped derivation rule, not two scattered keywords.
         pattern = re.compile(
             r"executed\s*:?\s*false.{0,300}NOT_SUPPORTED_BY_PROVENANCE",
             re.IGNORECASE | re.DOTALL,
@@ -628,8 +515,6 @@ class VerdictDerivationTests(unittest.TestCase):
         )
 
     def test_provenance_entry_can_carry_all_skipped(self) -> None:
-        """A provenance entry with every planned_vs_executed executed:false is
-        well-formed shape-wise (the verdict derivation is the gate's job)."""
         v = build_schema_validator(load_json_schema(PROVENANCE_SCHEMA))
         entry = provenance_entry()
         entry["planned_vs_executed"] = [
@@ -642,20 +527,9 @@ class VerdictDerivationTests(unittest.TestCase):
         self.assertEqual(list(v.iter_errors(entry)), [])
 
 
-# ===========================================================================
-# 5. Mutation test — each new invariant is load-bearing, not vacuous.
-# We neutralise the invariant's check function (trivial accept-all) and assert
-# the negative fixture flips from FAIL to FULLY CLEAN. Asserting "0 findings
-# after mutation" (not merely "the target tag disappears") is the stronger form:
-# it proves (a) the invariant is load-bearing for its fixture, AND (b) the
-# fixture is isolated — it triggers ONLY that invariant, so a vacuous sibling
-# could not hide behind a second still-firing finding. Each fixture below is
-# single-invariant by construction; the 0-findings assert enforces that.
-# ===========================================================================
 
 
 class MutationTests(unittest.TestCase):
-    """Prove each EP/EA invariant is load-bearing by neutralising it."""
 
     def _findings(self, body: dict[str, Any]) -> list[str]:
         return [f.render() for f in _lint.validate_passport(body)]
@@ -663,8 +537,6 @@ class MutationTests(unittest.TestCase):
     def _assert_load_bearing(
         self, body: dict[str, Any], *, tag: str, fn_attr: str
     ) -> None:
-        """Fire `tag` on `body`, then neutralise `_lint.<fn_attr>` and assert the
-        fixture is FULLY clean (0 findings) — load-bearing AND single-invariant."""
         before = self._findings(body)
         self.assertIn(tag, _invariant_tags(before), msg=f"{tag} did not fire:\n" + "\n".join(before))
         original = getattr(_lint, fn_attr)
@@ -737,12 +609,6 @@ class MutationTests(unittest.TestCase):
         self._assert_load_bearing(body, tag="EA-INV-2", fn_attr=self._EA)
 
 
-# ===========================================================================
-# 6. Reverse-invariant — the producers exist (writer-binding + intake).
-# Pins that a future schema-required promotion can't silently drift ahead of
-# the producers: the three writers carry the planned_experiment_ids emission
-# instruction, and the intake/README + integrity agent carry the declaration.
-# ===========================================================================
 
 
 class ReverseInvariantTests(unittest.TestCase):
@@ -757,20 +623,15 @@ class ReverseInvariantTests(unittest.TestCase):
                 )
 
     def test_intake_declaration_producer_documented(self) -> None:
-        """The declaration is set at Stage 1 intake — README documents it."""
         readme = (REPO / "README.md").read_text(encoding="utf-8")
         self.assertIn("experiment_intake_declaration", readme)
 
     def test_integrity_agent_carries_declaration_anti_skip(self) -> None:
         text = INTEGRITY_AGENT.read_text(encoding="utf-8")
         self.assertIn("experiment_intake_declaration", text)
-        # The boundary non-goal wording must be carried verbatim (POSITIONING).
         self.assertIn("does not judge whether the experiment", text)
 
 
-# ===========================================================================
-# 7. Example + literature-only regressions.
-# ===========================================================================
 
 
 class RegressionTests(_LintBase):
@@ -787,9 +648,6 @@ class RegressionTests(_LintBase):
         self.assertClean(body, msg="shipped example must pass the cross-array lint")
 
     def test_literature_only_passport_not_broken(self) -> None:
-        """A clean lit-review passport with no_experiments_declared and no
-        experiment aggregates must pass — the fail-closed gate does not break
-        the most common pipeline (no provenance needed, just the declaration)."""
         body = {
             "claim_intent_manifests": [
                 manifest(
@@ -807,10 +665,6 @@ class RegressionTests(_LintBase):
         self.assertClean(body)
 
     def test_legacy_passport_without_experiment_aggregates_clean(self) -> None:
-        """A pre-#260 passport carrying none of the new aggregates and no
-        declaration must not trip the new lint (the lint adds findings only when
-        the symmetry is actively violated — absence is owned by the gate's
-        ars_version heuristic, not the lint)."""
         body = {
             "claim_intent_manifests": [manifest([claim()])],
             "claim_audit_results": [],
@@ -823,23 +677,14 @@ class RegressionTests(_LintBase):
         self.assertClean(body)
 
     def test_experiment_only_claim_rides_ea_aggregate_not_claim_audit(self) -> None:
-        """claim_audit_result.required regression (D4): an experiment-ONLY claim
-        has no <!--ref:slug-->, so it cannot satisfy claim_audit_result.required
-        (which mandates ref_slug). It rides experiment_alignment_results[] alone;
-        claim_audit_results[] stays empty for it. This pins that the EA-only
-        representation is the clean shape — a sentinel claim_audit_result row was
-        deliberately NOT introduced (no relaxation of claim_audit_result.required)."""
         m = manifest([claim(claim_id="C-001", planned_experiment_ids=["exp-pruning"])])
         body = build_passport(
             manifests=[m],
             provenance=[provenance_entry("exp-pruning")],
             alignment=[alignment_entry(claim_id="C-001", experiment_id="exp-pruning")],
         )
-        # No claim_audit_results[] row for the experiment-only claim.
         self.assertEqual(body["claim_audit_results"], [])
         self.assertClean(body)
-        # And claim_audit_result.required still mandates ref_slug (untouched): an
-        # experiment claim with no ref_slug cannot validate against that schema.
         car_schema = build_schema_validator(
             load_json_schema(PASSPORT / "claim_audit_result.schema.json")
         )
@@ -849,7 +694,7 @@ class RegressionTests(_LintBase):
             "claim_text": "Experiment-only claim.",
             "judgment": "SUPPORTED",
             "audit_status": "completed",
-        }  # no ref_slug
+        }
         self.assertNotEqual(
             list(car_schema.iter_errors(ref_less_row)),
             [],
@@ -857,28 +702,10 @@ class RegressionTests(_LintBase):
         )
 
 
-# ===========================================================================
-# 8. D4-c experiment carve-out boundary (documents a known layering).
-# The D4-c carve-out (an experiment-only claim must NOT be misrouted into
-# uncited_assertions[]) lives at the LLM-caller / agent-prompt layer:
-# claim_ref_alignment_audit_agent.md filters the sentence set BEFORE handing
-# `uncited_sentences` to run_audit_pipeline. The deterministic detector
-# (uncited_assertion_detector.detect_uncited) is sentence-level and
-# manifest-UNAWARE — it cannot itself apply the carve-out, and
-# run_audit_pipeline's docstring states the carve-out is "NOT invoked here".
-# These tests pin that boundary EXPLICITLY so a future deterministic caller
-# that skips the carve-out is a visible, tested decision — not a silent
-# misroute. (Codex ship-gate review flagged this layering; the production
-# caller is the LLM agent, which carves out correctly, so this is a guarded
-# boundary, not a live defect.)
-# ===========================================================================
 
 
 class D4cCarveoutBoundaryTests(unittest.TestCase):
     def test_detector_is_manifest_unaware(self) -> None:
-        """An experiment-backed sentence with a quantifier is a detect_uncited
-        CANDIDATE — the detector cannot know it is experiment-backed. The
-        carve-out is the caller's job, not the detector's."""
         from scripts.uncited_assertion_detector import detect_uncited
 
         is_candidate, tokens = detect_uncited(
@@ -892,8 +719,6 @@ class D4cCarveoutBoundaryTests(unittest.TestCase):
         )
 
     def test_pipeline_docstring_states_carveout_is_caller_responsibility(self) -> None:
-        """run_audit_pipeline must keep documenting that the D4-c carve-out is
-        NOT applied inside it — so a deterministic caller is on notice."""
         pipeline_src = (REPO / "scripts/claim_audit_pipeline.py").read_text(encoding="utf-8")
         self.assertIn("D4-c", pipeline_src)
         self.assertRegex(
@@ -902,9 +727,6 @@ class D4cCarveoutBoundaryTests(unittest.TestCase):
         )
 
     def test_agent_prompt_owns_the_carveout(self) -> None:
-        """The carve-out instruction lives in the audit agent prompt (the
-        production caller), reconciled with the orthogonal 'manifest membership
-        does NOT exempt' rule."""
         agent = (
             REPO / "academic-pipeline/agents/claim_ref_alignment_audit_agent.md"
         ).read_text(encoding="utf-8")

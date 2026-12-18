@@ -1,4 +1,3 @@
-"""Study source ingestion (PDF/HTML/text/arXiv) and CLI end-to-end tests (#14)."""
 
 from __future__ import annotations
 
@@ -39,7 +38,6 @@ def _escape_pdf_text(text: str) -> str:
 
 def _make_minimal_pdf(pages: list[list[str]], *, compress: bool = False) -> bytes:
     objects: list[bytes] = []
-    # 1: Catalog, 2: Pages, 3: Font
     page_ids: list[int] = []
     next_id = 4
     page_objs: list[tuple[int, int, bytes]] = []
@@ -211,13 +209,11 @@ def test_pdf_unclosed_hex_stream_and_text_size_cap(tmp_path: Path, monkeypatch: 
 
     from olivia.study import sources
 
-    # NB1: 500 KB of unclosed '<' inside a BT..ET block must finish quickly in linear time.
     stream = b"BT " + (b"<" * 500_000) + b" ET"
     t0 = time.perf_counter()
     assert sources._extract_text_from_content_stream(stream) == ""
     assert (time.perf_counter() - t0) < 1.5
 
-    # NB2: non-PDF text/HTML files enforce the same file-size ceiling before read_text().
     big = tmp_path / "huge.txt"
     big.write_text("x" * 200, encoding="utf-8")
     monkeypatch.setattr(sources, "_MAX_SOURCE_BYTES", 100)
@@ -313,7 +309,6 @@ def test_fetch_arxiv_content_parses_atom_xml(monkeypatch: pytest.MonkeyPatch):
     assert "Added 3 new cards to deck 'Transformers'" in res.output
 
 
-# Acceptance Criteria End-to-End CLI Tests (#14)
 
 
 def test_cli_study_cards_from_pdf_generates_15_grounded_cards_in_sm2_deck(tmp_path: Path):
@@ -388,7 +383,6 @@ def test_cli_study_worksheet_from_pdf_generates_8_solved_problems_and_answer_key
 def test_worksheet_source_grounded_never_falls_back_to_generic_topic_templates(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ):
-    """Lead review: a source-grounded request must never silently emit unrelated topic templates."""
     stellar_text = (
         "Stellar spectra exhibit Balmer absorption lines across O, B, A, F, G, K, and M classes. "
         "Effective surface temperature controls ionization equilibria in stellar photospheres."
@@ -403,7 +397,6 @@ def test_worksheet_source_grounded_never_falls_back_to_generic_topic_templates(
     assert sheet == []
     assert any("insufficient solvable content" in rec.message for rec in caplog.records)
 
-    # CLI must also report insufficient source and exit non-zero rather than writing quadratics.
     stellar_pdf = tmp_path / "stellar.pdf"
     stellar_pdf.write_bytes(_make_minimal_pdf([[stellar_text]], compress=True))
     out_md = tmp_path / "should_not_exist.md"
@@ -425,7 +418,6 @@ def test_worksheet_source_grounded_never_falls_back_to_generic_topic_templates(
     assert "Insufficient solvable problems in supplied source" in res.output
     assert not out_md.exists()
 
-    # Partial source grounding returns only the grounded problems, never padded with templates.
     partial_sheet = generate_worksheet(
         "quadratic equations",
         n=6,
@@ -447,7 +439,6 @@ def test_cli_study_quiz_from_pdf_interactive_grading(tmp_path: Path):
     assert len(expected_questions) == 3
     assert all(q.answer_text.casefold() not in q.prompt.casefold() for q in expected_questions)
 
-    # Answer Q1 and Q2 correctly, Q3 with a free-form mismatch (ungraded).
     stdin_answers = (
         f"{expected_questions[0].answer_text}\n{expected_questions[1].answer_text}\nwrong_guess\n"
     )
@@ -482,7 +473,6 @@ def test_worksheet_llm_rejects_off_topic_ungrounded_exercises(
         "Stellar spectra exhibit Balmer hydrogen absorption lines, notably H-alpha at 656 nm "
         "and H-beta at 486 nm, used to classify photospheric temperatures."
     )
-    # 1. Provider returns only unrelated algebra -> dropped, returning [] honestly.
     off_topic_client = fake_client(
         json.dumps({"problems": ["solve x**2 - 5*x + 6 = 0 for x", "solve 2*x + 4 = 10 for x"]})
     )
@@ -496,7 +486,6 @@ def test_worksheet_llm_rejects_off_topic_ungrounded_exercises(
     assert sheet == []
     assert any("dropped 2 ungrounded LLM problem" in rec.message for rec in caplog.records)
 
-    # 2. Bare numeric coincidence ("2 BC" vs "2*x + 4 = 10") must NOT count as grounded.
     roman_client = fake_client(json.dumps({"problems": ["solve 2*x + 4 = 10 for x"]}))
     roman_sheet = generate_worksheet(
         "Roman Republic",
@@ -517,7 +506,6 @@ def test_worksheet_llm_rejects_off_topic_ungrounded_exercises(
         == []
     )
 
-    # Generic maths words ("total", "number") must not spuriously ground off-topic exercises.
     generic_word_client = fake_client(
         json.dumps({"problems": ["Calculate the total number of apples if you have 3 + 4"]})
     )
@@ -531,7 +519,6 @@ def test_worksheet_llm_rejects_off_topic_ungrounded_exercises(
         == []
     )
 
-    # 3. Provider returns one unit-qualified grounded problem + one off-topic -> keep grounded.
     mixed_client = fake_client(
         json.dumps({"problems": ["convert 656 nm to m", "solve x**2 - 9 = 0 for x"]})
     )

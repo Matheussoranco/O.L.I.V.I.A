@@ -1,10 +1,4 @@
 #!/usr/bin/env python3
-"""Mutation tests for scripts/check_degradation_registry.py (#511 Part A).
-
-One failing witness per invariant branch (repo lint-test convention): each test
-mutates a copy of the shipped registry and asserts the exact invariant fires.
-The shipped registry itself must pass (the zero-mutation baseline).
-"""
 from __future__ import annotations
 
 import json
@@ -35,7 +29,6 @@ def _errors_for(tmp_path: Path, data) -> list[str]:
     return run(_write(tmp_path, data))
 
 
-# ---------- baseline ----------
 
 
 def test_shipped_registry_passes():
@@ -43,8 +36,6 @@ def test_shipped_registry_passes():
 
 
 RE_REVIEW_MARKER_FAMILY = {
-    # #576 Spec B §16: every reachable current 1.1 degradation mechanism must
-    # be registered. Missing-original behavior is archived with contract 1.0.
     "re_review_attribution_indeterminate",
     "re_review_criteria_layer_absent_no_letter",
     "re_review_criteria_layer_absent_ordinal_mismatch",
@@ -77,14 +68,11 @@ def test_576_missing_original_markers_are_not_current_degradations():
 
 
 def test_576_family_rows_never_terminal():
-    """#576 degradations are visible markers, never blocks — the one abort
-    (apply-chain 'fail') is documented inside its row, not a row of its own."""
     for row in _shipped()["mechanisms"]:
         if row["mechanism"] in RE_REVIEW_MARKER_FAMILY:
             assert row["terminal_policy_effect"].startswith("none"), row["mechanism"]
 
 
-# ---------- D1 shape / fail-closed ----------
 
 
 def test_missing_registry_file_fails(tmp_path):
@@ -139,7 +127,6 @@ def test_empty_authority_list_fails(tmp_path):
     assert any("authority must be a non-empty list" in e for e in errors)
 
 
-# ---------- D2 uniqueness ----------
 
 
 def test_duplicate_mechanism_id_fails(tmp_path):
@@ -149,7 +136,6 @@ def test_duplicate_mechanism_id_fails(tmp_path):
     assert any("D2" in e and "duplicate" in e for e in errors)
 
 
-# ---------- D3 authority anchors ----------
 
 
 def test_nonexistent_authority_file_fails(tmp_path):
@@ -177,13 +163,11 @@ def test_absent_anchor_fails(tmp_path):
 
 def test_too_short_anchor_fails(tmp_path):
     data = _shipped()
-    # Short AND present in the file — must still fail on length alone.
     data["mechanisms"][0]["authority"][0]["anchor"] = "return"
     errors = _errors_for(tmp_path, data)
     assert any("D3" in e and ">= 16" in e for e in errors)
 
 
-# ---------- D4 pinned_by ----------
 
 
 def test_nonexistent_pinned_file_fails(tmp_path):
@@ -217,8 +201,6 @@ def test_existing_pinned_function_passes(tmp_path):
 
 
 def test_traversal_authority_ref_fails(tmp_path):
-    """Containment hardening: a ref resolving outside the repo is refused
-    before any read or existence probe (#511 security-review note)."""
     data = _shipped()
     data["mechanisms"][0]["authority"][0]["file"] = "../outside.md"
     errors = _errors_for(tmp_path, data)
@@ -232,12 +214,9 @@ def test_traversal_pinned_ref_fails(tmp_path):
     assert any("escapes the repo root" in e for e in errors)
 
 
-# ---------- D5 inventory lock + duplicate keys ----------
 
 
 def test_deleted_row_fails_inventory_lock(tmp_path):
-    """D5: silently deleting a mechanism row must fail until the lint's
-    pinned inventory is updated in the same commit (lock semantics)."""
     data = _shipped()
     data["mechanisms"] = [
         r for r in data["mechanisms"] if r["mechanism"] != "vlm_unavailable"]
@@ -263,8 +242,6 @@ def test_unpinned_new_row_fails(tmp_path):
 
 
 def test_duplicate_json_key_fails_closed(tmp_path):
-    """Plain json.loads is last-value-wins on duplicate keys — two consumers
-    could read different rows from one file. Reject at parse time."""
     dup = '{"registry_version": "1.0.0", "mechanisms": [], "mechanisms": []}'
     errors = _errors_for(tmp_path, dup)
     assert any("D1" in e and "duplicate JSON object key" in e for e in errors)

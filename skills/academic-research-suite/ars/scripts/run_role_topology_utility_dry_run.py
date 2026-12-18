@@ -1,10 +1,4 @@
 #!/usr/bin/env python3
-"""Validate and materialize the offline #582 role-topology seed.
-
-This module has no dispatch command, model/provider transport, network access, or
-measurement writer. ``dry-run`` is in-memory only; ``materialize`` writes neutral
-prompt templates and a manifest whose dispatch flag is permanently false.
-"""
 from __future__ import annotations
 
 import argparse
@@ -76,7 +70,7 @@ WRITING_FORBIDDEN = {"accept", "reject", "minor_revision", "major_revision"}
 
 
 class TopologyError(ValueError):
-    """Fail-closed asset or materialization error."""
+    pass
 
 
 def _reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -342,7 +336,6 @@ Assignment: {scenario['assignment']}
 
 
 def _estimated_template_tokens(prompt: bytes) -> int:
-    """Conservative operational preflight; exact provider tokenization is later."""
     return (len(prompt) + 2) // 3
 
 
@@ -531,7 +524,6 @@ def _build_manifest_unchecked(
 def build_manifest(
     plan: dict[str, Any], heldout: dict[str, Any]
 ) -> tuple[dict[str, Any], dict[str, bytes]]:
-    """Build and exact-replay one canonical in-memory asset snapshot."""
     _validate_schema(plan, PLAN_SCHEMA_PATH, "study plan")
     _validate_schema(heldout, SET_SCHEMA_PATH, "held-out set")
     validate_assets(plan, heldout)

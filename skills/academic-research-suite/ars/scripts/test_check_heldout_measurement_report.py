@@ -1,13 +1,3 @@
-"""Mutation tests for scripts/check_heldout_measurement_report.py (#654).
-
-Discipline mirrors the repo's other checker test suites: one valid fixture
-must pass with zero errors, and every single-field mutation that violates a
-contract invariant must fail. Checker-layer invariants assert their I/R/L
-number; schema-layer violations assert non-empty errors. Warnings never gate
-and are asserted separately.
-
-Run: pytest scripts/test_check_heldout_measurement_report.py
-"""
 from __future__ import annotations
 
 import copy
@@ -39,7 +29,6 @@ CONTRACT_MARKER = contract_version()
 
 
 def make_valid_report() -> dict:
-    """A minimal but complete llm_judged report satisfying every invariant."""
     return {
         "measurement_contract": CONTRACT_MARKER,
         "suite": "revision_claim_drift",
@@ -195,7 +184,6 @@ def make_valid_legacy_row() -> dict:
 
 
 def make_valid_human_expert_report() -> dict:
-    """A paired-controls row whose judgments come only from a human panel."""
     report = make_valid_report()
     report["suite"] = "review_criteria_constructive_value"
     report["suite_class"] = "paired_controls"
@@ -221,7 +209,6 @@ def make_valid_human_expert_report() -> dict:
 
 
 def make_valid_v1_0_report() -> dict:
-    """The pre-#664 shape remains valid without any v1.1 retrofit fields."""
     report = make_valid_report()
     report["measurement_contract"] = "heldout-measurement/1.0"
     report.pop("preregistration")
@@ -245,7 +232,6 @@ def warnings_of(report: dict) -> list[str]:
     return warnings
 
 
-# ---------------------------------------------------------------- valid pass
 
 
 def test_valid_report_passes():
@@ -285,7 +271,6 @@ def test_frozen_2026_08_07_row_is_byte_unchanged_and_valid(monkeypatch):
     assert _validate_obj(path, report) == 0
 
 
-# ------------------------------------------------------------- opt-in marker
 
 
 def test_wrong_contract_marker_fails():
@@ -303,7 +288,6 @@ def test_is_contract_report_detection():
 def test_marker_status_classification():
     assert marker_status(make_valid_report()) == "contract"
     assert marker_status({"measurement_date": "x"}) == "absent"
-    # leading space, homoglyph hyphen (U+2011), case games: all near-miss
     assert marker_status({"measurement_contract": " heldout-measurement/1.0"}) == "near_miss"
     assert (
         marker_status({"measurement_contract": "heldout‑measurement/1.0"})
@@ -474,7 +458,6 @@ def test_negated_timing_language_does_not_create_a_claim(text):
     assert errors_of(report) == []
 
 
-# ------------------------------------------------------------- schema layer
 
 
 @pytest.mark.parametrize(
@@ -596,7 +579,6 @@ def test_empty_per_item_on_judged_suite_fails():
 
 
 def test_declared_judge_plan_minimum_rejected():
-    """The derived-minimum design: author-declared minimums are not a field."""
     report = make_valid_report()
     report["judge_plan"]["minimum_for_scored"] = 1
     assert errors_of(report)
@@ -623,7 +605,6 @@ def test_schema_invalid_short_circuits_invariants():
     assert all(e.startswith("schema ") for e in errors)
 
 
-# ------------------------------------------- suite-class branches (schema)
 
 
 def test_zero_judges_non_mechanical_fails():
@@ -689,7 +670,6 @@ def test_applies_false_with_rubric_fails():
     assert errors_of(report)
 
 
-# --------------------------------------------------- multi-judge invariants
 
 
 def test_single_judge_without_exception_fails():
@@ -748,7 +728,6 @@ def test_non_decision_relevant_single_judge_passes():
     assert errors_of(report) == []
 
 
-# --------------------------------------------------- item-identity hygiene
 
 
 def test_duplicate_item_in_one_judge_fails():
@@ -769,7 +748,6 @@ def test_mismatched_verdict_keysets_fail():
     assert any("I9" in e for e in errors_of(report))
 
 
-# ------------------------------------------------- agreement-rate invariant
 
 
 def test_wrong_agreement_rate_fails():
@@ -791,7 +769,6 @@ def test_nonnull_rate_without_comparable_items_fails():
 
 
 def test_intra_judge_duplicate_cannot_mint_comparability():
-    """One judge listing an item twice is I9, never a >=2-judge comparison."""
     report = make_valid_legacy_row()
     report["judges"][0]["per_item"] = [
         {"item_id": "rp-01", "claim_drift": False},
@@ -800,27 +777,22 @@ def test_intra_judge_duplicate_cannot_mint_comparability():
     report["aggregate"]["agreement"]["rate"] = 1.0
     errors = errors_of(report)
     assert any("I9" in e for e in errors)
-    # and the duplicate row is not counted as cross-judge comparability:
     assert any("I1" in e for e in errors)
 
 
 def test_bool_int_payloads_diverge():
-    """JSON true and 1 are different verdicts, not agreement."""
     report = make_valid_report()
     report["judges"][0]["per_item"][1]["claim_drift"] = True
     report["judges"][1]["per_item"][1]["claim_drift"] = 1
-    # undeclared: the type-aware comparison must flag rp-02 as divergent
     hidden = copy.deepcopy(report)
     hidden["aggregate"]["agreement"]["divergent_items"] = []
     hidden["aggregate"]["agreement"]["rate"] = 1.0
     assert any("I8" in e for e in errors_of(hidden))
-    # declared: the same report validates cleanly
     report["aggregate"]["agreement"]["divergent_items"] = ["rp-02"]
     report["aggregate"]["agreement"]["rate"] = 0.5
     assert errors_of(report) == []
 
 
-# ---------------------------------------------------- divergence invariants
 
 
 def test_divergent_item_unknown_id_fails():
@@ -854,7 +826,6 @@ def test_divergence_without_override_fails():
     assert any("I10" in e for e in errors_of(report))
 
 
-# -------------------------------------------------- adjudication invariants
 
 
 def test_raw_published_false_fails():
@@ -899,7 +870,6 @@ def test_bad_blinded_to_value_fails():
     assert errors_of(report)
 
 
-# ------------------------------------------------- suite-registry invariant
 
 
 def test_unregistered_suite_fails():
@@ -914,7 +884,6 @@ def test_suite_class_registry_mismatch_fails():
     assert any("I5" in e for e in errors_of(report))
 
 
-# ---------------------------------------------------- replicate invariants
 
 
 def test_decision_relevant_single_replicate_fails():
@@ -939,7 +908,6 @@ def test_non_decision_relevant_single_replicate_passes():
     assert errors_of(report) == []
 
 
-# ---------------------------------------------------- raw-output invariants
 
 
 def test_raw_not_retained_fails():
@@ -954,7 +922,6 @@ def test_raw_retained_empty_paths_fails():
     assert any("I7" in e for e in errors_of(report))
 
 
-# ---------------------------------------------- partial coverage (I11 / W1)
 
 
 def test_decision_relevant_item_gap_uncovered_fails():
@@ -1004,7 +971,6 @@ def test_valid_report_has_no_warnings():
     assert warnings_of(make_valid_report()) == []
 
 
-# ---------------------------------------------------------- strict loading
 
 
 def test_duplicate_keys_rejected():
@@ -1099,7 +1065,6 @@ def test_same_window_requires_declared_window_containing_all_calls():
     assert _execution_claim_errors(manifest, {"same_window"}) == []
 
 
-# ------------------------------------------------- reference resolution (R)
 
 
 def _repo_file_sha256(rel: str) -> str:
@@ -1194,11 +1159,9 @@ def test_execution_manifest_hash_mismatch_fails_with_refs():
 
 
 def test_unresolved_refs_ignored_without_flag():
-    """resolve_refs=False (library/test mode) skips R1-R5 by design."""
     assert errors_of(make_valid_report()) == []
 
 
-# ------------------------------------------------------- location binding
 
 
 def test_location_mismatch_fails():
@@ -1229,7 +1192,6 @@ def test_marker_status_null_value_is_near_miss():
 
 
 def test_fullwidth_model_alias_rejected():
-    """NFKC-folded identity: a full-width respelling is the same judge."""
     report = make_valid_report()
     j2 = report["judges"][1]
     j2["model_id"] = "ｇｐｔ-5.6-sol"
@@ -1238,7 +1200,6 @@ def test_fullwidth_model_alias_rejected():
 
 
 def test_blocked_run_embedded_id_does_not_cover():
-    """rp-02 embedded in rp-020 is not naming the gap (token boundaries)."""
     report = make_valid_report()
     report["judges"][1]["per_item"] = [{"item_id": "rp-01", "claim_drift": False}]
     report["aggregate"]["agreement"]["divergent_items"] = []
@@ -1391,7 +1352,6 @@ def test_commitish_suite_commit_rejected_by_schema():
     assert errors_of(report)
 
 
-# ------------------------------------------------------------- purity guard
 
 
 def test_validate_does_not_mutate_input():
@@ -1401,7 +1361,6 @@ def test_validate_does_not_mutate_input():
     assert report == snapshot
 
 
-# ------------------------------------------------------- --all scan (CLI)
 
 
 def _scan_with_root(monkeypatch, root: Path) -> int:
@@ -1445,7 +1404,6 @@ def test_scan_follows_directory_symlinks(monkeypatch, tmp_path, capsys):
     real.mkdir()
     (real / "m.json").write_text('{"measurement_contract": "heldout-measurement/1.0"}')
     (scan_root / "linked").symlink_to(real, target_is_directory=True)
-    # marked but schema-invalid: must be DISCOVERED through the symlink and fail
     assert _scan_with_root(monkeypatch, scan_root) == 1
 
 
@@ -1456,13 +1414,11 @@ def test_scan_external_symlink_is_walk_error(monkeypatch, tmp_path, capsys):
     scan_root = tmp_path / "root"
     scan_root.mkdir()
     (scan_root / "linked").symlink_to(outside, target_is_directory=True)
-    # the external target is not scanned, and the walk says so loudly
     assert _scan_with_root(monkeypatch, scan_root) == 1
     assert "resolves outside" in capsys.readouterr().out
 
 
 def test_scan_escaped_marker_key_detected(monkeypatch, tmp_path, capsys):
-    """A backslash-u-escaped spelling of the marker key cannot hide a report."""
     (tmp_path / "s").mkdir()
     (tmp_path / "s" / "m.json").write_text(
         '{"\\u006deasurement_contract": "heldout-measurement/1.0"}'
@@ -1500,7 +1456,6 @@ def test_scan_unreadable_json_fails(monkeypatch, tmp_path):
 
 
 def test_scan_external_file_symlink_is_walk_error(monkeypatch, tmp_path, capsys):
-    """A .json FILE symlink resolving outside scan root and repo is loud."""
     scan_root = tmp_path / "root"
     (scan_root / "s").mkdir(parents=True)
     (scan_root / "s" / "external.json").symlink_to("/dev/null")

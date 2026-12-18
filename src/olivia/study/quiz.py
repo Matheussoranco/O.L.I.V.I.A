@@ -1,9 +1,3 @@
-"""Quiz generation and grading — MCQs from an LLM, open questions offline.
-
-Grading is symbolic and forgiving about answer form (index, letter, or the
-option's text); open questions without a model to judge them are reported as
-ungraded rather than guessed at.
-"""
 
 from __future__ import annotations
 
@@ -71,7 +65,6 @@ def generate_quiz(
     client: LLMClient | None = None,
     n: int = 5,
 ) -> list[QuizQuestion]:
-    """Produce up to ``n`` quiz questions about ``topic``."""
     n = min(max(int(n), 1), 100)
     client = client or get_client()
 
@@ -91,9 +84,6 @@ def generate_quiz(
             if questions:
                 return questions[:n]
 
-    # Offline: cloze questions built from the learner's own material. The
-    # answer is deliberately removed from the prompt, so the item tests
-    # retrieval rather than merely quoting the source sentence.
     sentence_candidates: list[tuple[str, list[str]]] = []
     for match in _SENTENCE_RE.finditer(content):
         sentence = " ".join(match.group().split())
@@ -141,7 +131,6 @@ def generate_quiz(
 
 
 def grade_quiz(questions: list[QuizQuestion], answers: list[str]) -> dict:
-    """Grade answers against questions; open questions may come back ungraded."""
     results: list[dict] = []
     score = graded = 0
 
@@ -161,7 +150,6 @@ def grade_quiz(questions: list[QuizQuestion], answers: list[str]) -> dict:
             )
         else:
             expected = question.answer_text
-            # Free-form answers that don't match exactly are ungraded, not wrong.
             matched = bool(expected) and given.casefold() == expected.strip().casefold()
             correct = True if matched else None
         if correct is not None:

@@ -1,4 +1,3 @@
-"""Mutation tests for check_distribution_surface_claims.py (#753)."""
 from __future__ import annotations
 
 import json
@@ -76,7 +75,6 @@ def test_non_object_top_level_fails_closed(tmp_path):
 
 
 def test_nonstandard_json_nan_fails_closed(tmp_path):
-    # json.loads accepts NaN by default; strict consumers reject it
     _write(tmp_path, plugin=None,
            plugin_raw='{"description": "39 prompt roles", "score": NaN}')
     _fires(run(tmp_path), "D1")
@@ -136,7 +134,6 @@ def test_effectiveness_stems_fire_d3(tmp_path):
 
 
 def test_provenance_does_not_false_fire(tmp_path):
-    # word boundary: "proven" must not fire inside "provenance"
     assert run(_write(tmp_path, plugin={
         "name": "f",
         "description": "Citation provenance tracking — 39 prompt roles.",
@@ -153,7 +150,6 @@ def test_marketplace_plugin_entry_description_covered(tmp_path):
 
 
 def test_percentage_figure_fires_d3(tmp_path):
-    # the T-3 class: "31% -> ~5-10%" style numbers on a marketing surface
     _write(tmp_path, plugin={
         "name": "f",
         "description": "Cuts citation errors by 31% — 39 prompt roles.",
@@ -169,8 +165,6 @@ def test_missing_count_token_fires_d4(tmp_path):
 
 
 def test_unbindable_count_spelling_fires_d4(tmp_path):
-    # "39 agents" is a spelling invariant 8 cannot bind — the number would
-    # silently detach from the tree count
     _write(tmp_path, plugin={
         "name": "f", "description": "A pipeline with 39 agents."
     })
@@ -193,7 +187,6 @@ def test_plugin_exposed_count_matching_passes(tmp_path):
 
 
 def test_percentage_case_variant_fires_d3(tmp_path):
-    # "_PERCENT_RE" is lowercase-only; the caller must lowercase first
     _write(tmp_path, plugin={
         "name": "f",
         "description": "A 31 Percent reduction — 39 prompt roles.",
@@ -210,7 +203,6 @@ def test_plugin_exposed_case_variant_fires_d5(tmp_path):
 
 
 def test_near_miss_spelling_agentic_fires_d4(tmp_path):
-    # "39-agentic" must not count as a bound "N-agent" token
     _write(tmp_path, plugin={
         "name": "f", "description": "A 39-agentic workflow suite."
     })
@@ -218,7 +210,6 @@ def test_near_miss_spelling_agentic_fires_d4(tmp_path):
 
 
 def test_near_miss_spelling_singular_role_fires_d4(tmp_path):
-    # "39 prompt role" (singular) is not the licensed plural spelling
     _write(tmp_path, plugin={
         "name": "f", "description": "A suite with 39 prompt role."
     })

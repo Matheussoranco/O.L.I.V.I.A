@@ -1,11 +1,4 @@
 #!/usr/bin/env python3
-"""Deterministic, advisory-only cross-run adjudication activity recorder.
-
-The runtime intentionally has no default paths, clock, network, model, judge,
-directory scan, or environment-variable inputs.  All authority comes from an
-explicit terminal state, its sealed five-family inventory, and hash-bound
-artifacts beneath an explicit artifact root.
-"""
 
 from __future__ import annotations
 
@@ -93,7 +86,6 @@ GROUP_RE = re.compile(r"^SOURCE-GROUP-[A-Za-z0-9][A-Za-z0-9._-]{0,95}$")
 
 
 class ActivityError(Exception):
-    """Bounded public failure with a closed CLI error code."""
 
     def __init__(self, code: str, detail: str):
         super().__init__(detail)
@@ -300,7 +292,6 @@ def _safe_relative(root: Path, relative: str) -> Path:
 
 
 def _read_artifact_relative(root: Path, relative: str, limit: int) -> bytes:
-    """Descriptor-relative no-follow traversal prevents parent-component swaps."""
     if not isinstance(relative, str) or not relative or len(relative) > 512:
         raise ActivityError("PATH", "invalid relative artifact path")
     pure = PurePosixPath(relative)
@@ -588,11 +579,6 @@ def _group_artifacts(row: dict[str, Any]) -> list[list[dict[str, Any]]]:
 
 
 def seal_terminal_inventory(state_path: str | Path, artifact_root: str | Path, pending_bindings: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Post-terminal best-effort helper: hash explicit pending rows and seal them.
-
-    ``pending_bindings`` is authority supplied by the state tracker's sole
-    writer.  It contains no hashes.  This helper performs no discovery.
-    """
     state_file = Path(state_path)
     root = Path(artifact_root)
     _validate_source_rows(pending_bindings, pending=True)
@@ -1336,7 +1322,6 @@ def _cmd_build(args: argparse.Namespace) -> str:
         "data_minimization": copy.deepcopy(DATA_MINIMIZATION),
     }
     _validate_manifest_authority(manifest, root)
-    # Full extraction here proves every projected artifact before publishing input.
     _extract_run(manifest, root, 1)
     _atomic_create(Path(args.output), canonical_bytes(manifest) + b"\n")
     return f"[ARS-ADJUDICATION-ACTIVITY] built_input run_id={_json_id(run_id)}; source_count=5"
@@ -1375,7 +1360,6 @@ def _cmd_append(args: argparse.Namespace) -> str:
                 raise ActivityError("CONFLICT", "input receipt is retained under a different run id")
         if len(store["runs"]) >= MAX_RUNS:
             raise ActivityError("CAP", "retained run cap reached")
-        # Source and terminal replay occurs only for a genuinely new identity.
         record = _extract_run(manifest, root, store["next_sequence"])
         candidate = copy.deepcopy(store)
         candidate["runs"].append(record)

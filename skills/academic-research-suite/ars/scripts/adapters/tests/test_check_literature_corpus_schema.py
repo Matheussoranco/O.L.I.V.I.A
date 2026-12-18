@@ -1,5 +1,3 @@
-"""Tests for the CI lint that validates passport/rejection-log examples
-against their schemas and enforces citation_key uniqueness."""
 import copy
 import json
 import os
@@ -288,7 +286,7 @@ def test_fails_on_schema_violation(tmp_path):
             {
                 "citation_key": "chen2024",
                 "title": "T",
-                "authors": [{}],  # invalid author
+                "authors": [{}],
                 "year": 2024,
                 "source_pointer": "file:///x.pdf",
             }
@@ -338,16 +336,10 @@ def test_passes_on_valid_rejection_log(tmp_path):
 
 
 def test_default_mode_scans_repo_examples():
-    """With no args, script scans scripts/adapters/examples/** for
-    expected_passport.yaml and expected_rejection_log.yaml and validates
-    each. This is the CI-invoked mode. At this point the examples don't
-    exist yet (T7-T9 will populate them), so 0 (no files) is acceptable."""
     r = _run([])
     assert r.returncode in (0, 1)
 
 
-# --- T4 reminder (codex T3-review P2): FORMAT_CHECKER must be wired ---
-# Otherwise format=date-time is silently ignored on generated_at and obtained_at.
 
 def test_passport_with_invalid_obtained_at_format_fails(tmp_path):
     passport = {
@@ -387,7 +379,6 @@ def test_rejection_log_with_invalid_generated_at_format_fails(tmp_path):
     )
 
 
-# --- additional integration coverage ---
 
 def test_help_flag_runs_clean():
     r = _run(["--help"])
@@ -396,8 +387,6 @@ def test_help_flag_runs_clean():
 
 
 def test_passport_other_obtained_via_without_adapter_name_fails(tmp_path):
-    """T2 patch contract: obtained_via='other' requires adapter_name.
-    Lint must propagate the schema's allOf if/then conditional."""
     passport = {
         "literature_corpus": [
             {
@@ -407,7 +396,6 @@ def test_passport_other_obtained_via_without_adapter_name_fails(tmp_path):
                 "year": 2024,
                 "source_pointer": "file:///x.pdf",
                 "obtained_via": "other",
-                # adapter_name missing
             }
         ]
     }
@@ -417,7 +405,6 @@ def test_passport_other_obtained_via_without_adapter_name_fails(tmp_path):
 
 
 def test_rejection_log_other_reason_with_empty_detail_fails(tmp_path):
-    """T3 patch contract: detail.minLength=1 must be enforced."""
     log = {
         "adapter_name": "x",
         "adapter_version": "1",
@@ -429,12 +416,8 @@ def test_rejection_log_other_reason_with_empty_detail_fails(tmp_path):
     assert r.returncode != 0
 
 
-# --- T4-T6 patch (codex 2026-04-25) ---
 
 def test_passport_missing_literature_corpus_key_fails(tmp_path):
-    """[P1] A passport YAML without literature_corpus must fail lint.
-    Previously `data.get('literature_corpus', [])` defaulted to empty
-    list and silently passed."""
     passport = {"some_other_field": "value"}
     _write_yaml(tmp_path, "passport.yaml", passport)
     r = _run(["--passport", str(tmp_path / "passport.yaml")])
@@ -443,7 +426,6 @@ def test_passport_missing_literature_corpus_key_fails(tmp_path):
 
 
 def test_passport_empty_dict_fails(tmp_path):
-    """[P1] {} must fail too — same root cause."""
     passport = {}
     _write_yaml(tmp_path, "passport.yaml", passport)
     r = _run(["--passport", str(tmp_path / "passport.yaml")])
@@ -451,30 +433,23 @@ def test_passport_empty_dict_fails(tmp_path):
 
 
 def test_passport_top_level_list_fails_cleanly(tmp_path):
-    """[P2] Top-level list YAML must produce a controlled lint error,
-    not crash with AttributeError on .get()."""
     p = tmp_path / "passport.yaml"
     p.write_text("- a\n- b\n- c\n", encoding="utf-8")
     r = _run(["--passport", str(p)])
     assert r.returncode != 0
-    # Crash would surface a Python traceback. Controlled error path emits
-    # something readable on stderr.
     assert "Traceback" not in r.stderr
     assert "AttributeError" not in r.stderr
 
 
 def test_passport_malformed_yaml_fails_cleanly(tmp_path):
-    """[P2] Malformed YAML must not surface yaml.ParserError to stderr;
-    the lint should report it as a per-file failure."""
     p = tmp_path / "passport.yaml"
-    p.write_text("a: [\n", encoding="utf-8")  # unterminated flow seq
+    p.write_text("a: [\n", encoding="utf-8")
     r = _run(["--passport", str(p)])
     assert r.returncode != 0
     assert "Traceback" not in r.stderr
 
 
 def test_rejection_log_top_level_list_fails_cleanly(tmp_path):
-    """[P2] Same crash protection on the rejection-log path."""
     p = tmp_path / "rejection_log.yaml"
     p.write_text("- a\n- b\n", encoding="utf-8")
     r = _run(["--rejection-log", str(p)])
@@ -491,15 +466,6 @@ def test_rejection_log_malformed_yaml_fails_cleanly(tmp_path):
 
 
 def test_default_mode_catches_bad_examples_fixture(tmp_path):
-    """[P2] Tighten the default-scan test. Drop a known-bad
-    expected_passport.yaml under a fake examples root and verify the
-    lint exits non-zero. We do this by setting EXAMPLES_ROOT via env
-    override (not currently supported), so we instead invoke the
-    script with cwd pointing at a synthesized repo layout. Simpler:
-    create the bad fixture under the real repo's examples_root in a
-    new sub-dir, run, then clean up."""
-    # Synthesize a fake adapter dir under the real repo so the
-    # script's EXAMPLES_ROOT glob finds it.
     fake_dir = REPO_ROOT / "scripts/adapters/examples/_codex_negative_test"
     fake_dir.mkdir(parents=True, exist_ok=True)
     bad = fake_dir / "expected_passport.yaml"
@@ -510,7 +476,7 @@ def test_default_mode_catches_bad_examples_fixture(tmp_path):
         encoding="utf-8",
     )
     try:
-        r = _run([])  # default mode = scan examples
+        r = _run([])
         assert r.returncode != 0
         assert "_codex_negative_test" in r.stderr or "validation" in r.stderr.lower()
     finally:
@@ -518,10 +484,8 @@ def test_default_mode_catches_bad_examples_fixture(tmp_path):
         fake_dir.rmdir()
 
 
-# --- v3.9.0 contamination_signals (openalex_unmatched + crossref_unmatched) ---
 
 def test_v3_9_0_passes_on_non_manual_with_openalex_and_crossref(tmp_path):
-    """v3.9.0 — lint accepts a non-manual entry with all three lookup fields."""
     passport = {
         "literature_corpus": [
             {
@@ -546,7 +510,6 @@ def test_v3_9_0_passes_on_non_manual_with_openalex_and_crossref(tmp_path):
 
 
 def test_v3_9_0_rejects_manual_entry_with_openalex_unmatched(tmp_path):
-    """v3.9.0 — lint rejects a manual entry carrying openalex_unmatched (extended not-rule)."""
     passport = {
         "literature_corpus": [
             {
@@ -585,11 +548,6 @@ def _laundering_entry(venue_type_source):
 
 
 def test_v3_10_rejects_laundered_venue_type_source(tmp_path):
-    """#329: the laundering guard (R2-P1) must run over REAL passport entries, not
-    just fixtures. An entry whose venue_type_provenance is trusted_source_declared
-    but whose venue_type_source names a lookup index (OpenAlex) is laundering a
-    k=3-unmatched signal into a declared-trust signal. The schema only types the
-    field as a non-empty string, so this MUST be caught by the wired lint."""
     passport = {"literature_corpus": [_laundering_entry("OpenAlex")]}
     path = _write_yaml(tmp_path, "passport.yaml", passport)
     r = _run(["--passport", str(path)])
@@ -601,9 +559,6 @@ def test_v3_10_rejects_laundered_venue_type_source(tmp_path):
 
 
 def test_v3_10_accepts_legitimate_declared_venue_type_source(tmp_path):
-    """#329 negative control: a trusted_source_declared entry whose venue_type_source
-    names a legitimate publisher/registry feed (NOT one of the three lookup indexes)
-    passes. Guards against the wired lint over-rejecting every declared source."""
     passport = {"literature_corpus": [_laundering_entry("Springer-publisher-feed")]}
     path = _write_yaml(tmp_path, "passport.yaml", passport)
     r = _run(["--passport", str(path)])
@@ -614,12 +569,8 @@ def test_v3_10_accepts_legitimate_declared_venue_type_source(tmp_path):
 
 
 def test_v3_10_non_string_venue_type_source_reports_schema_error_not_crash(tmp_path):
-    """#329 (codex P2): a non-string venue_type_source (123) is a schema-type
-    violation. The wired laundering guard calls .strip(), which would crash on a
-    non-str. The validator must report the schema error cleanly, NOT traceback —
-    the guard is only run on string fields."""
     entry = _laundering_entry("placeholder")
-    entry["venue_type_source"] = 123  # schema-invalid: must be a string
+    entry["venue_type_source"] = 123
     passport = {"literature_corpus": [entry]}
     path = _write_yaml(tmp_path, "passport.yaml", passport)
     r = _run(["--passport", str(path)])

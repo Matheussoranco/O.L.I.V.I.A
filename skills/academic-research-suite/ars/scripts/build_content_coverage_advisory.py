@@ -1,11 +1,4 @@
 #!/usr/bin/env python3
-"""Finalize, replay-validate, and render the bounded #681 LLM advisory.
-
-The runtime consumes evaluator judgments only as explicit input.  It performs no
-model call, prose classification, retrieval, directory scan, or ambient source
-lookup.  Every authority and packet pointer is re-established from the complete
-#666/#667 named input set before it is copied into the advisory carrier.
-"""
 from __future__ import annotations
 
 import argparse
@@ -19,7 +12,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, NoReturn
 
-try:  # Direct execution puts scripts/ on sys.path.
+try:
     from build_submission_packet_manifest import validate_submission_packet_manifest
     from evidence_rows import (
         ADVISORY_SCHEMA_VERSION,
@@ -31,7 +24,7 @@ try:  # Direct execution puts scripts/ on sys.path.
         strict_percent_decode,
     )
     from resolve_human_subjects_authority import ContractError, digest, load_json
-except ModuleNotFoundError:  # Package-style imports used by some test runners.
+except ModuleNotFoundError:
     from scripts.build_submission_packet_manifest import (  # type: ignore[no-redef]
         validate_submission_packet_manifest,
     )
@@ -112,11 +105,11 @@ STATUS_REASON = {
 
 
 class ContentCoverageAdvisoryError(ValueError):
-    """A #681 draft, binding, or report violates the frozen contract."""
+    pass
 
 
 class ContentCoverageAdvisoryInputError(ContentCoverageAdvisoryError):
-    """A named CLI input could not be loaded as a supported strict value."""
+    pass
 
 
 def _fail(path: str, message: str) -> NoReturn:
@@ -610,8 +603,6 @@ def _ineligible_result(
     elif documented and not requirement["structured_expectations"]:
         reasons = ["NO_PROFILED_STRUCTURED_EXPECTATIONS"]
     elif documented:
-        # External dependencies remain visible in deterministic_entry_refs but
-        # do not suppress passage checks over packet-owned documented artifacts.
         return None
     elif external:
         status = "ACCEPTANCE_UNVERIFIED"
@@ -632,13 +623,6 @@ def _ineligible_result(
 
 
 def _overlay_applicability_unresolved(manifest: dict[str, Any]) -> bool:
-    """Return the sole open-gate unresolved state supported by #681.
-
-    Exact #667 replay guarantees that closed authority/capability states never
-    carry requirement entries.  Missing overlay selection is different: base
-    entries remain available, but their applicability is not complete enough
-    for passage evaluation.
-    """
 
     reasons = manifest["unresolved_reasons"]
     if not reasons:
@@ -659,7 +643,6 @@ def _preflight(
     registry: dict[str, Any],
     resolved: dict[str, Any],
 ) -> dict[str, Any]:
-    """Replay the deterministic layer and fail before advisory inputs are read."""
 
     try:
         validate_submission_packet_manifest(
@@ -700,16 +683,12 @@ def finalize_advisory(
     manifest: dict[str, Any],
     session_sources: Mapping[str, str],
 ) -> dict[str, Any]:
-    """Finalize explicit evaluator judgments after exact #667 replay."""
 
     binding = _preflight(
         manifest, inventory, packet_root, context, registry, resolved
     )
     judgments = _validate_draft(draft)
     applicability_unresolved = _overlay_applicability_unresolved(manifest)
-    # Do not inspect supplied content when authority applicability is unresolved.
-    # Draft observations are still parsed so any attempt to target such a
-    # requirement fails as an explicit ineligible judgment below.
     contents = (
         {}
         if applicability_unresolved
@@ -878,7 +857,6 @@ def validate_advisory(
     manifest: dict[str, Any],
     session_sources: Mapping[str, str],
 ) -> None:
-    """Require canonical exact replay from every named input."""
 
     _preflight(manifest, inventory, packet_root, context, registry, resolved)
     _enforce_advisory_byte_limit(advisory)
@@ -926,7 +904,6 @@ def render_advisory(
     page: int = 1,
     page_size: int = 25,
 ) -> str:
-    """Replay and render the final advisory plus replay-bound evidence pages."""
 
     validate_advisory(
         advisory,
@@ -1104,9 +1081,6 @@ def main(argv: list[str] | None = None) -> int:
         context = load_json(args.context)
         registry = load_json(args.registry)
         resolved = load_json(args.resolved)
-        # The deterministic replay/gates precede even opening advisory draft or
-        # session-content paths.  A closed gate cannot be turned into an input
-        # read oracle by naming an unavailable --source-map.
         _preflight(
             manifest,
             inventory,
@@ -1116,9 +1090,6 @@ def main(argv: list[str] | None = None) -> int:
             resolved,
         )
         draft = load_json(args.draft)
-        # Overlay selection may remain explicitly unprovided while the base
-        # authority gate is open.  In that state #681 reports applicability as
-        # unresolved and must not even open the named content map.
         session_sources = (
             {}
             if _overlay_applicability_unresolved(manifest)
@@ -1135,8 +1106,6 @@ def main(argv: list[str] | None = None) -> int:
                 manifest,
                 session_sources,
             )
-            # Do not append a transport newline: an exactly 8 MiB canonical
-            # carrier must remain loadable through the shared 8 MiB JSON cap.
             _emit(_canonical_bytes(advisory).decode("utf-8"), args.output)
             return 0
         advisory = load_json(args.advisory)

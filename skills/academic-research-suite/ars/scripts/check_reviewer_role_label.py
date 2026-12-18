@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Pin #611's public Journal-Fit Reviewer name and frozen eic/EIC tokens."""
 from __future__ import annotations
 
 import argparse
@@ -273,8 +272,6 @@ FORBIDDEN_REVIEW_DISPATCH = {
     "README.ko-KR.md": ("1차 심사팀 대 좁은 re-review 팀 경계",),
 }
 
-# These are display contexts, not a repo-wide ban on EIC. Serialized source IDs,
-# `contract_role: eic`, frozen evidence, and real-journal EIC roles remain valid.
 FORBIDDEN_DISPLAY = {
     "README.md": ("(EIC + 3 dynamic reviewers",),
     "README.zh-TW.md": ("（主編 +",),
@@ -334,10 +331,6 @@ FORBIDDEN_DISPLAY = {
     ),
 }
 
-# Full-mode execution has five seats: four configured scoring identities plus
-# the fixed Devil's Advocate. A 4/4 count is valid only when the prose names the
-# non-DA consensus denominator. Role separation and blinding are typed axes;
-# neither licenses a binary "independent reports" claim.
 FORBIDDEN_PANEL_LANGUAGE = {
     "academic-paper-reviewer/WORKFLOW.md": (
         "dynamically configures 5 reviewers",
@@ -363,8 +356,6 @@ FORBIDDEN_PANEL_LANGUAGE = {
     ),
 }
 
-# Active cross-model documentation may state observed blinding and separate
-# execution, but those facts do not prove statistically independent errors.
 FORBIDDEN_BINARY_INDEPENDENCE = {
     "docs/SETUP.md": ("Cross-model generates independent critique",),
     "deep-research/agents/devils_advocate_agent.md": ("needed for an independent critique",),

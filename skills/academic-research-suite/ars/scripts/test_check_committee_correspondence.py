@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Schema, mutation, and end-to-end tests for #668 correspondence accounting."""
 from __future__ import annotations
 
 import copy

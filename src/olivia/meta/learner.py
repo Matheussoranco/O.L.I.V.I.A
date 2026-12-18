@@ -1,8 +1,3 @@
-"""MetaLearner — record labelled task outcomes, learn which strategies win.
-
-Inherited from I.S.A.A.C.: a small SQLite ledger of (task_kind, strategy,
-success) rows whose Laplace-smoothed win-rates feed back into expert routing.
-"""
 
 from __future__ import annotations
 
@@ -32,11 +27,6 @@ ON outcomes (task_kind, strategy);
 
 
 class MetaLearner:
-    """Outcome ledger with win-rate queries.
-
-    Routing consumers should only query buckets whose rows have an external
-    correctness label. Self-reported confidence belongs in a separate bucket.
-    """
 
     def __init__(self, db_path: Path | None = None) -> None:
         from olivia.config import settings
@@ -63,7 +53,6 @@ class MetaLearner:
         duration_s: float = 0.0,
         meta: dict | None = None,
     ) -> None:
-        """Persist a single outcome into the ledger."""
         with self._session() as conn:
             conn.execute(
                 "INSERT INTO outcomes (ts, task_kind, strategy, success, duration_s, meta_json)"
@@ -79,7 +68,6 @@ class MetaLearner:
             )
 
     def observed_win_rate(self, task_kind: str, strategy: str) -> float | None:
-        """Laplace-smoothed ``(wins + 1) / (n + 2)``; ``None`` when unseen."""
         with self._session() as conn:
             row = conn.execute(
                 "SELECT COUNT(*), COALESCE(SUM(success), 0) FROM outcomes"
@@ -92,7 +80,6 @@ class MetaLearner:
         return (wins + 1.0) / (n + 2.0)
 
     def win_rate(self, task_kind: str, strategy: str, default: float = 0.5) -> float:
-        """Laplace-smoothed ``(wins + 1) / (n + 2)``; ``default`` when unseen."""
         observed = self.observed_win_rate(task_kind, strategy)
         return default if observed is None else observed
 
@@ -102,12 +89,10 @@ class MetaLearner:
         candidates: list[str],
         default: float = 0.5,
     ) -> list[str]:
-        """Sort ``candidates`` by historical win-rate descending, ties preserved."""
         scores = {strat: self.win_rate(task_kind, strat, default=default) for strat in candidates}
         return sorted(candidates, key=lambda s: scores[s], reverse=True)
 
     def stats(self) -> dict:
-        """Aggregate summary per (task_kind, strategy)."""
         with self._session() as conn:
             rows = conn.execute(
                 "SELECT task_kind, strategy, COUNT(*), COALESCE(SUM(success), 0)"
@@ -129,7 +114,6 @@ _singleton: MetaLearner | None = None
 
 
 def get_meta_learner() -> MetaLearner:
-    """Process-wide MetaLearner singleton."""
     global _singleton
     if _singleton is None:
         _singleton = MetaLearner()

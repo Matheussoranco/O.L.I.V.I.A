@@ -1,10 +1,3 @@
-"""Unit tests for check_215_field_norm.py (#215).
-
-The lint reads the three real reviewer surfaces. These tests (a) assert the shipped
-files pass, and (b) monkey-patch the file reader to inject mutated content so every
-assertion is shown to be non-vacuous (RED when the #215 block/marker is removed or
-de-scoped). Mirrors the falsifiability discipline of check_v3_9_2_phase_boundary.
-"""
 from __future__ import annotations
 
 import re
@@ -28,8 +21,6 @@ class TestShipped(unittest.TestCase):
 
 
 class TestMutations(unittest.TestCase):
-    """Each test patches cfn._read to serve a mutated copy of ONE surface and asserts the
-    lint goes RED with a message naming that surface."""
 
     def setUp(self) -> None:
         self._orig_read = cfn._read
@@ -63,8 +54,6 @@ class TestMutations(unittest.TestCase):
         )
 
     def test_domain_must_not_scoped_to_block(self) -> None:
-        """Removing 'MUST NOT' from the Step 5 block must fail even though MUST NOT may exist
-        elsewhere in the file — proving the check is block-scoped, not file-wide."""
         errors = self._patch(
             DOMAIN,
             lambda t: self._strip_in_block(
@@ -105,8 +94,6 @@ class TestMutations(unittest.TestCase):
         )
 
     def test_calibration_anti_circularity_removed_fails(self) -> None:
-        """Removing the anti-circularity anchor (the gold-set pointer) from Phase 3.5 must fail —
-        this is the codex P1 fix that the classifier rates grounding, not norm-correctness."""
         errors = self._patch(
             CAL,
             lambda t: self._strip_in_block(
@@ -122,8 +109,6 @@ class TestMutations(unittest.TestCase):
         )
 
     def test_domain_grounding_clause_removed_fails(self) -> None:
-        """codex P2: a bare `MUST` check passes on `MUST NOT` alone. Deleting the load-bearing
-        positive grounding clause must still fail — assert the specific clause, not a modal verb."""
         errors = self._patch(
             DOMAIN,
             lambda t: self._strip_in_block(
@@ -139,9 +124,6 @@ class TestMutations(unittest.TestCase):
         )
 
     def test_da_output_format_column_removed_fails(self) -> None:
-        """codex P1: deleting the CRITICAL/MAJOR table columns from the Output Format block must
-        fail even though the snake_case field names remain in the gating prose elsewhere — proves
-        the column check is scoped to the output block, not file-wide."""
         errors = self._patch(
             DA,
             lambda t: self._strip_in_block(
@@ -154,12 +136,7 @@ class TestMutations(unittest.TestCase):
         )
 
     def test_da_single_table_column_removed_fails(self) -> None:
-        """codex re-review P1: if ONLY the CRITICAL table loses its columns while MAJOR keeps
-        them, a whole-block check would find the names in MAJOR and false-pass. Each severity
-        subsection must be checked separately. Mutate only the CRITICAL table header row."""
         def drop_critical_columns(t: str) -> str:
-            # Replace the column names on the CRITICAL table's header row only (first occurrence
-            # after '#### CRITICAL'), leaving the MAJOR table intact.
             idx = t.index("#### CRITICAL")
             head = t[:idx]
             tail = t[idx:]
@@ -177,8 +154,6 @@ class TestMutations(unittest.TestCase):
         )
 
     def test_domain_must_weakened_to_should_fails(self) -> None:
-        """codex re-review P1: weakening 'MUST** ground' to 'SHOULD** ground' must fail — the
-        load-bearing invariant is the positive MUST requirement, not just the grounding phrase."""
         errors = self._patch(
             DOMAIN,
             lambda t: self._strip_in_block(
@@ -194,9 +169,6 @@ class TestMutations(unittest.TestCase):
         )
 
     def test_calibration_risk_definitions_removed_fails(self) -> None:
-        """codex P2: the intro line already contains 'low / med / high', so a bare-word check
-        passes after the three definition bullets are deleted. Removing a definition marker
-        (**`high`**) must fail."""
         errors = self._patch(
             CAL,
             lambda t: self._strip_in_block(
@@ -212,10 +184,6 @@ class TestMutations(unittest.TestCase):
         )
 
     def test_block_not_truncated_by_code_fence(self) -> None:
-        """The Output Format block embeds a ```markdown sample report whose code fence contains
-        '## Devil's Advocate Review' etc. _block() must NOT treat those fenced ## lines as the
-        next header — otherwise the block truncates early and drops the CRITICAL table below it.
-        This asserts the real columns (below the fence) are inside the captured block."""
         block = cfn._block(self._files[DA], r"^## Output Format")
         self.assertIsNotNone(block)
         self.assertIn("Field-Norm Boundary", block, "fence-aware _block must reach the CRITICAL table")
@@ -223,10 +191,6 @@ class TestMutations(unittest.TestCase):
 
     @staticmethod
     def _strip_in_block(text: str, header: str, needle: str, replacement: str) -> str:
-        """Replace `needle` with `replacement` ONLY inside the block starting at `header`
-        (up to the next ##/### header), leaving any same-string occurrences elsewhere intact.
-        Lets a test prove block-scoping rather than file-wide presence. Reuses the lint's own
-        `_block()` so the test and the production scope logic cannot drift apart."""
         block = cfn._block(text, re.escape(header))
         if block is None:
             return text

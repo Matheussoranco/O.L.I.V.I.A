@@ -1,15 +1,3 @@
-"""Tests for ars_anchorize_draft.py (#89 Item 7 Slice A, spec §8.1).
-
-Pins the three §8.1 anchorize properties — idempotent (second run
-byte-identical), content-neutral (output minus marker lines == input),
-manifest agreement (per-block hashes AND base_draft_hash equal an
-independent apply-side recomputation) — plus fresh-ID assignment,
-CRLF handling, schema validity of the emitted manifest, and the CLI
-rejection path.
-
-Run standalone:
-    python -m unittest scripts/test_ars_anchorize_draft.py -v
-"""
 from __future__ import annotations
 
 import json

@@ -1,4 +1,3 @@
-"""Practice worksheets — seeded offline generation, solved answer keys."""
 
 from __future__ import annotations
 

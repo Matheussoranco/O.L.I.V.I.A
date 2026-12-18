@@ -1,33 +1,4 @@
 #!/usr/bin/env python3
-"""Consent-surface builder for the #655 claim-standing probe (design §3.1/§3.2).
-
-Turns one Phase E Claim Registry row plus explicit researcher decisions into
-a schema-valid `claim-standing-query-plan/1.0` (retrieval_only) or `/1.1`
-(retrieval_plus_stance) plan, or into an explicit local `not_checked`
-declination record. The §3.1 trigger is exact: at Stage 2.5 the recorded
-`HIGH-IMPACT` tier is the registry witness (`RANDOM`, `TOP-UP`, and
-`NOT-SELECTED` are never eligible); at Stage 4.5 the `ALL` registry is not
-permission — a row is eligible only with the recorded five-part high-impact
-basis, and a basis-less row stays ineligible until the researcher confirms
-the classification. A Stage 2.5 row whose registry recorded no basis stays
-eligible by tier, but binding a plan still needs the basis, supplied through
-the same recorded researcher confirmation; the basis provenance (registry
-vs researcher confirmation) is displayed on the consent surface and never
-written back to the registry.
-
-Consent is bound before any dispatchable plan exists. `propose` renders the
-closed §3.2 consent surface, which embeds the complete consentable-plan
-projection (claim, queries, roster, filters, content classes, caps, stance
-plan, creation time) — what is shown IS what the receipt later binds.
-`bind` compares the decisions' surface hash against the exact current
-surface: absence produces a `consent_absent` declination, any drift a
-`consent_invalidated` declination, and an explicit cancel a
-`consent_cancelled` declination — each an explicit local `not_checked`
-record with no plan and no network or model call anywhere in the builder.
-Eligibility, hashing, and final validation replay through the Track A
-substrate (`build_claim_standing_candidate_ledger`). The builder never
-mutates its inputs.
-"""
 from __future__ import annotations
 
 import argparse
@@ -40,7 +11,7 @@ from typing import Any
 try:
     from scripts import build_claim_standing_candidate_ledger as substrate
     from scripts import claim_standing_discovery as discovery
-except ImportError:  # direct script execution
+except ImportError:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     import build_claim_standing_candidate_ledger as substrate  # noqa: E402
     import claim_standing_discovery as discovery  # noqa: E402
@@ -68,7 +39,7 @@ CONSENT_CHOICES = [
 
 
 class PlanBuilderError(Exception):
-    """Fail-closed refusal: no plan may be constructed from these inputs."""
+    pass
 
 
 def _fail(message: str) -> None:
@@ -119,16 +90,6 @@ def _confirmed_basis(confirmation: dict[str, Any]) -> list[str]:
 def assess_eligibility(
     registry_row: dict[str, Any], confirmation: dict[str, Any] | None = None
 ) -> dict[str, Any]:
-    """Apply the §3.1 trigger to one Claim Registry row.
-
-    The verdict never mutates the row. At Stage 2.5 the recorded HIGH-IMPACT
-    tier alone is the eligibility witness; the plan's five-part basis then
-    comes from the registry when recorded, otherwise from a recorded
-    researcher confirmation. At Stage 4.5 a basis-less ALL row is ambiguous
-    and stays ineligible until the researcher confirms the classification.
-    A confirmation can supply a missing basis; it cannot override a wrong
-    selection tier.
-    """
     checkpoint = registry_row.get("checkpoint")
     _require(
         checkpoint in substrate.CHECKPOINT_REQUIRED_TIER,
@@ -173,8 +134,6 @@ def assess_eligibility(
         "basis_source": basis_source,
         "reasons": reasons,
         "requires_confirmation": requires_confirmation,
-        # A row is dispatchable only when nothing further is owed by the
-        # researcher — consumers must never branch on `eligible` alone.
         "dispatchable": not reasons and not requires_confirmation,
     }
 
@@ -333,7 +292,6 @@ def _explicit_string_list(decisions: dict[str, Any], field: str) -> list[str]:
 def _draft_plan(
     registry_row: dict[str, Any], decisions: dict[str, Any]
 ) -> tuple[dict[str, Any], dict[str, Any] | None, str, dict[str, Any] | None]:
-    """Everything of the future plan except the consent block and plan hash."""
     basis, basis_source, confirmation = _resolved_basis(registry_row, decisions)
     stance_plan = _stance_plan(decisions)
     version = (
@@ -377,12 +335,6 @@ def _draft_plan(
 def build_consent_surface(
     registry_row: dict[str, Any], decisions: dict[str, Any]
 ) -> dict[str, Any]:
-    """The closed §3.2 consent receipt content, shown before any acceptance.
-
-    Embeds the complete consentable-plan projection of the plan `bind` would
-    construct from the same inputs, so the surface digest covers every field
-    the consent receipt later binds.
-    """
     return _surface_from_draft(
         *_draft_plan(registry_row, decisions), decisions
     )
@@ -499,19 +451,6 @@ def _declination(
 def bind_plan(
     registry_row: dict[str, Any], decisions: dict[str, Any]
 ) -> dict[str, Any]:
-    """Bind researcher acceptance to the exact proposed consent surface.
-
-    Returns the schema-valid plan, or an explicit `not_checked` declination
-    record: `consent_absent` when no surface hash was supplied,
-    `consent_invalidated` when the supplied hash does not match the exact
-    current surface (claim edit, filter change, provider change, cap change,
-    persistence change), and `consent_cancelled` on an explicit cancel.
-    Never mutates its inputs; performs no network or model call.
-    """
-    # An explicit cancel is a refusal of consent, not an acceptance to
-    # verify: it needs no surface hash and is recorded before any binding
-    # comparison (a proposed retrieval_plus_stance surface followed by a
-    # cancel must record consent_cancelled, never consent_invalidated).
     if decisions.get("decision") == "cancel":
         return _declination(registry_row, decisions, "consent_cancelled")
     draft, stance_plan, basis_source, confirmation = _draft_plan(
@@ -613,8 +552,6 @@ def main(argv: list[str] | None = None) -> int:
         else:
             result = bind_plan(registry_row, decisions)
             if result.get("record_kind") == DECLINATION_KIND:
-                # Distinct status: a declination is neither a bound plan
-                # (0) nor an assessment error (1).
                 print(json.dumps(result, ensure_ascii=False, indent=2))
                 return 3
             elif args.output is None:

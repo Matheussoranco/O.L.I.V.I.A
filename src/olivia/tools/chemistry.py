@@ -1,10 +1,3 @@
-"""Chemistry — periodic table, molar mass, and equation balancing, offline.
-
-All deterministic: a formula parser that understands nested groups and
-hydrates, molar mass from IUPAC standard atomic weights, and stoichiometric
-balancing by exact rational nullspace (conservation of atoms).  No LLM, no
-network — this is the symbolic backbone of O.L.I.V.I.A.'s chemistry answers.
-"""
 
 from __future__ import annotations
 
@@ -13,8 +6,6 @@ import re
 from fractions import Fraction
 from typing import Any
 
-# symbol → (atomic number, standard atomic weight in g/mol).  Bracketed IUPAC
-# values (no stable isotope) use a representative mass number.
 ELEMENTS: dict[str, tuple[int, float]] = {
     "H": (1, 1.008),
     "He": (2, 4.002602),
@@ -153,7 +144,7 @@ def _parse_group(text: str) -> dict[str, int] | None:
             multiplier = int(digits.group()) if digits else 1
             i += len(digits.group()) if digits else 0
             group = stack.pop()
-            if not stack:  # unbalanced ')'
+            if not stack:
                 return None
             for element, count in group.items():
                 stack[-1][element] = stack[-1].get(element, 0) + count * multiplier
@@ -167,19 +158,18 @@ def _parse_group(text: str) -> dict[str, int] | None:
             count = int(match.group(2)) if match.group(2) else 1
             stack[-1][element] = stack[-1].get(element, 0) + count
             i = match.end()
-    if len(stack) != 1:  # unbalanced '('
+    if len(stack) != 1:
         return None
     return stack[0]
 
 
 def parse_formula(formula: str) -> dict[str, int] | None:
-    """Formula → {element: count}, honouring groups and hydrates ('CuSO4·5H2O')."""
     text = formula.strip().replace(" ", "")
     text = text.replace("[", "(").replace("]", ")").replace("{", "(").replace("}", ")")
     if not text:
         return None
     total: dict[str, int] = {}
-    for part in re.split(r"[·.*]", text):  # hydrate / addition compounds
+    for part in re.split(r"[·.*]", text):
         if not part:
             continue
         lead = re.match(r"^(\d+)(.+)$", part)
@@ -196,7 +186,6 @@ def parse_formula(formula: str) -> dict[str, int] | None:
 
 
 def molar_mass(formula: str) -> dict[str, Any]:
-    """Molar mass (g/mol) with a per-element breakdown; ``ok`` False on parse error."""
     counts = parse_formula(formula)
     if not counts:
         return {"ok": False, "error": f"could not parse formula '{formula}'"}
@@ -252,7 +241,7 @@ def _null_vector(rows: list[list[Fraction]], ncols: int) -> list[Fraction] | Non
         if r == len(mat):
             break
     free_cols = [c for c in range(ncols) if c not in pivot_cols]
-    if len(free_cols) != 1:  # not uniquely balanceable
+    if len(free_cols) != 1:
         return None
     free = free_cols[0]
     vector = [Fraction(0)] * ncols
@@ -263,7 +252,6 @@ def _null_vector(rows: list[list[Fraction]], ncols: int) -> list[Fraction] | Non
 
 
 def balance_equation(equation: str) -> dict:
-    """Balance a chemical equation ('H2 + O2 -> H2O') by conservation of atoms."""
     normalised = (
         equation.replace("→", "->").replace("⟶", "->").replace("⇌", "->").replace("⇋", "->")
     )
@@ -331,7 +319,6 @@ def _format_term(coefficient: int, species: str) -> str:
     return species if coefficient == 1 else f"{coefficient} {species}"
 
 
-# Common compound names → molecular formula (for natural-language chemistry queries).
 COMMON_COMPOUNDS: dict[str, str] = {
     "water": "H2O",
     "methane": "CH4",
@@ -419,7 +406,6 @@ _HALOGENS = {"Cl", "Br", "I"}
 
 
 def resolve_formula(text: str) -> str | None:
-    """Resolve a chemical formula or common compound name to a valid formula."""
     cleaned = text.strip().rstrip(".,?!;:")
     if not cleaned:
         return None
@@ -432,7 +418,6 @@ def resolve_formula(text: str) -> str | None:
 
 
 def resolve_element(text: str) -> str | None:
-    """Resolve an element symbol or English name to its IUPAC symbol."""
     cleaned = text.strip().rstrip(".,?!;:")
     if cleaned in ELEMENTS:
         return cleaned
@@ -440,7 +425,6 @@ def resolve_element(text: str) -> str | None:
 
 
 def percent_composition(formula: str, element: str) -> dict[str, Any]:
-    """Compute mass percentage of ``element`` in ``formula``."""
     resolved_formula = resolve_formula(formula)
     resolved_el = resolve_element(element)
     if resolved_formula is None:
@@ -488,14 +472,12 @@ def _known_oxidation_rules(counts: dict[str, int], target: str, charge: int) -> 
         elif el == "Al":
             assigned[el] = +3
         elif el == "H":
-            # Binary metal hydrides (e.g. NaH, CaH2) assign H = -1.
             others = elements - {"H"}
             if others and all(o in (_ALKALI_METALS | _ALKALINE_EARTH | {"Al"}) for o in others):
                 assigned[el] = -1
             else:
                 assigned[el] = +1
         elif el == "O":
-            # Peroxide exceptions (H2O2, Na2O2, K2O2, BaO2) and OF2.
             if elements == {"O", "F"} and counts.get("F") == 2 and counts.get("O") == 1:
                 assigned[el] = +2
             elif (
@@ -517,7 +499,6 @@ def _known_oxidation_rules(counts: dict[str, int], target: str, charge: int) -> 
 
 
 def oxidation_state(formula: str, element: str, charge: int = 0) -> dict[str, Any]:
-    """Determine the oxidation state of ``element`` in ``formula`` via IUPAC rules."""
     resolved_formula = resolve_formula(formula)
     resolved_el = resolve_element(element)
     if resolved_formula is None:

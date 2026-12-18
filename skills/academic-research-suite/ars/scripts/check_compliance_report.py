@@ -1,11 +1,4 @@
 #!/usr/bin/env python3
-"""Validate an ARS compliance report against compliance_report.schema.json.
-
-Usage: python scripts/check_compliance_report.py path/to/report.json
-
-Exit 0 on pass (warnings may still be printed to stderr).
-Exit 1 on validation failure.
-"""
 from __future__ import annotations
 
 import argparse
@@ -33,10 +26,8 @@ def validate(report: dict) -> list[str]:
 
 
 def warn_suspicious(report: dict) -> list[str]:
-    """Non-blocking soft warnings for semantic red flags."""
     warnings = []
 
-    # CA-3: sycophancy risk — all 17 items pass with no evidence citations.
     pt = report.get("prisma_trAIce")
     if isinstance(pt, dict):
         by_tier = pt.get("by_tier", {})
@@ -50,7 +41,6 @@ def warn_suspicious(report: dict) -> list[str]:
                 "CA-3 self-check should trigger in the agent. Consider re-running."
             )
 
-    # CA-4: RAISE pass with empty evidence array for that principle.
     raise_obj = report.get("raise", {})
     for name, status in raise_obj.get("principles", {}).items():
         if status == "pass" and not raise_obj.get("principle_evidence", {}).get(name):
@@ -59,11 +49,6 @@ def warn_suspicious(report: dict) -> list[str]:
                 "CA-4 should have downgraded this to 'warn [weak evidence]'."
             )
 
-    # #95 maturity disclosure: when prisma_trAIce subtree is present but
-    # protocol_maturity is missing, suggest the agent populate it.
-    # Opt-in (ARS_WARN_MISSING_MATURITY=1) to preserve the zero-touch
-    # promise for entries authored before Schema 12's protocol_maturity
-    # field landed.
     if os.environ.get("ARS_WARN_MISSING_MATURITY") == "1":
         if isinstance(pt, dict) and "protocol_maturity" not in pt:
             warnings.append(

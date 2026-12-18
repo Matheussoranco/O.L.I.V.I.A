@@ -1,4 +1,3 @@
-"""Mutation tests for the #665 human-subjects output boundary."""
 from __future__ import annotations
 
 import shutil

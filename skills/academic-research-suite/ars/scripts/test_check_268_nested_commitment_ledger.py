@@ -1,10 +1,4 @@
 #!/usr/bin/env python3
-"""Mutation tests for check_268_nested_commitment_ledger.
-
-Each invariant is exercised against a deliberately-mutated in-memory fixture to
-confirm it FAILs — guarding against a trivial accept-all regression
-(feedback_schema_mutation_test_for_constraints). The clean fixture must PASS.
-"""
 from __future__ import annotations
 
 import copy
@@ -54,7 +48,6 @@ CLEAN_SEED = {
                     "commitment_type": "add_experiment",
                     "required_evidence_type": "new_figure",
                     "fulfillment_status": "not-fulfilled",
-                    # unfulfilled_rationale omitted → COMMITMENT_GAP trigger (valid)
                 }
             ],
             "expected_commitment_gap": True,
@@ -75,7 +68,6 @@ class TestCleanPasses(unittest.TestCase):
 
 class TestRealFiles(unittest.TestCase):
     def test_real_files_pass(self):
-        # The shipped artifacts must satisfy the lint end-to-end (hits disk).
         self.assertEqual(lint.main(), 0)
 
 
@@ -118,14 +110,11 @@ class TestN3LifecycleCoherence(unittest.TestCase):
 
     def test_nonfulfilled_with_empty_rationale_fails(self):
         seed = copy.deepcopy(CLEAN_SEED)
-        # P2 first commitment is not-fulfilled with rationale; blank it out.
         seed["cases"][1]["expected_commitments"][0]["unfulfilled_rationale"] = "   "
         errs = lint.check_seed(seed)
         self.assertTrue(any("N3" in e and "empty" in e for e in errs), errs)
 
     def test_nonfulfilled_with_null_rationale_fails(self):
-        # A bare `unfulfilled_rationale:` (YAML null) must not read as populated
-        # via the str(None) == "None" trap — it is a present-but-blank key.
         seed = copy.deepcopy(CLEAN_SEED)
         seed["cases"][1]["expected_commitments"][0]["unfulfilled_rationale"] = None
         errs = lint.check_seed(seed)
@@ -148,8 +137,6 @@ class TestN3LifecycleCoherence(unittest.TestCase):
 
 class TestN3bGapOracleCoherence(unittest.TestCase):
     def test_false_gap_on_silent_omission_fails(self):
-        # N1 (not-fulfilled, no rationale) genuinely SHOULD gap; flipping its
-        # oracle to False must be caught.
         seed = copy.deepcopy(CLEAN_SEED)
         n1 = next(c for c in seed["cases"] if c["case_id"] == "N1")
         n1["expected_commitment_gap"] = False
@@ -157,7 +144,6 @@ class TestN3bGapOracleCoherence(unittest.TestCase):
         self.assertTrue(any("N3b" in e and "N1" in e for e in errs), errs)
 
     def test_true_gap_on_fully_fulfilled_fails(self):
-        # F1 is fully fulfilled (no gap); claiming a gap must be caught.
         seed = copy.deepcopy(CLEAN_SEED)
         f1 = next(c for c in seed["cases"] if c["case_id"] == "F1")
         f1["expected_commitment_gap"] = True
@@ -165,8 +151,6 @@ class TestN3bGapOracleCoherence(unittest.TestCase):
         self.assertTrue(any("N3b" in e and "F1" in e for e in errs), errs)
 
     def test_quoted_boolean_gap_flag_fails(self):
-        # A quoted "false" on a genuine-gap case would coerce truthy under bool();
-        # the oracle must reject non-boolean expected_commitment_gap outright.
         seed = copy.deepcopy(CLEAN_SEED)
         n1 = next(c for c in seed["cases"] if c["case_id"] == "N1")
         n1["expected_commitment_gap"] = "false"
@@ -184,8 +168,6 @@ class TestN4N5IndexNotation(unittest.TestCase):
         self.assertTrue(any("index notation" in e for e in errs), errs)
 
     def test_legacy_array_description_passes(self):
-        # The schema's legacy-normalization note references `fulfillment_status: [...]`
-        # (array literal, not a subscript) — that must NOT trip the index regex.
         errs = lint.check_index_notation("x", "old top-level `fulfillment_status: [...]` arrays")
         self.assertEqual(errs, [])
 

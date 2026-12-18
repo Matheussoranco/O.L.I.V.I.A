@@ -1,10 +1,3 @@
-"""Hypothesis generation — falsifiable by construction.
-
-Every Hypothesis must carry observable predictions and a concrete refutation
-test; :func:`is_falsifiable` enforces this symbolically, so unfalsifiable LLM
-output is dropped rather than propagated.  Offline, a single low-confidence
-template hypothesis keeps the cycle runnable end-to-end.
-"""
 
 from __future__ import annotations
 
@@ -30,7 +23,6 @@ _UNFALSIFIABLE_MARKERS = (
 
 
 def is_falsifiable(h: Hypothesis) -> bool:
-    """Symbolic Popper check: refutation test + predictions + testable wording."""
     if not h.falsification_test.strip() or not h.predictions:
         return False
     statement = h.statement.lower()
@@ -68,7 +60,6 @@ def generate_hypotheses(
     client: LLMClient | None = None,
     max_hypotheses: int = 3,
 ) -> list[Hypothesis]:
-    """Propose up to ``max_hypotheses`` falsifiable hypotheses for a question."""
     client = client or get_client("strong")
 
     if client.available:
@@ -85,7 +76,7 @@ def generate_hypotheses(
             '"confidence": 0..1}. Every hypothesis must be falsifiable.'
         )
         payload = ask_json(client, prompt, system=RESEARCH_SYSTEM)
-        if isinstance(payload, dict):  # tolerate {"hypotheses": [...]} or single hypothesis object
+        if isinstance(payload, dict):
             if "hypotheses" in payload:
                 payload = payload.get("hypotheses", [])
             elif "statement" in payload:
@@ -102,7 +93,6 @@ def generate_hypotheses(
             if falsifiable:
                 return falsifiable[:max_hypotheses]
 
-    # Offline template — keeps the cycle runnable; confidence is honest (low).
     return [
         Hypothesis(
             statement=(
@@ -127,7 +117,6 @@ def revise_hypothesis(
     critique: str,
     client: LLMClient | None = None,
 ) -> Hypothesis:
-    """Return a revised child hypothesis addressing a critique."""
     client = client or get_client("strong")
 
     if client.available:

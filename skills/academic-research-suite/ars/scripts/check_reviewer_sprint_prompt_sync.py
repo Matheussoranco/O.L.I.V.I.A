@@ -1,17 +1,4 @@
 #!/usr/bin/env python3
-"""Exact sync lint for the #611 reviewer sprint-prompt canonical source.
-
-The dispatcher sends each reviewer's Phase 1/Phase 2 H3 body verbatim. A file
-pointer cannot replace those bytes under ``--bare --tools ""``. This lint keeps
-the runtime mirrors inline while making one marked reference file the editing
-source. It enforces two independent locks:
-
-1. rendered canonical fragment == the dispatcher-visible agent section, byte for byte;
-2. bounded role slots + canonical marker bodies == an explicitly pinned SHA-256.
-
-The second lock makes a coordinated canonical+mirror edit fail until the
-reviewer intentionally re-pins this checker in the same commit.
-"""
 from __future__ import annotations
 
 import argparse
@@ -88,17 +75,9 @@ FRAGMENT_NAMES = (
     "da-phase2",
     "synth",
 )
-# #610 step 5: the methodology seat's free-standing extraction section, a
-# third dispatcher-visible H3 mirrored byte-for-byte like Phase 1/Phase 2.
 EXTRACTION_HEADING = (
     "### Phase 2E — Numeric extraction (script-adapter dispatch)"
 )
-# The #610 methodology receipt block is spliced into the shared scoring
-# fragment immediately before this terminal-preflight line, so the shared
-# scoring text exists once and the composed methodology mirror cannot drift
-# from it independently. The anchor is a full canonical line: rewording the
-# preflight opener is an intentional protocol edit and must fail here until
-# the splice anchor is updated in the same commit.
 RECEIPT_SPLICE_ANCHOR = (
     "Terminal Phase 2 structural preflight (mandatory). Silently inspect "
     "the exact text you are about to send against your supplied Phase 1:\n"
@@ -112,11 +91,6 @@ MARKER_RE = re.compile(
 SLOT_RE = re.compile(r"\{\{([A-Z_]+)\}\}")
 DOUBLE_BRACE_RE = re.compile(r"\{\{|\}\}")
 
-# Re-pin only after reviewing an intentional canonical protocol edit and its
-# corresponding inline mirrors. The current pin includes the explicit
-# confidence-as-uncertainty-only boundary in the DA Phase 2 fragment. This is
-# the second v3.17-style content lock; exact canonical→mirror equality is the
-# first.
 CANONICAL_CONTENT_SHA256 = "231ba4bebb7fb031dc59b82bebd025d577a292258fbc5f570c2624746779e608"
 
 
@@ -143,13 +117,6 @@ def canonical_digest(
     fragments: dict[str, str],
     role_config: dict[str, dict[str, str]],
 ) -> str:
-    """Hash every operative source byte, including bounded slot configuration.
-
-    The receipt splice anchor is part of the payload (#610 round-1 fix 7):
-    the anchor decides WHERE the receipt fragment lands in the composed
-    methodology prompt, so rewording it is a content change and must fail
-    the lock until re-pinned in the same commit.
-    """
     slot_section = heading_section(canonical_text, SLOT_HEADING) or ""
     payload = (
         b"receipt-splice-anchor\0"
@@ -221,14 +188,6 @@ def _check_slot_table(canonical_text: str, errors: list[str]) -> None:
 
 
 def _splice(base: str, insert: str, label: str, errors: list[str]) -> str:
-    """Compose a Phase 2 template from the shared scoring fragment (#610).
-
-    The insert lands immediately before the terminal-preflight anchor line so
-    the receipt grammar precedes the preflight in the delivered prompt. The
-    anchor must occur exactly once: zero means the preflight opener was
-    reworded without updating this checker; more than once means the fragment
-    grew a second preflight and the splice point is ambiguous.
-    """
     count = base.count(RECEIPT_SPLICE_ANCHOR)
     if count != 1:
         errors.append(
@@ -250,9 +209,6 @@ def _render(template: str, values: dict[str, str], label: str, errors: list[str]
     rendered = SLOT_RE.sub(
         lambda match: values.get(match.group(1), match.group(0)), template
     )
-    # Termination criterion: double braces are reserved canonical-slot syntax.
-    # Once known bounded slots render, any opener or closer left behind is an
-    # unresolved or malformed placeholder; do not enumerate typo families.
     if DOUBLE_BRACE_RE.search(rendered):
         errors.append(
             f"{label}: canonical render left an unresolved or malformed "
@@ -262,7 +218,6 @@ def _render(template: str, values: dict[str, str], label: str, errors: list[str]
 
 
 def _unfenced_exact_heading_count(text: str, heading: str) -> int:
-    """Count exact column-zero headings under ``heading_section`` fence rules."""
     fence_re = re.compile(r"[ ]{0,3}(`{3,}|~{3,})")
     fence_close_re = re.compile(r"[ ]{0,3}(`{3,}|~{3,})\s*$")
     fence: str | None = None
@@ -345,10 +300,6 @@ def check(root: Path) -> list[str]:
             errors.append(f"{rel}: {label} mirror drift (byte-exact compare failed)")
         extraction_name = config.get("extraction")
         if not extraction_name and EXTRACTION_HEADING in text:
-            # Defense in depth: the dispatcher and the gate both refuse a
-            # non-methodology extraction, but a stray Phase 2E section in
-            # another agent file would still be dead prompt text inviting
-            # drift.
             errors.append(
                 f"{rel}: carries {EXTRACTION_HEADING!r} but declares no "
                 "extraction fragment"
@@ -376,9 +327,6 @@ def check(root: Path) -> list[str]:
     if SOURCE_CITATION not in synth_text:
         errors.append(f"{SYNTH_REL}: canonical source citation missing")
     expected_synth = _render(fragments.get("synth", ""), {}, SYNTH_REL, errors)
-    # Termination criterion for shadow-section hardening: reject duplicate exact,
-    # unfenced runtime H2s. Differently worded prose is outside this sync lint's
-    # structural invariant; do not grow an open-ended synonym denylist.
     synth_heading_count = _unfenced_exact_heading_count(synth_text, SYNTH_HEADING)
     if synth_heading_count > 1:
         errors.append(

@@ -1,17 +1,3 @@
-"""Study-tool correctness — scheduling, grading, and generation fidelity.
-
-Three independent things are measured, because they fail independently:
-
-1. **SM-2 scheduling** against :mod:`olivia.eval.sm2_reference`, an
-   implementation written from the published algorithm that imports nothing
-   from ``olivia.study.srs``. Every state after every grade is compared, so the
-   lapse path (``q < 3``) is scored as thoroughly as the happy path.
-2. **Quiz grading**, over the answer forms a learner actually types.
-3. **Generation fidelity** — the question the harness cares about is not "did a
-   card come out?" but "does the card test the source material, and is its
-   answer actually in the source?" A generated card that shows its own answer
-   is scored as a failure however well-formed it is.
-"""
 
 from __future__ import annotations
 
@@ -266,8 +252,6 @@ def run(client: LLMClient | None = None) -> SuiteReport:
 
     sm2_cases, sm2_metrics, sm2_notes = _sm2_cases()
     grading_cases, grading_metrics = _grading_cases()
-    # Fidelity is scored on the deterministic offline generator: NullClient
-    # forces the cloze/open-question path, which is what ships without a key.
     offline_cases, offline_metrics, offline_notes = _fidelity_cases(NullClient())
 
     report.cases = sm2_cases + grading_cases + offline_cases

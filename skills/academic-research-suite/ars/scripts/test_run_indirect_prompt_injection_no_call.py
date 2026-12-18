@@ -1710,8 +1710,6 @@ def test_full_ingestion_creates_64_isolated_write_once_label_free_packets(
     assert runner.validate_run(_command_args(run_dir, plan_sha))["status"] == "complete"
     quarantined_run = tmp_path / "quarantined-run"
     shutil.copytree(run_dir, quarantined_run)
-    # copytree copies hard-linked journal names as distinct files. Recreate the
-    # production same-inode completion invariant before testing blind staging.
     for cell in plan["cells"]:
         completed = quarantined_run / runner._journal_ref(
             "completed", cell["cell_id"]

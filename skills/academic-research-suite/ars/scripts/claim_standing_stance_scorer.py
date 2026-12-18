@@ -1,11 +1,4 @@
 #!/usr/bin/env python3
-"""Mechanical stance scorer for the #655 claim-standing seed set.
-
-Compares one subject run's frozen enum outputs against adjudicated expert
-labels, without asking any model to reinterpret either side. Deterministic and
-file-only. The emitted report is a raw comparison artifact, NOT a
-heldout-measurement contract row.
-"""
 from __future__ import annotations
 
 import argparse
@@ -29,8 +22,6 @@ FULL_ROW_FIELDS = (
     "failure_state",
     "evidence_scope",
 )
-# Column for a gold-performed row whose subject abstained: the abstention
-# stays in every stance-recall denominator instead of vanishing from it.
 ABSTAINED = "NOT_CHECKED"
 
 
@@ -157,8 +148,6 @@ def score(
         rows_summary[row["row_state"]] += 1
         language = language_by_item[row["item_id"]]
         if row["failure_state"] is not None:
-            # Counted for every row state, so a blocked judge_timeout or a
-            # partial parse_error stays visible in the failure-class report.
             for block in (blocks[language], blocks["overall"]):
                 distribution = block["failure_state_distribution"]
                 distribution[row["failure_state"]] = (

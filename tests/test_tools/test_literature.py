@@ -1,4 +1,3 @@
-"""Literature tools — parsing, dedupe, and offline degradation (no network)."""
 
 from __future__ import annotations
 
@@ -76,8 +75,8 @@ def test_literature_search_dedupes_and_ranks(monkeypatch):
 
     results = literature.literature_search("q", max_results=5)
     titles = [p.title for p in results]
-    assert len(results) == 2  # a and b merged by title key
-    assert titles[0] == "Same title"  # highest citations first; DOI version kept
+    assert len(results) == 2
+    assert titles[0] == "Same title"
     assert results[0].doi == "10.1/x"
 
 

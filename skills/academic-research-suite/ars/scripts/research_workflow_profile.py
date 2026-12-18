@@ -1,12 +1,4 @@
 #!/usr/bin/env python3
-"""Validate and apply the research-workflow-profile/1.0 contract (#742).
-
-The runtime is deliberately manuscript-blind.  It reads only explicitly
-supplied profile/receipt/inventory paths, never proposes a family from content,
-and emits selection state to stdout.  Profile corrections are append-only:
-every caller-declared stage output is represented by a visible stale mark and
-no scholar-owned artifact is opened, rewritten, or deleted.
-"""
 from __future__ import annotations
 
 import argparse
@@ -30,7 +22,6 @@ RECEIPT_SCHEMA_VERSION = "research-workflow-profile-selection-receipt/1.0"
 PROFILE_HASH_PLACEHOLDER = "0" * 64
 JCS_SAFE_INTEGER_MAX = 9_007_199_254_740_991
 
-# Frozen with docs/design/2026-08-17-742-... §2 and the #745 matrix.
 TASK_FAMILIES = (
     "rq_formation",
     "retrieval",
@@ -168,7 +159,7 @@ _AUTHORITY_FIELDS = {"task_family", "authority", "requirement"}
 
 
 class ContractError(ValueError):
-    """Raised when a profile, receipt, or correction input fails closed."""
+    pass
 
 
 def _fail(path: str, message: str) -> NoReturn:
@@ -206,7 +197,6 @@ def _reject_non_jcs_numbers(value: Any, path: str = "document") -> None:
 
 
 def canonical_bytes(value: Any) -> bytes:
-    """Restricted JCS bytes for the closed, integer-only #742 value domain."""
 
     _reject_non_jcs_numbers(value)
     try:
@@ -358,7 +348,6 @@ def _validate_authority_point(value: Any, path: str) -> dict[str, Any]:
 
 
 def profile_digest(profile: Mapping[str, Any]) -> str:
-    """Compute the self-referential profile digest using the zero placeholder."""
 
     candidate = copy.deepcopy(dict(profile))
     candidate["content_sha256"] = PROFILE_HASH_PLACEHOLDER
@@ -523,7 +512,6 @@ def validate_profile(profile: Mapping[str, Any], *, verify_digest: bool = True) 
 
 
 def seal_profile(profile: Mapping[str, Any]) -> dict[str, Any]:
-    """Return a deep-copied profile with its canonical content digest finalized."""
 
     sealed = copy.deepcopy(dict(profile))
     sealed["content_sha256"] = PROFILE_HASH_PLACEHOLDER
@@ -534,7 +522,6 @@ def seal_profile(profile: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def load_profile(path: Path) -> dict[str, Any]:
-    """Load, canonical-storage check, close-shape check, and digest-check a profile."""
 
     profile = load_json(path, require_canonical=True)
     validate_profile(profile)
@@ -542,7 +529,6 @@ def load_profile(path: Path) -> dict[str, Any]:
 
 
 def effective_stage_map(profile: Mapping[str, Any]) -> dict[str, dict[str, str]]:
-    """Expand omitted task families to explicit unresolved_fit without mutation."""
 
     validate_profile(profile)
     declared = profile["stage_map"]
@@ -564,7 +550,6 @@ def profile_binding(profile: Mapping[str, Any]) -> dict[str, str]:
 
 
 def validate_profile_catalog(profiles: Sequence[Mapping[str, Any]]) -> None:
-    """Refuse two different documents published under one id/version pair."""
 
     seen: dict[tuple[str, str], bytes] = {}
     for index, profile in enumerate(profiles):
@@ -580,7 +565,6 @@ def validate_profile_catalog(profiles: Sequence[Mapping[str, Any]]) -> None:
 
 
 def validate_shipped_field_general(profile: Mapping[str, Any]) -> None:
-    """Pin the mandatory shipped fallback values from design §4."""
 
     validate_profile(profile)
     if profile["profile_id"] != "field_general":
@@ -761,7 +745,6 @@ def create_selection_receipt(
     ars_suite_version: str,
     selected_at: str,
 ) -> dict[str, Any]:
-    """Create one explicit initial selection receipt; no manuscript inference."""
 
     validate_profile(profile)
     _validate_selection_source(profile, selected_by)
@@ -788,7 +771,6 @@ def create_selection_receipt(
 def create_fallback_receipt(
     *, ars_suite_version: str, selected_at: str
 ) -> dict[str, Any]:
-    """Make the no-selection state an explicit, visible field-general receipt."""
 
     profile = load_profile(DEFAULT_FIELD_GENERAL_PROFILE)
     validate_shipped_field_general(profile)
@@ -842,7 +824,6 @@ def correct_selection(
     ars_suite_version: str,
     selected_at: str,
 ) -> dict[str, Any]:
-    """Append a correction and non-destructive stale marks for prior outputs."""
 
     validate_selection_receipt(receipt)
     validate_profile(previous_profile)
@@ -897,9 +878,6 @@ def correct_selection(
                 "state": "stale",
                 "reason": "profile_context_changed",
                 "marked_at": selected_at,
-                # The list is intentionally attached to each stale mark.  A
-                # downstream consumer gates only authority-sensitive reuse;
-                # absence never means an authority is unnecessary in general.
                 "authority_requirements_introduced": copy.deepcopy(introduced),
                 "authority_sensitive_reuse_gate": (
                     "unmet" if introduced else "not_introduced"
@@ -913,7 +891,6 @@ def correct_selection(
 def active_selection_summary(
     receipt: Mapping[str, Any], profile: Mapping[str, Any]
 ) -> dict[str, Any]:
-    """Return a compact display model that never hides an active fallback."""
 
     validate_selection_receipt(receipt)
     validate_profile(profile)

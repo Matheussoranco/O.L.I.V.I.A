@@ -1,13 +1,4 @@
 #!/usr/bin/env python3
-"""Tests for the verify_passport CLI (Delta 5 ad-hoc entry point).
-
-Spec: docs/design/2026-05-21-v3.10-182-promote-citation-gate-spec.md §2 Delta 5
-(`python -m scripts.verify_passport <passport.yaml>`).
-
-The CLI is a thin wrapper: it loads a passport YAML and prints the
-verification summary as JSON. Network resolvers are real by default; tests
-inject a no-network clients factory via the public `run` seam.
-"""
 from __future__ import annotations
 
 import json
@@ -20,8 +11,6 @@ import pytest
 
 @pytest.fixture(autouse=True)
 def _isolated_cache(tmp_path, monkeypatch):
-    """#541: the CLI defaults to cache-through — point every test at a tmp DB
-    so no test ever touches the user's real ~/.cache/ars/verification.db."""
     monkeypatch.setenv("ARS_VERIFICATION_CACHE_PATH", str(tmp_path / "cli-v.db"))
 import yaml
 
@@ -43,9 +32,6 @@ def _no_network_clients():
 
 
 def _entry(**overrides):
-    # Schema-valid corpus entry: all five required corpus fields, NO ref_slug
-    # (literature_corpus_entry.schema is additionalProperties:False — the ref_slug
-    # lives in writer prose, not the corpus).
     base = {
         "citation_key": "a", "title": "T",
         "authors": [{"family": "Doe", "given": "J"}], "year": 2020,
@@ -63,10 +49,6 @@ def _write_passport(tmp_path, corpus):
 
 
 def test_cli_fixture_is_schema_valid():
-    """Guard the guard: the _entry fixture must validate against
-    literature_corpus_entry.schema.json, so the CLI tests exercise the real
-    production shape (the #332 masking bug was a fixture carrying a forbidden
-    ref_slug field)."""
     import json
     from jsonschema import Draft202012Validator
     schema = json.loads((
@@ -78,23 +60,15 @@ def test_cli_fixture_is_schema_valid():
 
 
 def test_cli_refuses_without_prose_join(tmp_path, capsys):
-    """Default behavior: a passport-only CLI cannot honestly emit a
-    citation_verification_summary, because the summary contract requires the
-    prose-sourced ref_slug join that a passport alone does not carry. The CLI
-    refuses (nonzero) with a clear error rather than fabricating ref_slug (#332)."""
     from verify_passport import run
     passport = _write_passport(tmp_path, [_entry()])
     rc = run([str(passport)], clients_factory=_no_network_clients)
     assert rc != 0
     err = capsys.readouterr().err
-    assert "ref_slug" in err or "prose" in err  # explains why it refused
+    assert "ref_slug" in err or "prose" in err
 
 
 def test_cli_synthetic_ref_slug_uses_citation_key(tmp_path, capsys):
-    """Explicit escape hatch: --synthetic-ref-slug citation_key synthesizes
-    ref_slug from citation_key so the ad-hoc tool can still produce output. It
-    warns on stderr that the result is diagnostic (not prose-join-safe) so no
-    downstream consumer mistakes it for a real prose join (#332)."""
     from verify_passport import run
     passport = _write_passport(tmp_path, [_entry(citation_key="a")])
     rc = run([str(passport), "--synthetic-ref-slug", "citation_key"],
@@ -104,10 +78,9 @@ def test_cli_synthetic_ref_slug_uses_citation_key(tmp_path, capsys):
     out = json.loads(captured.out)
     assert len(out) == 1
     assert out[0]["citation_key"] == "a"
-    assert out[0]["ref_slug"] == "a"  # synthesized from citation_key
-    assert out[0]["lookup_verified"] == "false"  # id-keyed unmatched
-    assert out[0]["anchor_present"] is False  # no prose anchor available
-    # the synthetic mode must say so on stderr (diagnostic, not prose-join-safe)
+    assert out[0]["ref_slug"] == "a"
+    assert out[0]["lookup_verified"] == "false"
+    assert out[0]["anchor_present"] is False
     assert "synthetic" in captured.err.lower() or "diagnostic" in captured.err.lower()
 
 

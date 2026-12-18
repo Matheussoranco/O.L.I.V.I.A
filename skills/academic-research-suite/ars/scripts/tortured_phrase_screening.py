@@ -1,15 +1,4 @@
 #!/usr/bin/env python3
-"""Hermetic tortured-phrase risk-marker screening for issue #660.
-
-The runtime consumes only explicitly named local inputs.  It never downloads a
-phrase list, dereferences a corpus pointer, invokes a model, judges authorship,
-or rewrites manuscript text.  A deterministic match is carried as a heuristic
-advisory because a curated-list hit is only a risk marker.
-
-CLI exit codes: 0 success, 1 fail-closed contract/replay error, 2 invocation
-error.  A snapshot failure still writes an explicit degraded/not-checked
-artifact when an output path was supplied; it never becomes a clean result.
-"""
 
 from __future__ import annotations
 
@@ -153,11 +142,10 @@ _DASHES = frozenset(
 
 
 class ScreeningError(ValueError):
-    """A named input or derived artifact violates the #660 contract."""
+    pass
 
 
 class SnapshotLoadError(ScreeningError):
-    """The supplied snapshot cannot authorize a checked result."""
 
     def __init__(
         self,
@@ -174,12 +162,11 @@ class SnapshotLoadError(ScreeningError):
 
 
 class MatchLimitError(ScreeningError):
-    """A bounded matcher resource ceiling was exceeded."""
+    pass
 
 
 @dataclass
 class MatchWorkBudget:
-    """One shared operation budget for a complete surface scan."""
 
     remaining: int = field(default_factory=lambda: MAX_MATCH_WORK_UNITS)
 
@@ -193,7 +180,6 @@ class MatchWorkBudget:
 
 @dataclass
 class ParseWorkBudget:
-    """One shared delimiter/context-candidate budget for a complete document."""
 
     remaining: int = field(default_factory=lambda: MAX_PARSE_WORK_UNITS)
 
@@ -230,7 +216,6 @@ class Segment:
 
 @dataclass(frozen=True, order=True)
 class OpaqueOpener:
-    """One lexical opener used by the source-order opaque parser."""
 
     start: int
     priority: int
@@ -335,7 +320,6 @@ def _reject_unsafe_text(value: str, field: str) -> str:
 
 
 def _reject_isolated_carriage_returns(value: str, field: str) -> str:
-    """Allow CRLF input while rejecting ambiguous bare carriage returns."""
 
     if re.search(r"\r(?!\n)", value):
         raise ScreeningError(f"{field} contains an isolated carriage return")
@@ -343,7 +327,6 @@ def _reject_isolated_carriage_returns(value: str, field: str) -> str:
 
 
 def _preflight_json_structure(text: str, *, label: str) -> None:
-    """Bound JSON depth/nodes before the decoder allocates container objects."""
 
     depth = -1
     nodes = 0
@@ -387,7 +370,6 @@ def _preflight_json_structure(text: str, *, label: str) -> None:
 
 
 def _preflight_yaml_structure(text: str, *, label: str) -> None:
-    """Bound YAML event structure before constructing the round-trip document."""
 
     parser = YAML(typ="safe")
     depth = -1
@@ -533,15 +515,6 @@ def _normalized_token_parts(value: str) -> Iterable[str]:
 
 
 def tokenize(value: str) -> list[Token]:
-    """Tokenize with reversible source spans and frozen hyphen handling.
-
-    Unicode L/N/M code points form tokens. NFKC+casefold is applied to each
-    raw token on both rule and document paths. U+00AD and a dash immediately
-    followed by a physical line break are treated as discretionary hyphenation
-    and join the surrounding token; a same-line dash is a token boundary. Other
-    format characters are boundaries. No accent stripping, stemming, or
-    lemmatization occurs.
-    """
 
     tokens: list[Token] = []
     buffer: list[str] = []
@@ -855,8 +828,6 @@ def load_snapshot(snapshot_path: Path, manifest_path: Path) -> SnapshotBundle:
                 snapshot_sha256=snapshot_sha,
                 manifest_sha256=manifest_sha,
             )
-        # The detached manifest authorizes these exact raw bytes.  Do not
-        # decode or inspect snapshot content until that byte hash has passed.
         try:
             snapshot = _strict_json_bytes(
                 snapshot_raw, label="snapshot", maximum=MAX_SNAPSHOT_BYTES
@@ -1011,13 +982,6 @@ def snapshot_state(
 
 
 def _minimal_witnesses(values: Iterable[Witness]) -> list[Witness]:
-    """Return the bounded, exact witness union in canonical order.
-
-    Only byte-identical witness spans collapse here.  A proper containing span
-    remains a distinct rule witness and is later joined with overlaps only for
-    ``unique_instance_count``; dropping it would silently change rule-match
-    cardinality for ``any`` and ``all`` expressions.
-    """
 
     unique = sorted(set(values))
     if len(unique) > MAX_NODE_WITNESSES:
@@ -1265,7 +1229,6 @@ def _paired_environment_intervals(
 
 
 def _is_backslash_escaped(text: str, index: int) -> bool:
-    """Return true when the code point at index has an odd backslash prefix."""
 
     count = 0
     cursor = index - 1
@@ -1279,7 +1242,6 @@ def _position_excluded(
     index: int,
     excluded: tuple[tuple[int, int], ...],
 ) -> bool:
-    """Test sorted, non-overlapping intervals in logarithmic time."""
 
     lower = 0
     upper = len(excluded)
@@ -1304,7 +1266,6 @@ def _find_unescaped(
     excluded: tuple[tuple[int, int], ...] = (),
     budget: ParseWorkBudget | None = None,
 ) -> int:
-    """Find a delimiter whose first code point is not backslash-escaped."""
 
     limit = len(text) if end is None else end
     cursor = start
@@ -1401,7 +1362,6 @@ def _inline_code_intervals(
 def _select_source_order_opaque_intervals(
     *groups: Iterable[tuple[int, int, str]],
 ) -> list[tuple[int, int, str]]:
-    """Keep the first opaque construct and ignore openers inside its bytes."""
 
     indexed = [
         (start, sequence, end, kind)
@@ -1436,12 +1396,6 @@ def _append_opaque_opener(
 def _markdown_opaque_openers(
     text: str, *, budget: ParseWorkBudget
 ) -> list[OpaqueOpener]:
-    """Collect only fixed-cost Markdown opener tokens.
-
-    Pairing happens later, after the earliest opener has won.  This prevents an
-    opener inside an earlier comment/code span from consuming the closer that
-    belongs to a later real construct.
-    """
 
     openers: list[OpaqueOpener] = []
     for line_match in re.finditer(r"[^\n]*(?:\n|$)", text):
@@ -1506,7 +1460,6 @@ def _markdown_opaque_openers(
 def _latex_opaque_openers(
     text: str, *, budget: ParseWorkBudget
 ) -> list[OpaqueOpener]:
-    """Collect bounded LaTeX opaque openers without backreference searches."""
 
     openers: list[OpaqueOpener] = []
     for match in re.finditer("%", text):
@@ -1532,9 +1485,6 @@ def _latex_opaque_openers(
                     (match.group(1),),
                 ),
             )
-    # A TeX control word continues through ASCII letters.  Therefore
-    # ``\verbose``/``\verbatim`` are not ``\verb``.  The starred form is an
-    # explicit variant and both forms require a non-space delimiter.
     verb_res = (
         re.compile(r"\\verb\*([^\s\n])"),
         re.compile(r"\\verb(?![A-Za-z*])([^\s\n])"),
@@ -1607,7 +1557,6 @@ def _line_end(text: str, start: int, *, include_newline: bool) -> int:
 def _close_opaque_opener(
     text: str, opener: OpaqueOpener, *, budget: ParseWorkBudget
 ) -> tuple[int, str]:
-    """Return the selected opaque interval end and its fail-safe kind."""
 
     syntax = opener.syntax
     if syntax == "markdown_fence":
@@ -1732,7 +1681,6 @@ def _quote_intervals(
     excluded: tuple[tuple[int, int], ...],
     budget: ParseWorkBudget,
 ) -> list[tuple[int, int, str]]:
-    """Pair prose quote marks linearly without crossing opaque intervals."""
 
     intervals: list[tuple[int, int, str]] = []
     for range_start, range_end in _unexcluded_ranges(len(text), excluded):
@@ -1780,7 +1728,6 @@ def _doi_title_intervals(
     excluded: tuple[tuple[int, int], ...],
     budget: ParseWorkBudget,
 ) -> list[tuple[int, int, str]]:
-    """Find DOI-link titles with monotonic cursors and no regex retry blow-up."""
 
     prefixes = (
         "https://doi.org/",
@@ -1838,7 +1785,6 @@ def _nested_environment_intervals(
     excluded: tuple[tuple[int, int], ...],
     budget: ParseWorkBudget,
 ) -> list[tuple[int, int, str]]:
-    """Recognize nested non-opaque LaTeX environments in source order."""
 
     name_pattern = "|".join(re.escape(name) for name in names)
     token_re = re.compile(r"\\(begin|end)\{(" + name_pattern + r")\}")
@@ -2049,7 +1995,6 @@ def _disposition(context: str) -> str:
 
 
 def _selected_byte_offsets(text: str, indices: Iterable[int]) -> dict[int, int]:
-    """Compute UTF-8 offsets only for bounded persisted witness endpoints."""
 
     wanted = set(indices)
     if not wanted:
@@ -2194,7 +2139,6 @@ def scan_segments(
         span = match["source_span"]
         span["utf8_start"] = offsets[span["codepoint_start"]]
         span["utf8_end"] = offsets[span["codepoint_end"]]
-    # Recompute after de-duplication so the two declared counts cannot drift.
     by_context = {context: 0 for context in CONTEXTS}
     for match in matches:
         by_context[match["context"]] += 1
@@ -2722,13 +2666,11 @@ def build_cited_signal(
 
 
 def validate_cited_signal_binding(signal: dict[str, Any], entry: dict[str, Any]) -> None:
-    """Replay source/hash/id invariants that do not require the local ruleset."""
 
     if signal.get("signal_type") != "tortured_phrase_match":
         return
     context = signal.get("tortured_phrase_context")
     if not isinstance(context, dict):
-        # Legacy v1.0 compatibility rows are intentionally not upgraded here.
         return
     _require_schema(signal, SIGNAL_SCHEMA_PATH, "tortured-phrase cited signal")
     subject = signal.get("subject")
@@ -3097,9 +3039,6 @@ def enrich_passport(
                 raise ScreeningError(
                     f"multiple current v1.2 tortured-phrase rows for {citation_key!r}/{surface}"
                 )
-        # The explicit enricher is a current-state projection, not a history
-        # ledger.  It supersedes at most one prior v1.2 row per surface in the
-        # NEW output while preserving every legacy and unrelated signal.
         preserved = [
             signal
             for signal in existing
@@ -3133,7 +3072,6 @@ def enrich_passport(
 
 
 def _degraded_corpus_reasons(document: dict[str, Any]) -> list[str]:
-    """Return reasons from current v1.2 rows degraded by this projection."""
 
     reasons: set[str] = set()
     for entry in document.get("literature_corpus", []):
@@ -3176,7 +3114,6 @@ def _reject_nonfinite_recursive(
     path: str = "passport",
     seen_containers: set[int] | None = None,
 ) -> None:
-    """Reject unsafe scalar/container states with bounded iterative traversal."""
 
     if seen_containers is None:
         seen_containers = set()

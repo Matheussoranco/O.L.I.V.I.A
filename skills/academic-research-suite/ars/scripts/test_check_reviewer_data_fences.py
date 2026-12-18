@@ -1,13 +1,4 @@
 #!/usr/bin/env python3
-"""Mutation test for check_reviewer_data_fences.py (#574 A6 / PR #578 fence pin).
-
-Confirms the lint is not a trivial accept-all: removing, weakening, or
-duplicating a fence on any pinned surface must make the lint FAIL. A positive
-control confirms the unmutated tree PASSES.
-
-Run:
-    python -m pytest scripts/test_check_reviewer_data_fences.py
-"""
 from __future__ import annotations
 
 import shutil
@@ -62,10 +53,6 @@ def _edit(root: Path, rel: str, transform) -> None:
 
 
 def _fence_paragraph(text: str, opener: str) -> str:
-    """Return the full fence paragraph starting with `opener`, through its
-    blank-line boundary. The checker compares whitespace-normalized text and
-    explicitly permits paragraph rewrapping, so the paragraph may legitimately
-    span multiple physical lines — mutations must operate on all of it."""
     lines = text.splitlines()
     for i, line in enumerate(lines):
         if line.startswith(opener):
@@ -76,7 +63,6 @@ def _fence_paragraph(text: str, opener: str) -> str:
     raise AssertionError(f"fence paragraph not found: {opener[:50]}...")
 
 
-# --- positive control ---------------------------------------------------------
 
 def test_unmutated_tree_passes(tmp_path):
     root = _mirror(tmp_path)
@@ -84,7 +70,6 @@ def test_unmutated_tree_passes(tmp_path):
     assert code == 0, f"baseline tree should PASS, stderr:\n{err}"
 
 
-# --- agent-side mutations -----------------------------------------------------
 
 def test_m1_paper_fence_deleted_from_agent(tmp_path):
     root = _mirror(tmp_path)
@@ -124,15 +109,12 @@ def test_m4_paper_fence_duplicated(tmp_path):
 
 
 def test_m5_every_agent_is_pinned(tmp_path):
-    """Deleting the paper fence in EACH agent individually must fail — no agent
-    is exempt from the pin."""
     for rel in PANEL_AGENTS:
         root = _mirror(tmp_path / rel.replace("/", "_"))
         _edit(root, rel, lambda t: t.replace(_fence_paragraph(t, PAPER_FENCE_OPEN), ""))
         assert _run(root) == 1, f"deleting paper fence in {rel} must fail"
 
 
-# --- transmission-side mutations ------------------------------------------------
 
 def test_m6_protocol_loses_paper_delimiter(tmp_path):
     root = _mirror(tmp_path)
@@ -154,7 +136,6 @@ def test_m7_protocol_loses_untrusted_rationale(tmp_path):
     assert "fence witness missing from the Phase 2 delivery step" in err
 
 
-# --- cross-model transport mutations --------------------------------------------
 
 def test_m8_cross_model_loses_lockstep(tmp_path):
     root = _mirror(tmp_path)
@@ -178,12 +159,8 @@ def test_m9_cross_model_loses_paper_delimiter(tmp_path):
     assert "cross-model transport fence witness missing" in err
 
 
-# --- delivery-block scoping (codex round-1 P1) ----------------------------------
 
 def test_m11_paper_fence_relocated_outside_phase2(tmp_path):
-    """Fence kept verbatim (file-wide count still 1) but moved OUT of the
-    '### Phase 2 — Paper-visible review' subsection — the delivered Phase 2
-    system prompt would no longer carry it. Must fail."""
     root = _mirror(tmp_path)
     rel = PANEL_AGENTS[0]
     def relocate(t: str) -> str:
@@ -196,8 +173,6 @@ def test_m11_paper_fence_relocated_outside_phase2(tmp_path):
 
 
 def test_m12_phase2_heading_renamed(tmp_path):
-    """Renaming the Phase 2 subsection heading breaks the delivery anchor the
-    protocol injects by name — must fail."""
     root = _mirror(tmp_path)
     _edit(root, PANEL_AGENTS[3],
           lambda t: t.replace("### Phase 2 — Paper-visible review",
@@ -208,8 +183,6 @@ def test_m12_phase2_heading_renamed(tmp_path):
 
 
 def test_m13_protocol_witness_relocated_outside_section(tmp_path):
-    """Protocol delivery witnesses moved out of '## 2. Two-phase reviewer call'
-    (appended at end of file) no longer describe the delivery step — must fail."""
     root = _mirror(tmp_path)
     def relocate(t: str) -> str:
         needle = "`<paper_content>...</paper_content>` data delimiter"
@@ -222,12 +195,6 @@ def test_m13_protocol_witness_relocated_outside_section(tmp_path):
 
 
 def test_m14_decoy_phase2_heading(tmp_path):
-    """Rename the real Phase 2 heading and re-home the fences under a DECOY
-    '### Phase 2 — Paper-visible review' heading appended after the file's
-    last section (outside the sprint-protocol H2). File-wide counts stay 1 and
-    a naive heading search finds the decoy — but the runtime injects the
-    subsection under '## v3.6.2 Sprint Contract Protocol', which now has
-    neither the heading nor the fences. Must fail (codex round-2 P1)."""
     root = _mirror(tmp_path)
     rel = PANEL_AGENTS[1]
     def decoy(t: str) -> str:
@@ -243,9 +210,6 @@ def test_m14_decoy_phase2_heading(tmp_path):
 
 
 def test_m16_fence_pseudo_close_with_info_string(tmp_path):
-    """A '~~~not-a-close' line does NOT close a ~~~ fence (CommonMark: closers
-    carry no info string). A decoy heading placed after such a line is still
-    fenced and must not count (round-4 P1)."""
     root = _mirror(tmp_path)
     rel = PANEL_AGENTS[4]
     def decoy(t: str) -> str:
@@ -264,10 +228,6 @@ def test_m16_fence_pseudo_close_with_info_string(tmp_path):
 
 
 def test_m15_tilde_fenced_decoy(tmp_path):
-    """Real Phase 2 heading renamed; a decoy heading + both fences re-homed
-    INSIDE a ~~~ fenced block under the sprint section. A backtick-only fence
-    tracker reads the decoy as a real section and passes (round-3 P1); the
-    CommonMark-aware extractor must fail."""
     root = _mirror(tmp_path)
     rel = PANEL_AGENTS[2]
     def decoy(t: str) -> str:
@@ -286,8 +246,6 @@ def test_m15_tilde_fenced_decoy(tmp_path):
 
 
 def test_m17_four_space_indented_pseudo_closer(tmp_path):
-    """A 4-space-indented fence run is CONTENT under CommonMark, not a closer.
-    A decoy heading after it stays fenced and must not count (round-5 P1)."""
     root = _mirror(tmp_path)
     rel = PANEL_AGENTS[0]
     def decoy(t: str) -> str:
@@ -306,9 +264,6 @@ def test_m17_four_space_indented_pseudo_closer(tmp_path):
 
 
 def test_m18_protocol_witness_moved_to_phase1_step(tmp_path):
-    """Delimiter witnesses surviving under the Phase 1 step while the Phase 2
-    step concatenates raw content must fail — witnesses bind to the ACTIVE
-    delivery clause (round-5 P1)."""
     root = _mirror(tmp_path)
     def move(t: str) -> str:
         needle = "`<paper_content>...</paper_content>` data delimiter"
@@ -322,7 +277,6 @@ def test_m18_protocol_witness_moved_to_phase1_step(tmp_path):
     assert "fence witness missing from the Phase 2 delivery step" in err
 
 
-# --- invocation error -----------------------------------------------------------
 
 def test_m10_missing_file_exits_2(tmp_path):
     root = _mirror(tmp_path)

@@ -1,4 +1,3 @@
-"""Regression tests for #738 USER_ATTESTED_READ resolution."""
 from __future__ import annotations
 
 import json
@@ -17,7 +16,7 @@ try:
     from scripts.human_read_attestation_resolver import (
         resolve_user_attested_read,
     )
-except ModuleNotFoundError:  # direct execution from scripts/
+except ModuleNotFoundError:
     from human_read_attestation_resolver import resolve_user_attested_read
 
 

@@ -1,15 +1,3 @@
-"""#655 PR-C: pipeline-wiring noninterference tests (design §9 gate 12).
-
-Running the wiring layer changes no Phase E verdict, gate, manuscript,
-citation, or read-ledger byte — proven here as (a) a static capability scan
-of the three wiring modules (import allowlist, no network / subprocess /
-Phase E / read-ledger reach, attribute-level containment of the discovery
-module to its pure roster constant, no direct file-writing calls), and (b)
-an end-to-end run of both the library seams and the CLI entry points that
-creates no files and mutates no inputs. The prose-surface markers for the
-wiring live in `scripts/check_claim_standing_candidate_ledger_integration.py`
-(single doc-pin owner), not here.
-"""
 from __future__ import annotations
 
 import ast
@@ -65,8 +53,6 @@ FORBIDDEN_CAPABILITY_MODULES = {
     "os",
 }
 PHASE_E_AND_READ_LEDGER_MODULES = {"evidence_rows", "retraction_status"}
-# The discovery module holds live transports; the wiring layer may reach
-# only its pure declared-roster constant through it.
 ALLOWED_DISCOVERY_ATTRIBUTES = {"provider_roster_defaults"}
 WRITE_CAPABLE_ATTRIBUTES = {
     "write_text",
@@ -118,7 +104,6 @@ def _discovery_aliases(tree: ast.Module) -> set[str]:
     return aliases
 
 
-# --- gate 12: static capability scan ----------------------------------------
 
 
 def test_wiring_modules_import_only_the_declared_allowlist() -> None:
@@ -147,8 +132,6 @@ def test_discovery_reach_is_limited_to_the_pure_roster_constant() -> None:
                     f"{path.name} reaches discovery.{node.attr}; only "
                     f"{sorted(ALLOWED_DISCOVERY_ATTRIBUTES)} is allowed"
                 )
-            # An alias must not escape the attribute scan by rebinding or
-            # dynamic lookup.
             if (
                 isinstance(node, ast.Assign)
                 and isinstance(node.value, ast.Name)
@@ -191,7 +174,6 @@ def test_wiring_modules_perform_no_direct_writes_or_read_ledger_access() -> None
             assert marker not in source, f"{path.name} touches {marker}"
 
 
-# --- gate 12: end-to-end run leaves everything untouched --------------------
 
 
 def _write_json(path: Path, value: object) -> Path:

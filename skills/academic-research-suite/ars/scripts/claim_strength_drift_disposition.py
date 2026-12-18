@@ -1,14 +1,4 @@
 #!/usr/bin/env python3
-"""Build and validate explicit author dispositions for detected E6 drift.
-
-The runtime is hermetic: it opens only explicitly named local artifacts, never
-calls a model or network service, never reads an ambient clock, and never
-supplies an author choice. Build and replay validation both bind every choice to
-the raw bytes of one explicitly named session-event artifact. The durable
-sidecar retains the event id, recomputed digest, and honest provenance, but not
-the transient path or raw message. Byte binding does not authenticate that the
-bytes came from a user, identify their author, or establish scientific warrant.
-"""
 from __future__ import annotations
 
 import argparse
@@ -37,7 +27,6 @@ MAX_ARTIFACT_BYTES = 8 * 1024 * 1024
 
 
 class ContractError(ValueError):
-    """Closed validation failure collection."""
 
     def __init__(self, failures: list[str]):
         self.failures = failures

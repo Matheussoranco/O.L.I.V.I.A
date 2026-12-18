@@ -1,4 +1,3 @@
-"""Units and dimensional analysis — exact conversions, dimensional guards."""
 
 from __future__ import annotations
 
@@ -51,7 +50,7 @@ def test_parse_unit_reduces_to_si_dimension():
     assert res is not None
     factor, dim = res
     assert factor == 1.0
-    assert dim == (1, 1, -2, 0, 0, 0, 0)  # m·kg·s^-2
+    assert dim == (1, 1, -2, 0, 0, 0, 0)
     assert units.parse_unit("furlong") is None
 
 

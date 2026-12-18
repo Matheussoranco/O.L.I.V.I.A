@@ -1,4 +1,3 @@
-"""Tests for the six Schema 13.2 phase-conformance check families."""
 from __future__ import annotations
 
 import json
@@ -18,10 +17,6 @@ FULL = json.loads(FULL_PATH.read_text(encoding="utf-8"))
 
 def phase1_text(role: str, overrides=None) -> str:
     overrides = overrides or {}
-    # One paragraph per contract dimension: §4 reads
-    # `paraphrase_minimum_dimensions` ("all" in the full contract), and
-    # the real dispatch outputs carry exactly this shape, so a fixture
-    # with fewer paragraphs would stop being a valid Phase 1 at all.
     lines = ["## Contract Paraphrase", ""]
     for dim in FULL["acceptance_dimensions"]:
         lines += [f"{dim['id']} concerns {dim['name']} as the contract "
@@ -55,11 +50,6 @@ def phase1_text(role: str, overrides=None) -> str:
 def phase2_text(
     role: str, overrides=None, body="", dissent=(), receipts=None
 ) -> str:
-    """Build a Phase 2 card; a methodology card carries its #610 receipt
-    section (default: the no-recomputable-statistics attestation), because a
-    methodology card without one stopped being conformant when the receipt
-    gate landed. Pass a list of section lines via ``receipts`` to override.
-    """
     overrides = overrides or {}
     lines = [f"contract_role: {role}", ""]
     if dissent:
@@ -458,7 +448,6 @@ def test_two_dissent_dimensions_fail():
 def phase2_with_dissent_section(
     body_lines, *, late=False, role="methodology", overrides=None
 ) -> str:
-    """Splice a custom ## Scoring Plan Dissent section into a phase 2 card."""
     text = phase2_text(role, overrides)
     section = "\n".join(
         ["## Scoring Plan Dissent", "", *body_lines, ""]
@@ -480,7 +469,6 @@ def test_empty_dissent_section_records_an_auditable_diagnostic():
 
 
 def test_observed_placeholder_retraction_prose_no_longer_aborts():
-    # Verbatim shape of the 2026-07-27 perspective Phase 2 abort (#609).
     text = phase2_with_dissent_section([
         "*(omitted — Phase 1 plan holds)*",
         "",
@@ -612,7 +600,6 @@ def test_non_canonical_dissent_field_shape_aborts(field_line):
     ["## dimension_id: D1", "## rationale: plan was inadequate"],
 ])
 def test_a_dissent_hidden_from_the_sanitizers_still_aborts(hidden):
-    """Fences, comments and headings must not launder a dissent field."""
     with pytest.raises(
         phase.ConformanceError, match="DISSENT-HIDDEN|canonical unbulleted"
     ):
@@ -647,7 +634,6 @@ def test_a_wrapper_carrying_no_field_stays_tolerated(body):
 
 
 def test_a_field_shaped_heading_outside_the_span_is_not_a_dissent():
-    """parse_report permits extra H2 sections; they are not dissent fields."""
     text = phase2_with_dissent_section(["*(omitted)*"]).replace(
         "## Review Body", "## Rationale: Additional notes\n\nprose\n\n"
         "## Review Body", 1
@@ -683,7 +669,6 @@ def test_a_fenced_heading_does_not_end_the_scanned_span():
     "x\r\ny\n```\nz\n```\n",
 ])
 def test_local_fence_state_agrees_with_the_shared_stripper(sample):
-    """Anti-drift: the mirrored bookkeeping must track panel.strip_fences."""
     unfenced = [
         line for line, fenced in phase._lines_with_fence_state(sample)
         if not fenced
@@ -693,7 +678,6 @@ def test_local_fence_state_agrees_with_the_shared_stripper(sample):
 
 @pytest.mark.parametrize("fence", ["```", "~~~", "````"])
 def test_a_fenced_structural_heading_does_not_end_the_scanned_span(fence):
-    """A real section title inside a fence is inert, not a boundary."""
     text = phase2_with_dissent_section([
         "dimension_id: D1",
         "rationale: plan was inadequate",
@@ -710,11 +694,6 @@ def test_a_fenced_structural_heading_does_not_end_the_scanned_span(fence):
 
 
 def test_a_backtick_fence_with_a_backtick_info_string_is_not_a_fence():
-    """CommonMark: it opens no fence, so its lines stay ordinary content.
-
-    Treating it as one would hide the canonical dissent below it, which the
-    raw-span scan would then report as a laundered field.
-    """
     text = phase2_with_dissent_section([
         "```py`",
         "dimension_id: D1",
@@ -724,14 +703,6 @@ def test_a_backtick_fence_with_a_backtick_info_string_is_not_a_fence():
 
 
 def test_a_commented_heading_ends_the_span_and_credits_nothing():
-    """Documents an ACCEPTED miss, not a desired behaviour.
-
-    `split_sections` reads a commented heading as a real boundary, so the
-    fields below it land in that other section. Teaching the raw walk to
-    disagree cost four false aborts across review rounds and closed only this
-    miss, which grants the seat nothing: no dissent is credited, so no
-    trigger-binding exemption follows. Change deliberately, never incidentally.
-    """
     text = phase2_with_dissent_section([
         "<!--",
         "## Notes",
@@ -743,11 +714,6 @@ def test_a_commented_heading_ends_the_span_and_credits_nothing():
 
 
 def test_a_comment_marker_inside_a_fence_does_not_leak_the_span():
-    """Comment delimiters are inert inside a fence, as they are to Markdown.
-
-    Treating one as real would swallow every later heading, run the span into
-    ## Review Body, and abort a valid card on prose there.
-    """
     text = phase2_with_dissent_section([
         "```", "<!-- an unmatched marker in an example", "```",
     ]).replace(
@@ -761,7 +727,6 @@ def test_a_comment_marker_inside_a_fence_does_not_leak_the_span():
 
 
 def test_an_inline_code_comment_marker_does_not_leak_the_span():
-    """CommonMark reads it as code; only a line-initial opener hides a head."""
     text = phase2_with_dissent_section([
         "The literal `<!--` token is discussed here without a closer.",
     ]).replace(
@@ -775,7 +740,6 @@ def test_an_inline_code_comment_marker_does_not_leak_the_span():
 
 
 def test_a_duplicate_field_hidden_in_a_fence_is_counted_not_matched():
-    """Identical strings do not launder: occurrences are compared."""
     text = phase2_with_dissent_section([
         "dimension_id: D1",
         "rationale: plan was inadequate",
@@ -791,9 +755,6 @@ def test_a_duplicate_field_hidden_in_a_fence_is_counted_not_matched():
 
 
 def test_a_commented_out_dissent_is_not_credited_as_one():
-    """Pre-existing hole: strip_fences leaves comments, so canonical fields
-    inside `<!-- ... -->` were parsed as a real dissent and granted the
-    trigger-binding exemption, letting a drifting trigger through."""
     text = phase2_with_dissent_section([
         "<!--", "dimension_id: D1", "rationale: plan was inadequate", "-->",
     ])
@@ -824,12 +785,6 @@ def test_a_commented_out_dissent_cannot_excuse_a_drifting_trigger(tmp_path):
     "<!-- an aside --><!--",
 ])
 def test_a_comment_reopened_on_its_opening_line_still_hides(opener_line):
-    """Comment state is resolved by delimiter ORDER, not by presence.
-
-    A line holding a closer AND a later opener leaves the comment open, so
-    reading it as closed credited the fields below as a real dissent and
-    handed back the trigger-binding exemption this scan exists to withhold.
-    """
     text = phase2_with_dissent_section([
         opener_line,
         "dimension_id: D1",
@@ -843,8 +798,6 @@ def test_a_comment_reopened_on_its_opening_line_still_hides(opener_line):
 
 
 def test_a_comment_reopened_on_its_closing_line_still_hides():
-    """Same order rule while already inside one: the closer does not win
-    merely by appearing on a line that reopens after it."""
     text = phase2_with_dissent_section([
         "<!--",
         "an aside",
@@ -866,13 +819,6 @@ def test_a_comment_reopened_on_its_closing_line_still_hides():
     "> \t<!--", " > \t<!--",
 ])
 def test_a_container_prefixed_opener_still_hides(opener):
-    """A block opener behind a list or quote marker is still a block opener.
-
-    Rendered through CommonMark, `- <!--` puts the fields that follow inside
-    raw HTML a reader never sees, and the bullet form needs no closer at all.
-    Crediting them handed the trigger-binding exemption to a dissent invisible
-    on the page, which is the hole the raw-span scan exists to close.
-    """
     text = phase2_with_dissent_section([
         opener,
         "dimension_id: D1",
@@ -896,13 +842,6 @@ def test_a_container_prefixed_opener_still_hides(opener):
     " 1. \t<!--",
 ])
 def test_an_indented_container_marker_aborts(indented):
-    """#613: a bare `<!--` inside the dissent span is out-of-grammar
-    wherever it appears (the delivered prompts require inline code for
-    any mention), so this shape now aborts loudly instead of the
-    pre-#613 credit this test used to pin. Whether the renderer would
-    have shown the fields is decided by the output grammar now, not by
-    block-structure modelling in the parser.
-    """
     text = phase2_with_dissent_section([
         indented,
         "dimension_id: D1",
@@ -914,13 +853,6 @@ def test_an_indented_container_marker_aborts(indented):
 
 @pytest.mark.parametrize("marker", ["2.", "9)", "10.", "  2."])
 def test_an_ordered_marker_mid_paragraph_aborts(marker):
-    """#613: a bare `<!--` inside the dissent span is out-of-grammar
-    wherever it appears (the delivered prompts require inline code for
-    any mention), so this shape now aborts loudly instead of the
-    pre-#613 credit this test used to pin. Whether the renderer would
-    have shown the fields is decided by the output grammar now, not by
-    block-structure modelling in the parser.
-    """
     text = phase2_with_dissent_section([
         "Reviewed the plan and stand by it.",
         f"{marker} <!--",
@@ -933,13 +865,6 @@ def test_an_ordered_marker_mid_paragraph_aborts(marker):
 
 @pytest.mark.parametrize("marker", ["1.", "1)", "2.", "10.", "-", ">"])
 def test_a_container_marker_at_a_block_start_still_opens(marker):
-    """After a blank line every marker opens a list or quote, so the comment
-    inside it hides the fields below and the card is refused.
-
-    A block start reached some other way (a thematic break, a heading, a
-    setext underline) is covered separately; one reached from an open
-    paragraph is not a block start at all for a non-1 ordered marker.
-    """
     text = phase2_with_dissent_section([
         f"{marker} <!--",
         "dimension_id: D1",
@@ -957,13 +882,6 @@ def test_a_container_marker_at_a_block_start_still_opens(marker):
     ("-", "2."),
 ])
 def test_a_paragraph_closing_line_restores_every_marker(closer, marker):
-    """A thematic break or an ATX heading ends the paragraph above it.
-
-    The line after one is at a genuine block start, where an ordered marker of
-    any start number opens a list and so a raw-HTML comment. Reading it with
-    the paragraph-restricted pattern credited fields no reader can see, a
-    bypass neither `main` nor the pre-paragraph-fix commit had.
-    """
     text = phase2_with_dissent_section([
         "Reviewed the plan and stand by it.",
         closer,
@@ -979,13 +897,6 @@ def test_a_paragraph_closing_line_restores_every_marker(closer, marker):
 
 
 def test_a_deeply_nested_quote_line_resolves_without_backtracking():
-    """The opener test runs on every unfenced line, so it must stay linear.
-
-    An earlier spelling let a single space be claimed by either of two
-    adjacent optional-space groups, giving two ways to match each marker and
-    doubling the work per level: 20 markers already cost 0.17s and 30 would
-    have stalled the checker instead of returning a verdict.
-    """
     line = "> " * 24 + "prose that never opens a comment"
     started = time.perf_counter()
     assert phase._opens_comment(line, paragraph_open=False) is False
@@ -998,12 +909,6 @@ def test_a_deeply_nested_quote_line_resolves_without_backtracking():
     ["<!-- an aside", "-->"],
 ])
 def test_a_comment_block_is_not_a_paragraph(comment_block):
-    """Raw HTML is not a paragraph, so the line after a comment block is at a
-    block start where any ordered marker opens a list.
-
-    Recording the comment's own lines as an open paragraph read the next
-    `2. <!--` with the restricted pattern and credited the fields it hides.
-    """
     text = phase2_with_dissent_section([
         *comment_block,
         "2. <!--",
@@ -1018,13 +923,6 @@ def test_a_comment_block_is_not_a_paragraph(comment_block):
 
 @pytest.mark.parametrize("nested", ["- 2. <!--", "> 2. <!--", "> - 2. <!--"])
 def test_a_nested_marker_after_a_paragraph_aborts(nested):
-    """#613: a bare `<!--` inside the dissent span is out-of-grammar
-    wherever it appears (the delivered prompts require inline code for
-    any mention), so this shape now aborts loudly instead of the
-    pre-#613 credit this test used to pin. Whether the renderer would
-    have shown the fields is decided by the output grammar now, not by
-    block-structure modelling in the parser.
-    """
     text = phase2_with_dissent_section([
         "Standing by the plan.",
         nested,
@@ -1037,13 +935,6 @@ def test_a_nested_marker_after_a_paragraph_aborts(nested):
 
 @pytest.mark.parametrize("orphan", ["==", "--", "=", "===="])
 def test_a_marker_after_an_orphan_setext_line_aborts(orphan):
-    """#613: a bare `<!--` inside the dissent span is out-of-grammar
-    wherever it appears (the delivered prompts require inline code for
-    any mention), so this shape now aborts loudly instead of the
-    pre-#613 credit this test used to pin. Whether the renderer would
-    have shown the fields is decided by the output grammar now, not by
-    block-structure modelling in the parser.
-    """
     text = phase2_with_dissent_section([
         orphan,
         "2. <!--",
@@ -1056,8 +947,6 @@ def test_a_marker_after_an_orphan_setext_line_aborts(orphan):
 
 @pytest.mark.parametrize("marker", ["-", "*", "+"])
 def test_a_lone_bullet_at_a_block_start_is_an_empty_list_item(marker):
-    """With no paragraph above it, a bullet alone is an empty list item, so the
-    next line is at a block start where any ordered marker opens a comment."""
     text = phase2_with_dissent_section([
         marker,
         "2. <!--",
@@ -1073,13 +962,6 @@ def test_a_lone_bullet_at_a_block_start_is_an_empty_list_item(marker):
 
 @pytest.mark.parametrize("marker", ["*", "+", "2.", "10)"])
 def test_a_marker_after_a_lone_list_marker_aborts(marker):
-    """#613: a bare `<!--` inside the dissent span is out-of-grammar
-    wherever it appears (the delivered prompts require inline code for
-    any mention), so this shape now aborts loudly instead of the
-    pre-#613 credit this test used to pin. Whether the renderer would
-    have shown the fields is decided by the output grammar now, not by
-    block-structure modelling in the parser.
-    """
     text = phase2_with_dissent_section([
         "Standing by the plan.",
         marker,
@@ -1108,13 +990,6 @@ def test_a_setext_underline_closes_the_paragraph_above_it():
 
 @pytest.mark.parametrize("whitespace", ["　", " ", " ", "\x0c"])
 def test_a_marker_after_exotic_whitespace_aborts(whitespace):
-    """#613: a bare `<!--` inside the dissent span is out-of-grammar
-    wherever it appears (the delivered prompts require inline code for
-    any mention), so this shape now aborts loudly instead of the
-    pre-#613 credit this test used to pin. Whether the renderer would
-    have shown the fields is decided by the output grammar now, not by
-    block-structure modelling in the parser.
-    """
     text = phase2_with_dissent_section([
         "Reviewed the plan and stand by it.",
         whitespace,
@@ -1128,8 +1003,6 @@ def test_a_marker_after_exotic_whitespace_aborts(whitespace):
 
 @pytest.mark.parametrize("marker", ["1.", "1)", "-", "*", ">"])
 def test_a_paragraph_interrupting_marker_still_opens(marker):
-    """A bullet, a blockquote, and an ordered list starting at 1 DO interrupt
-    a paragraph, so those keep hiding the fields below them."""
     text = phase2_with_dissent_section([
         "Reviewed the plan and stand by it.",
         f"{marker} <!--",
@@ -1143,7 +1016,6 @@ def test_a_paragraph_interrupting_marker_still_opens(marker):
 
 
 def test_a_balanced_container_prefixed_comment_hides_nothing_after():
-    """Same order rule behind a marker: a closed aside leaves the dissent."""
     text = phase2_with_dissent_section([
         "- <!-- drafted and withdrawn -->",
         "dimension_id: D1",
@@ -1163,13 +1035,6 @@ def test_a_balanced_container_prefixed_comment_hides_nothing_after():
 def test_an_opener_inside_an_open_container_aborts(
     container, opener
 ):
-    """#613: a bare `<!--` inside the dissent span is out-of-grammar
-    wherever it appears (the delivered prompts require inline code for
-    any mention), so this shape now aborts loudly instead of the
-    pre-#613 credit this test used to pin. Whether the renderer would
-    have shown the fields is decided by the output grammar now, not by
-    block-structure modelling in the parser.
-    """
     text = phase2_with_dissent_section([
         container,
         opener,
@@ -1182,13 +1047,6 @@ def test_an_opener_inside_an_open_container_aborts(
 
 
 def test_an_angle_bracket_field_label_is_read_as_prose():
-    """A `<dimension_id>: D1` placeholder is stripped as a markup span, so it
-    reads as prose and the section is tolerated instead of aborting.
-
-    Deliberate, and on the safe side of the asymmetry: nothing is credited, so
-    no exemption follows, and leaving a template placeholder in is the very
-    mistake #609 exists to stop from killing a panel.
-    """
     text = phase2_with_dissent_section(["<dimension_id>: D1"])
     parsed = phase.parse_dissent_dimensions(text)
     assert parsed.dimensions == set()
@@ -1196,13 +1054,6 @@ def test_an_angle_bracket_field_label_is_read_as_prose():
 
 
 def test_an_indented_opener_continuing_a_paragraph_aborts():
-    """#613: a bare `<!--` inside the dissent span is out-of-grammar
-    wherever it appears (the delivered prompts require inline code for
-    any mention), so this shape now aborts loudly instead of the
-    pre-#613 credit this test used to pin. Whether the renderer would
-    have shown the fields is decided by the output grammar now, not by
-    block-structure modelling in the parser.
-    """
     text = phase2_with_dissent_section([
         "Reviewed the plan and stand by it.",
         "    <!--",
@@ -1246,23 +1097,11 @@ def test_an_indented_opener_continuing_a_paragraph_aborts():
     ("-->", True, False),
 ])
 def test_comment_state_after_resolves_by_order(line, entering, expected):
-    """The state machine itself, pinned line by line.
-
-    Both directions matter: a state left open credits fields the reader never
-    saw, and a state closed too eagerly aborts a card whose fields are in the
-    clear. Neither is visible from the parse-level tests alone.
-    """
     assert phase._comment_state_after(line, commented=entering) is expected
 
 
 @pytest.mark.parametrize("empty_comment", ["<!-->", "<!--->", "<!-- -->"])
 def test_a_commonmark_empty_comment_hides_nothing_after(empty_comment):
-    """CommonMark closes `<!-->` and `<!--->` on their own dashes.
-
-    Ordering the delimiter scan must not read those as unterminated: doing so
-    struck the fields below and aborted a card that presence-testing for a
-    closer had passed, which is the failure this tolerance removes.
-    """
     text = phase2_with_dissent_section([
         empty_comment,
         "dimension_id: D1",
@@ -1272,9 +1111,6 @@ def test_a_commonmark_empty_comment_hides_nothing_after(empty_comment):
 
 
 def test_a_comment_closed_and_reopened_then_closed_hides_nothing_after():
-    """The order rule cuts both ways: a line that ends outside a comment
-    leaves the fields below visible, so a balanced aside cannot abort a
-    valid card."""
     text = phase2_with_dissent_section([
         "<!-- drafted --> <!-- reviewed -->",
         "dimension_id: D1",
@@ -1284,13 +1120,6 @@ def test_a_comment_closed_and_reopened_then_closed_hides_nothing_after():
 
 
 def test_a_comment_opened_after_prose_on_its_line_aborts():
-    """#613: a bare `<!--` inside the dissent span is out-of-grammar
-    wherever it appears (the delivered prompts require inline code for
-    any mention), so this shape now aborts loudly instead of the
-    pre-#613 credit this test used to pin. Whether the renderer would
-    have shown the fields is decided by the output grammar now, not by
-    block-structure modelling in the parser.
-    """
     text = phase2_with_dissent_section([
         "an aside <!--",
         "dimension_id: D1",
@@ -1302,11 +1131,6 @@ def test_a_comment_opened_after_prose_on_its_line_aborts():
 
 
 def test_an_unbackticked_marker_in_a_rationale_now_aborts_loudly():
-    """#613 flips the #612 pin: the delivered output grammar makes a bare
-    marker out-of-grammar prose (mentions go in inline code), so the
-    mid-line opener is read as real — it swallows the second dissent, and
-    the card aborts as unparsed occurrences instead of silently keeping
-    D2's credit while CommonMark hides it."""
     text = phase2_with_dissent_section([
         "dimension_id: D1",
         "rationale: the card left an unclosed <!-- marker in its own output",
@@ -1318,9 +1142,6 @@ def test_an_unbackticked_marker_in_a_rationale_now_aborts_loudly():
 
 
 def test_a_canonical_rationale_may_mention_comment_syntax():
-    """The sanctioned spelling: comment tokens in INLINE CODE are prose
-    under the #613 output grammar — code spans are blanked before the
-    inline-opener scan, so the mention neither opens a comment nor aborts."""
     text = phase2_with_dissent_section([
         "dimension_id: D1",
         "rationale: the seat wrote `<!--` and `-->` in its explanation",
@@ -1329,9 +1150,6 @@ def test_a_canonical_rationale_may_mention_comment_syntax():
 
 
 def test_an_inline_comment_that_closes_restores_the_parse():
-    """A mid-line comment that opens AND closes leaves the following
-    canonical fields rendered, so they parse normally — the inline state is
-    delimiter-order-resolved, not presence-tested."""
     text = phase2_with_dissent_section([
         "Reviewed the plan. <!-- aside --> Standing by the dissent:",
         "dimension_id: D1",
@@ -1341,8 +1159,6 @@ def test_an_inline_comment_that_closes_restores_the_parse():
 
 
 def test_a_comment_opened_before_the_heading_credits_no_dissent():
-    """The bypass: the fields parse into the dissent body, so they must not
-    be credited merely because the opener sits above the heading."""
     text = phase2_text("methodology").replace(
         "## Dimension Scores",
         "<!--\n\n## Scoring Plan Dissent\n\ndimension_id: D1\n"
@@ -1356,13 +1172,6 @@ def test_a_comment_opened_before_the_heading_credits_no_dissent():
 
 
 def test_an_indented_comment_marker_aborts():
-    """#613: a bare `<!--` inside the dissent span is out-of-grammar
-    wherever it appears (the delivered prompts require inline code for
-    any mention), so this shape now aborts loudly instead of the
-    pre-#613 credit this test used to pin. Whether the renderer would
-    have shown the fields is decided by the output grammar now, not by
-    block-structure modelling in the parser.
-    """
     text = phase2_with_dissent_section([
         "    <!-- an indented example with no closer",
         "dimension_id: D1",
@@ -1373,15 +1182,6 @@ def test_an_indented_comment_marker_aborts():
 
 
 def test_a_nested_paren_link_destination_is_a_declared_limit():
-    """Documents an ACCEPTED miss, not a desired behaviour.
-
-    Link destinations are unwrapped one nesting level deep. A deeper one
-    leaves destination letters on the label, so the field reads as prose and
-    is absorbed with the advisory diagnostic. Chasing it further is declined
-    on the stated asymmetry: a miss costs one flagged record, while every
-    broadening of the rule risks the false aborts this tolerance removes.
-    Change this test deliberately, never incidentally.
-    """
     for line in (
         "[dimension_id](https://e/x_(y_(z))w): D1",
         "dimension_id&#58; D1",
@@ -1391,12 +1191,6 @@ def test_a_nested_paren_link_destination_is_a_declared_limit():
 
 
 def test_a_quoted_attribute_raw_html_field_now_aborts():
-    """#682 closes the raw-HTML half of the old declared limit.
-
-    The field-shape helper still need not parse quoted ``>`` attributes: the
-    span guard rejects the tag itself before an empty-section advisory could
-    grant any exemption.
-    """
     text = phase2_with_dissent_section([
         '<span title="x>y">dimension_id</span>: D1',
     ])
@@ -1620,10 +1414,6 @@ second"""
 
 
 def test_same_line_duplicate_severity_declarations_fail():
-    """Unchanged by #637: a mid-line second declaration is a declaration
-    (`_SEVERITY_DECL_RE`) whose value cannot parse mid-prose, so the
-    declared-but-unparseable guard still aborts. Only cross-line
-    supersession takes last-wins."""
     body = (
         "### W1: hidden critical\n"
         "**Severity**: Minor and **Severity**: Critical"
@@ -1634,11 +1424,6 @@ def test_same_line_duplicate_severity_declarations_fail():
 
 
 def test_same_line_pipe_separated_severity_pair_fails():
-    """`_SEVERITY_RE` also parses after a table-cell pipe, so both halves
-    of `Minor | Critical` on ONE line are parseable — but two parseable
-    declarations on one line are not a reading-order self-correction and
-    must not enter the supersession path (which could otherwise waive the
-    anchor requirement via `Critical | Minor`)."""
     for pair in ("Minor | **Severity**: Critical",
                  "Critical | **Severity**: Minor"):
         body = (
@@ -1653,9 +1438,6 @@ def test_same_line_pipe_separated_severity_pair_fails():
 
 
 def test_cross_line_severity_supersession_takes_last(capsys):
-    """#637 ms01_quant baseline r1: the domain seat declared Major, then
-    self-corrected to Critical with explicit supersession prose. The card
-    passes with the last value operative and the trail in the gate log."""
     body = (
         "### W1: construct mismatch\n"
         "**Severity**: Major\n"
@@ -1685,8 +1467,6 @@ def test_unparseable_severity_declaration_still_fails():
 
 
 def test_revisited_severity_value_still_fails():
-    """A chain that revisits a value (Minor -> Major -> Minor) is not a
-    supersession — a non-escalating chain keeps the anti-bundling abort."""
     body = (
         "### W1: bundled pair\n"
         "**Severity**: Minor\n"
@@ -1703,9 +1483,6 @@ def test_revisited_severity_value_still_fails():
 
 
 def test_deescalating_severity_pair_still_fails():
-    """Critical -> Minor must abort: last-wins de-escalation would waive
-    the Critical Evidence-Anchor hard gate with one appended line. Only
-    the observed self-correction direction (escalation) is tolerated."""
     body = (
         "### W1: fabricated denominators\n"
         "**Severity**: Critical\n"
@@ -1720,8 +1497,6 @@ def test_deescalating_severity_pair_still_fails():
 
 
 def test_distinct_severity_bundle_still_fails():
-    """Three findings bundled under one W heading with distinct descending
-    severities are not a supersession chain and keep the loud abort."""
     body = (
         "### W1: bundled triple\n"
         "**Severity**: Critical\n"
@@ -1738,10 +1513,6 @@ def test_distinct_severity_bundle_still_fails():
 
 
 def test_escalating_supersession_operative_value_needs_anchor():
-    """Minor -> Major with NO anchor must abort at ANCHOR-MISSING: the
-    LAST value (Major) is operative. Pins last-wins — if the first value
-    (Minor) were operative the card would take the no-anchor branch and
-    pass."""
     body = (
         "### W1: upgraded finding\n"
         "**Severity**: Minor\n"
@@ -2578,19 +2349,12 @@ def test_full_cli_pass(tmp_path):
 
 
 def phase1_only_args(tmp_path: Path, role: str) -> list[str]:
-    """CLI arguments for the gate that runs before Phase 2 exists."""
     args = write_cli_files(tmp_path, role)
     del args[args.index("--phase2"):args.index("--phase2") + 2]
     return args + ["--phase1-only", "--role", role]
 
 
 def test_phase1_only_cli_passes_before_phase2_exists(tmp_path, capsys):
-    """The dispatch harness needs a verdict on Phase 1 alone.
-
-    A retry decision is taken while Phase 2 has not been requested yet, so
-    requiring `--phase2` forced the harness to invent one or to reimplement
-    the gate, and a reimplemented gate is not the checker's own output.
-    """
     assert phase.main(phase1_only_args(tmp_path, "methodology")) == \
         phase.EXIT_PASS
     assert "PHASE1-CONFORMANCE: PASS" in capsys.readouterr().out
@@ -2638,12 +2402,6 @@ def test_one_of_phase1_only_or_phase2_is_required(tmp_path):
 def test_multi_dissent_emits_its_machine_token_on_the_violation_line(
     tmp_path, capsys
 ):
-    """Pinned as an interface, not prose.
-
-    The dispatch harness routes §5's one permitted Phase 2 retry on this exact
-    token, matched inside this exact line prefix. A reword must fail here
-    rather than silently turn a permitted retry into an aborted fleet.
-    """
     args = write_cli_files(tmp_path, "methodology")
     Path(args[args.index("--phase2") + 1]).write_text(
         phase2_with_dissent_section([
@@ -2665,7 +2423,6 @@ def test_multi_dissent_emits_its_machine_token_on_the_violation_line(
 
 
 def test_phase1_requires_the_paraphrase_section():
-    """§4 names three requirements; a valid plan alone must not pass."""
     text = re.sub(r"## Contract Paraphrase.*?(?=## Scoring Plan)", "",
                   phase1_text("methodology"), flags=re.S)
     with pytest.raises(phase.ConformanceError,
@@ -2682,11 +2439,6 @@ def test_phase1_requires_the_terminal_acknowledgement():
 
 
 def test_phase1_requires_the_paraphrase_paragraph_floor():
-    """A bare heading over one line is not the paraphrase the contract's
-    `paraphrase_minimum_dimensions` names; the count is the
-    machine-checkable lower bound (real dispatch outputs carry exactly
-    one paragraph per dimension).
-    """
     text = re.sub(
         r"## Contract Paraphrase.*?(?=## Scoring Plan)",
         "## Contract Paraphrase\n\nAll dimensions understood.\n\n",
@@ -2696,11 +2448,6 @@ def test_phase1_requires_the_paraphrase_paragraph_floor():
 
 
 def test_phase1_requires_the_exact_h2_sequence():
-    """§4: exactly `## Contract Paraphrase` then `## Scoring Plan`, in
-    that order and nothing else at H2 -- presence alone let a reordered
-    or extra-sectioned precommitment pass. All four real dispatch
-    outputs carry exactly this sequence.
-    """
     good = phase1_text("methodology")
     reordered = good.replace("## Contract Paraphrase", "## ZZZ", 1)
     reordered = reordered.replace("## Scoring Plan",
@@ -2716,11 +2463,6 @@ def test_phase1_requires_the_exact_h2_sequence():
 
 
 def test_phase1_heading_only_paraphrase_fails_the_paragraph_floor():
-    """codex r41: six bare `### Dn` headings separated by blank lines
-    counted as six paragraphs, so a precommitment with no paraphrase
-    prose at all satisfied the floor. A heading is a heading, not a
-    paragraph, and it separates paragraphs rather than joining them.
-    """
     headings = "\n\n".join(
         f"### {dim['id']}" for dim in FULL["acceptance_dimensions"])
     text = re.sub(
@@ -2732,10 +2474,6 @@ def test_phase1_heading_only_paraphrase_fails_the_paragraph_floor():
 
 
 def test_phase1_headings_do_not_join_two_prose_paragraphs():
-    """A heading between two prose lines separates them; treating it as
-    transparent would count `prose / ### H / prose` as one paragraph
-    and undercount, while counting it as prose overcounts.
-    """
     dims = FULL["acceptance_dimensions"]
     body = "\n\n".join(
         f"### {dim['id']}\n{dim['id']} concerns {dim['name']} as the "
@@ -2749,10 +2487,6 @@ def test_phase1_headings_do_not_join_two_prose_paragraphs():
 
 
 def test_phase1_zero_content_blocks_do_not_satisfy_the_floor():
-    """codex r42: six `---` thematic breaks (or six single-line HTML
-    comments) counted as six paragraphs. Zero-content lines separate;
-    they never count.
-    """
     for filler in ("---", "- - -", "***", "<!-- noted -->"):
         blocks = "\n\n".join([filler] * len(FULL["acceptance_dimensions"]))
         text = re.sub(
@@ -2764,11 +2498,6 @@ def test_phase1_zero_content_blocks_do_not_satisfy_the_floor():
 
 
 def test_phase1_a_bulleted_paraphrase_still_counts_as_content():
-    """The zero-content list is CLOSED: a bulleted six-point paraphrase
-    is real content, and refusing it would abort a panel over
-    formatting -- the false-abort channel #609 exists to remove. A
-    dash-led bullet must not be confused with a `---` thematic break.
-    """
     dims = FULL["acceptance_dimensions"]
     bullets = "\n\n".join(
         f"- {dim['id']} concerns {dim['name']} as the contract defines "
@@ -2782,10 +2511,6 @@ def test_phase1_a_bulleted_paraphrase_still_counts_as_content():
 
 
 def test_phase1_multiline_html_comments_do_not_satisfy_the_floor():
-    """codex r43: only same-line comments matched the separator, so six
-    multi-line `<!-- ... -->` blocks counted as six paragraphs -- an
-    entirely hidden §4 with no rendered paraphrase at all.
-    """
     block = "<!--\nhidden not-a-paraphrase\n-->"
     blocks = "\n\n".join([block] * len(FULL["acceptance_dimensions"]))
     text = re.sub(
@@ -2797,10 +2522,6 @@ def test_phase1_multiline_html_comments_do_not_satisfy_the_floor():
 
 
 def test_phase1_prose_mentioning_a_comment_opener_still_counts():
-    """The comment-state entry is conservative: a paragraph that merely
-    mentions `<!--` mid-line (or contains a closed comment) must not be
-    swallowed as hidden.
-    """
     dims = FULL["acceptance_dimensions"]
     body = "\n\n".join(
         f"{dim['id']} concerns {dim['name']}; authors sometimes hide "
@@ -2814,10 +2535,6 @@ def test_phase1_prose_mentioning_a_comment_opener_still_counts():
 
 
 def test_phase1_lone_list_markers_do_not_satisfy_the_floor():
-    """codex r46: six lone `-` (or `*`, `+`) list markers are empty
-    Markdown constructs, each counted as a paragraph. A bare marker
-    joins the closed separator list; a marker WITH text still counts.
-    """
     for marker in ("-", "*", "+"):
         blocks = "\n\n".join([marker] * len(FULL["acceptance_dimensions"]))
         text = re.sub(
@@ -2828,7 +2545,6 @@ def test_phase1_lone_list_markers_do_not_satisfy_the_floor():
             phase.parse_phase1("p1.md", text, FULL, "methodology")
 
 
-# --- #610 methodology arithmetic-receipt gate ----------------------------
 
 
 W1_BACKREF_BODY = (
@@ -3235,16 +2951,11 @@ def test_stale_backref_without_mismatch_receipt_fails():
 
 
 def test_fenced_receipt_content_is_read_not_dropped():
-    # #610 round-1 fix 3, false-abort direction (#637 family): a model that
-    # fences its receipt block still wrote the receipts, so the section is
-    # read fence-transparently and a well-formed fenced block passes.
     lines = ["```", *receipt_section(grim_receipt()), "```"]
     check_receipts(lines)
 
 
 def test_fenced_receipts_beside_unfenced_attestation_abort():
-    # #610 round-1 fix 3, hiding direction: a fenced AR block cannot vanish
-    # and launder the section into an attestation-only card.
     lines = [
         "no_recomputable_statistics: nothing recomputable here",
         "",
@@ -3272,8 +2983,6 @@ def test_fenced_h2_inside_receipt_section_does_not_delimit():
 
 
 def test_receipt_section_must_be_the_final_h2():
-    # #610 round-1 fix 6: the prompt says "final section"; the checker
-    # enforces exactly that, not merely "after Review Body".
     text = phase2_text(
         "methodology",
         body=W1_BACKREF_BODY,
@@ -3292,8 +3001,6 @@ def test_receipt_section_must_be_the_final_h2():
     "two-tailed and one-tailed; both p ≈ .192",
 ])
 def test_unstated_tail_label_without_value_in_segment_fails(derived):
-    # #610 round-1 fix 1: a bare label is not a shown value — each label
-    # needs a digit inside its own `;`-delimited segment.
     with pytest.raises(phase.ConformanceError, match="RECEIPT-TAILS"):
         check_receipts(
             receipt_section(p_receipt(derived_value_or_range=derived))
@@ -3312,9 +3019,6 @@ def test_unstated_tail_hyphen_and_case_variants_pass(derived):
 
 
 def test_attestation_pass_prints_declaration_only_advisory(capsys):
-    # #610 round-1 fix 2: the attestation is declaration-only; the pass is
-    # annotated so the run record cannot read it as machine-verified
-    # applicability.
     check_receipts(receipts=None, body="prose review body without findings")
     out = capsys.readouterr().out
     assert "[RECEIPT-ATTESTATION: declaration-only" in out
@@ -3336,8 +3040,6 @@ def test_receipt_pass_prints_no_attestation_advisory(capsys):
     "ｓｔａｔｕｓ: mismatch",
 ])
 def test_decorated_status_line_aborts_loudly(decorated):
-    # #610 round-1 fix 4: an unenumerated decoration of a machine field is a
-    # loud declaration, never a silently starved required-field count.
     lines = receipt_section(grim_receipt(status=None))
     lines.insert(lines.index("finding_ref: W1"), decorated)
     with pytest.raises(
@@ -3347,8 +3049,6 @@ def test_decorated_status_line_aborts_loudly(decorated):
 
 
 def test_decorated_forbidden_field_cannot_pass_silently():
-    # A decorated spelling of a field the procedure forbids used to sail
-    # through the forbidden-field guard unseen; it now aborts.
     lines = receipt_section(grim_receipt())
     lines.insert(
         lines.index("finding_ref: W1"), "**tail_convention:** two-tailed"
@@ -3375,8 +3075,6 @@ def test_prose_naming_a_field_mid_sentence_stays_tolerated():
     "**Arithmetic Receipt**: see AR1",
 ])
 def test_non_exact_backref_value_aborts(backref):
-    # #610 round-1 fix 5: the back-reference value is exactly AR<n> to end
-    # of line or next pipe; list values and trailing prose abort.
     body = W1_BACKREF_BODY.replace("**Arithmetic Receipt**: AR1", backref)
     with pytest.raises(phase.ConformanceError, match="RECEIPT-LINKAGE"):
         check_receipts(receipt_section(grim_receipt()), body=body)
@@ -3400,7 +3098,6 @@ def test_prose_mentioning_the_receipts_section_stays_tolerated():
 
 
 def grimmer_receipt(**overrides) -> list[str]:
-    # Spec §5.3 prospective MS01 v0.2 worked case: N=10, M=3.00, SD=0.10.
     fields = {
         "procedure_id": "grimmer",
         "evidence_anchor": "table: Table 3, SD=0.10 with N=10, M=3.00",
@@ -3437,12 +3134,9 @@ def test_grimmer_verdict_missing_field_fails(key):
         check_receipts(receipt_section(grimmer_receipt(**{key: None})))
 
 
-# --- #610 round-2 pins: comment visibility, preamble, cells, tails ---------
 
 
 def test_comment_hidden_receipt_block_aborts():
-    # Round-2 P1 (both tracks): a receipt the rendered card does not show
-    # cannot satisfy an auditability gate.
     lines = ["<!--", *receipt_section(grim_receipt()), "-->"]
     with pytest.raises(phase.ConformanceError, match="HTML comment"):
         check_receipts(lines)
@@ -3469,10 +3163,6 @@ def test_visible_receipts_with_hidden_duplicate_field_abort():
 
 
 def test_comment_markup_in_receipt_section_aborts():
-    # Round-3 adjudication supersedes the round-2 commented-prose
-    # tolerance: the receipt section is a comment-free zone, because a
-    # paragraph-inline `prose <!--` opener the block visibility model
-    # cannot read would otherwise launder the receipts below it.
     lines = receipt_section(grim_receipt()) + [
         "<!--", "internal note, no machine fields", "-->",
     ]
@@ -3498,8 +3188,6 @@ def test_fenced_comment_markup_in_receipts_is_literal_text():
 
 
 def test_inline_comment_span_hidden_backref_aborts():
-    # Round-3 P1 (codex track): `prose <!--` inside a paragraph hides the
-    # following lines until `-->` without the block model seeing it.
     body = W1_BACKREF_BODY.replace(
         "**Arithmetic Receipt**: AR1\n",
         "prose lead-in <!--\n**Arithmetic Receipt**: AR1\n-->\n",
@@ -3509,8 +3197,6 @@ def test_inline_comment_span_hidden_backref_aborts():
 
 
 def test_inline_comment_span_dies_at_a_blank_line():
-    # A blank line ends the paragraph and with it the raw-HTML span, so a
-    # backref in the NEXT paragraph is live and the card conforms.
     body = W1_BACKREF_BODY.replace(
         "**Arithmetic Receipt**: AR1\n",
         "prose mentioning <!-- an unclosed marker\n\n"
@@ -3524,8 +3210,6 @@ def test_inline_comment_span_dies_at_a_blank_line():
     "status&#65306; mismatch",
 ])
 def test_fullwidth_colon_entity_field_spelling_aborts(entity_line):
-    # Round-3 P1 (codex track): unescape must run BEFORE the NFKC fold so
-    # a fullwidth-colon entity decodes and then folds to `:`.
     lines = receipt_section(grim_receipt())
     lines.insert(lines.index("finding_ref: W1"), entity_line)
     with pytest.raises(
@@ -3543,7 +3227,7 @@ def test_fullwidth_colon_entity_backref_aborts():
         check_receipts(receipt_section(grim_receipt()), body=body)
 
 
-def test_pipe_inside_link_destination_is_not_a_cell(  # codex round-3 P2
+def test_pipe_inside_link_destination_is_not_a_cell(
 ):
     lines = receipt_section(grim_receipt())
     lines.insert(
@@ -3572,9 +3256,6 @@ def test_comment_hidden_backref_aborts():
 
 
 def test_indented_code_backref_is_not_credited():
-    # Round-3 (security track): a 4-column-indented back-reference renders
-    # as literal indented code, not a field line, and must not earn the
-    # linkage credit its fenced twin is denied.
     body = W1_BACKREF_BODY.replace(
         "**Arithmetic Receipt**: AR1\n",
         "\n    **Arithmetic Receipt**: AR1\n",
@@ -3584,9 +3265,6 @@ def test_indented_code_backref_is_not_credited():
 
 
 def test_four_space_paragraph_continuation_backref_still_counts():
-    # A 4-space-indented line CONTINUING an open paragraph is prose to
-    # CommonMark, not code; the backref on it renders with its bold applied
-    # and stays a live declaration.
     body = W1_BACKREF_BODY.replace(
         "**Arithmetic Receipt**: AR1\n",
         "prose lead-in line\n    **Arithmetic Receipt**: AR1\n",
@@ -3601,8 +3279,6 @@ def test_four_space_paragraph_continuation_backref_still_counts():
     "status: not_applicable",
 ])
 def test_machine_line_in_section_preamble_aborts(bad):
-    # Round-2 P1 (security track): the preamble is not a parking lot — a
-    # canonical machine line the enum/linkage gates never inspect aborts.
     lines = [bad, "", *receipt_section(grim_receipt())]
     with pytest.raises(
         phase.ConformanceError, match="outside every ### AR<n>"
@@ -3622,8 +3298,6 @@ def test_attestation_card_with_stray_machine_line_aborts():
 
 
 def test_forbidden_field_in_a_later_table_cell_aborts():
-    # Round-2 P1 (codex track): the head-of-line shape test alone let a
-    # decorated forbidden field hide in a later GFM cell.
     lines = receipt_section(grim_receipt())
     lines.insert(
         lines.index("finding_ref: W1"),
@@ -3663,8 +3337,6 @@ def test_half_bold_field_is_not_canonical(half_bold):
 
 
 def test_canonical_plus_malformed_backref_on_one_line_aborts():
-    # Round-2 P1 (codex track): a canonical match must not launder a second
-    # malformed declaration on the same line.
     body = W1_BACKREF_BODY.replace(
         "**Arithmetic Receipt**: AR1",
         "**Arithmetic Receipt**: AR1 | **Arithmetic Receipt:** see AR2",
@@ -3674,8 +3346,6 @@ def test_canonical_plus_malformed_backref_on_one_line_aborts():
 
 
 def test_indented_trailing_h2_still_violates_terminal_rule():
-    # Round-2 (security track): a 1-3-space-indented `##` renders as a
-    # heading even though the section grammar ignores it.
     text = phase2_text(
         "methodology",
         body=W1_BACKREF_BODY,
@@ -3689,8 +3359,6 @@ def test_indented_trailing_h2_still_violates_terminal_rule():
 
 
 def test_three_space_indented_fence_is_read_dedented():
-    # Round-2 (codex track): CommonMark strips the opener's indent from the
-    # displayed content of an indented fence; the gate reads display form.
     lines = ["   ```"] + [
         "   " + line for line in receipt_section(grim_receipt())
     ] + ["   ```"]
@@ -3723,17 +3391,12 @@ def test_embedded_word_tail_labels_do_not_satisfy_the_rule():
 
 
 def test_fused_tail_label_with_value_still_counts():
-    # A `twotailed` typo carries its value; rejecting it would be a false
-    # abort on an unretryable phase (declared boundary).
     check_receipts(receipt_section(p_receipt(
         derived_value_or_range="twotailed p=.192; onetailed p=.096",
     )))
 
 
 def test_field_name_leading_prose_abort_is_a_declared_boundary():
-    # Security-track P2, adjudicated as documented cost: a prose line whose
-    # head spells a field name is indistinguishable from a decorated
-    # machine line, and the fragment now warns the seat not to write one.
     lines = receipt_section(grim_receipt()) + [
         "Assumptions: none beyond what the paper licenses.",
     ]
@@ -3743,13 +3406,9 @@ def test_field_name_leading_prose_abort_is_a_declared_boundary():
         check_receipts(lines)
 
 
-# --- #610 round-4 pins: display-form parity, spans, code semantics ---------
 
 
 def test_code_span_backref_cannot_outrank_the_rendered_one():
-    # Round-4 P1 (security track): canonical parsing and the declaration
-    # count run on the same display form, so a code-span declaration can
-    # never be credited over the rendered field beside it.
     body = W1_BACKREF_BODY.replace(
         "**Arithmetic Receipt**: AR1",
         "`| **Arithmetic Receipt**: AR1 |` **Arithmetic Receipt**: AR7",
@@ -3767,8 +3426,6 @@ def test_inert_code_span_beside_a_canonical_backref_is_harmless():
 
 
 def test_backref_after_a_closing_comment_on_the_same_line_is_live():
-    # Round-4 (security track): the span ends at `-->`; the rendered
-    # remainder of the line is parsed, not dropped.
     body = W1_BACKREF_BODY.replace(
         "**Arithmetic Receipt**: AR1\n",
         "open <!-- note\nclosed --> **Arithmetic Receipt**: AR1\n",
@@ -3787,10 +3444,6 @@ def test_spurious_backref_after_a_closing_comment_still_aborts():
 
 
 def test_backref_behind_an_opener_on_its_own_line_is_not_credited():
-    # Round-4 P1 (codex track), tightened in round 5: content after `<!--`
-    # on the opener line is inside the span; since round 5 the hidden
-    # declaration itself aborts at the hiding site rather than surfacing
-    # later as a missing linkage.
     body = W1_BACKREF_BODY.replace(
         "**Arithmetic Receipt**: AR1\n",
         "prose <!-- | **Arithmetic Receipt**: AR1\n-->\n",
@@ -3800,9 +3453,6 @@ def test_backref_behind_an_opener_on_its_own_line_is_not_credited():
 
 
 def test_unequal_code_ticks_do_not_hide_a_later_cell_field():
-    # Round-4 P1 (codex track): a 1-backtick opener with a 2-backtick
-    # closer is NOT a code span to the renderer; the pipe still makes a
-    # cell and the forbidden field in it still aborts.
     lines = receipt_section(grim_receipt())
     lines.insert(
         lines.index("finding_ref: W1"),
@@ -3824,8 +3474,6 @@ def test_equal_code_ticks_with_pipes_stay_tolerated():
 
 
 def test_second_line_of_an_indented_code_block_is_still_code():
-    # Round-4 P2 (codex track): an indented-code line never opens a
-    # paragraph, so the next code line is not a paragraph continuation.
     body = W1_BACKREF_BODY.replace(
         "**Arithmetic Receipt**: AR1\n",
         "\n    note\n    **Arithmetic Receipt**: AR1\n",
@@ -3835,8 +3483,6 @@ def test_second_line_of_an_indented_code_block_is_still_code():
 
 
 def test_literal_comment_marker_in_a_code_span_opens_nothing():
-    # Round-4 P2 (codex track): code spans outrank raw HTML, so a quoted
-    # `<!--` cannot open an inline span and abort the next backref.
     body = W1_BACKREF_BODY.replace(
         "**Arithmetic Receipt**: AR1\n",
         "prose `<!--` literal\n**Arithmetic Receipt**: AR1\n",
@@ -3845,8 +3491,6 @@ def test_literal_comment_marker_in_a_code_span_opens_nothing():
 
 
 def test_hidden_declaration_beside_a_visible_one_still_aborts():
-    # Round-5 P2 (codex track): a declaration inside the hidden span
-    # aborts even when the same line also carries a visible, credited one.
     body = W1_BACKREF_BODY.replace(
         "**Arithmetic Receipt**: AR1\n",
         "**Arithmetic Receipt**: AR1 <!-- | **Arithmetic Receipt**: AR2\n"
@@ -3857,8 +3501,6 @@ def test_hidden_declaration_beside_a_visible_one_still_aborts():
 
 
 def test_prose_span_cannot_shield_a_declaration_in_the_next_span():
-    # Round-6 P2 (codex track): hidden spans are checked one by one, so a
-    # harmless first span cannot prefix-shield a declaration in the next.
     body = W1_BACKREF_BODY.replace(
         "**Arithmetic Receipt**: AR1\n",
         "**Arithmetic Receipt**: AR1 <!-- reviewer note --> "
@@ -3943,7 +3585,6 @@ def test_full_cli_rejects_missing_receipt_section(tmp_path, capsys):
     assert "[RECEIPT-MISSING:" in capsys.readouterr().out
 
 
-# --- #610 step-5 extraction gate + injected-receipt identity gate ---------
 
 
 from scripts import recompute_receipts as recompute  # noqa: E402
@@ -4086,8 +3727,6 @@ def injected_cli(tmp_path: Path, card_receipt_lines: list[str],
 
 
 def faithful_card_lines(injected_text: str) -> list[str]:
-    # The seat's only permitted addition: the finding_ref linkage line on
-    # the (single, mismatch) receipt.
     lines = [line for line in injected_text.splitlines()[1:] if line]
     return lines + ["finding_ref: W1"]
 
@@ -4114,9 +3753,6 @@ def test_injected_identity_rejects_an_altered_line(tmp_path, capsys):
 
 
 def test_injected_identity_rejects_a_paraphrased_line(tmp_path, capsys):
-    # A reworded derivation still satisfies the receipt GRAMMAR (the line
-    # exists and parses), so only the identity gate can catch it — the
-    # incremental value this gate exists for.
     injected = injected_receipts_text()
     lines = [
         "derivation: I re-derived this my own way" if
@@ -4186,9 +3822,6 @@ def test_injected_identity_pass_emits_its_witness_marker(tmp_path, capsys):
 
 
 def test_injected_identity_rejects_a_decorated_finding_ref(tmp_path, capsys):
-    # codex round 1, P2-4: the receipt GRAMMAR tolerates a decorated
-    # finding_ref, but under injection only the plain spelling is the
-    # permitted addition.
     injected = injected_receipts_text()
     lines = [
         "- **finding_ref**: W1" if line == "finding_ref: W1" else line
@@ -4199,11 +3832,8 @@ def test_injected_identity_rejects_a_decorated_finding_ref(tmp_path, capsys):
     assert "[RECEIPT-IDENTITY:" in capsys.readouterr().out
 
 
-def test_an_escaped_backtick_span_cannot_hide_a_dissent(  # #613 sec P1a
+def test_an_escaped_backtick_span_cannot_hide_a_dissent(
 ):
-    r"""CommonMark: `\`` is a literal backtick and opens no code span, so
-    the marker between two escaped backticks is a live comment opener —
-    blanking it credited a dissent the rendered page hides."""
     text = phase2_with_dissent_section([
         "Note: \\` <!-- \\` end.",
         "dimension_id: D1",
@@ -4213,10 +3843,7 @@ def test_an_escaped_backtick_span_cannot_hide_a_dissent(  # #613 sec P1a
         phase.parse_dissent_dimensions(text)
 
 
-def test_a_cross_line_code_span_cannot_hide_a_dissent():  # #613 sec P1b
-    """A trailing unpaired backtick run pairs into the NEXT line for the
-    renderer, pulling the marker out of code; once a paragraph's runs stop
-    pairing locally, blanking is off and the marker opens."""
+def test_a_cross_line_code_span_cannot_hide_a_dissent():
     text = phase2_with_dissent_section([
         "Note on markup: `",
         "` <!-- `",
@@ -4229,9 +3856,6 @@ def test_a_cross_line_code_span_cannot_hide_a_dissent():  # #613 sec P1b
 
 
 def test_balanced_inline_code_mention_still_parses_after_the_fix():
-    """The sanctioned spelling survives both new guards: escaped-backtick
-    blanking and paragraph run-parity poisoning leave a balanced same-line
-    span as prose."""
     text = phase2_with_dissent_section([
         "dimension_id: D1",
         "rationale: the seat wrote `<!--` and `-->` in inline code",
@@ -4240,9 +3864,6 @@ def test_balanced_inline_code_mention_still_parses_after_the_fix():
 
 
 def test_an_empty_comment_closer_overlap_does_not_false_abort():
-    """codex #650 round 1 (P2): `<!-->` and `<!--->` CLOSE in CommonMark —
-    the closer reuses the opener's dashes — so the rendered fields below
-    them must keep parsing."""
     for empty in ("<!-->", "<!--->"):
         text = phase2_with_dissent_section([
             f"note {empty}",
@@ -4253,8 +3874,6 @@ def test_an_empty_comment_closer_overlap_does_not_false_abort():
 
 
 def test_a_mid_line_reopen_after_a_close_hides_again():
-    """codex #650 round 1 (P3): a genuine close-and-REOPEN on one mid-line
-    — the second opener hides the fields below it."""
     text = phase2_with_dissent_section([
         "prose <!-- first --> more <!--",
         "dimension_id: D1",

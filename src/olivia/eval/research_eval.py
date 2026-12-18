@@ -1,21 +1,3 @@
-"""Research-cycle quality — does the Popperian critique catch bad science?
-
-Two numbers, always together:
-
-* **catch rate** — the fraction of deliberately flawed cycles the critic sends
-  back for revision;
-* **false-alarm rate** — the fraction of *sound* control cycles it sends back
-  anyway.
-
-Either alone is trivially gamed. A critic that flags everything scores a
-perfect catch rate; a critic that flags nothing scores a perfect false-alarm
-rate. Both degenerate critics score 0 on Youden's J (``catch - false_alarm``)
-and 0.5 on balanced accuracy, which is why those are the headline metrics.
-
-The symbolic critic is scored offline; when a model is configured, the LLM
-critic is scored under its own metric names, never merged into the symbolic
-ones.
-"""
 
 from __future__ import annotations
 

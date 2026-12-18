@@ -1,10 +1,4 @@
 #!/usr/bin/env python3
-"""Deterministic test oracle for the venue disclosure contract.
-
-This module exists only to exercise the documentation-owned contract in CI.  It
-is deliberately not imported by the disclosure runtime and is not a general
-submission-policy engine.
-"""
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -770,7 +764,6 @@ class _Evaluator:
 
 
 def evaluate(case: Mapping[str, object]) -> ContractResult:
-    """Evaluate one synthetic fixture against the documentation-owned contract."""
     return _Evaluator(case).run()
 
 
@@ -807,7 +800,6 @@ SURFACE_TOKENS = {
 
 
 def surface_sync_errors(root: Path) -> list[str]:
-    """Return deterministic selector/database/user-surface drift diagnostics."""
     errors: list[str] = []
     policies_path = root / "academic-paper/references/venue_disclosure_policies.md"
     protocol_path = root / "academic-paper/references/disclosure_mode_protocol.md"

@@ -1,7 +1,3 @@
-"""Shared helpers for script unit tests.
-
-Avoid duplicating subprocess.run boilerplate across multiple test files.
-"""
 from __future__ import annotations
 
 import json
@@ -18,10 +14,6 @@ def run_script(
     cwd: Path | None = None,
     extra_env: dict[str, str] | None = None,
 ) -> subprocess.CompletedProcess[str]:
-    """Invoke a script via subprocess, capturing stdout/stderr as text.
-
-    extra_env values are merged into os.environ (not replaced).
-    """
     if args and not all(isinstance(a, str) for a in args):
         raise TypeError(f"All positional args must be str, got {args!r}")
     env = os.environ.copy()
@@ -37,13 +29,6 @@ def run_script(
 
 
 def load_module_from_path(name: str, path: Path):
-    """Import a script file as a module (for unit-testing its functions).
-
-    Centralises the spec_from_file_location -> module_from_spec ->
-    exec_module boilerplate. Six pre-existing test files carry local copies
-    under various names (_load, _load_lint, _load_module) — they can migrate
-    at next edit; new test files should call this.
-    """
     import importlib.util
 
     spec = importlib.util.spec_from_file_location(name, path)
@@ -53,7 +38,6 @@ def load_module_from_path(name: str, path: Path):
 
 
 def run_skill_linter(script_path: Path, root: Path) -> subprocess.CompletedProcess[str]:
-    """Invoke a SKILL.md linter (--path arg + PYTHONPATH=scripts/)."""
     return run_script(
         script_path,
         "--path",
@@ -63,11 +47,6 @@ def run_skill_linter(script_path: Path, root: Path) -> subprocess.CompletedProce
 
 
 def write_skill(root: Path, name: str, frontmatter_body: str) -> None:
-    """Write a synthetic <root>/<name>/SKILL.md with the given frontmatter.
-
-    Single-sourced here (previously copied verbatim in
-    test_check_task_type.py and test_check_data_access_level.py, per this
-    module's migrate-at-next-edit convention)."""
     skill_dir = root / name
     skill_dir.mkdir(parents=True, exist_ok=True)
     (skill_dir / "SKILL.md").write_text(
@@ -77,12 +56,6 @@ def write_skill(root: Path, name: str, frontmatter_body: str) -> None:
 
 
 def load_json_schema(path: Path) -> dict[str, Any]:
-    """Load a JSON Schema file and verify it parses as Draft 2020-12.
-
-    Centralised so test files don't re-implement the same load + check_schema
-    pair. Mirrors the helper at scripts/check_literature_corpus_schema.py
-    (which predates this module) — that script can migrate at next edit.
-    """
     from jsonschema import Draft202012Validator
 
     with path.open("r", encoding="utf-8") as f:
@@ -92,12 +65,6 @@ def load_json_schema(path: Path) -> dict[str, Any]:
 
 
 def build_schema_validator(schema: dict[str, Any]):
-    """Construct a Draft 2020-12 validator with format checking enabled.
-
-    Without format_checker, format keywords (date-time on verified_at /
-    acknowledged_at / generated_at) validate silently — a hole codex flagged
-    in T3 review of literature_corpus_entry.schema.json.
-    """
     from jsonschema import Draft202012Validator
 
     return Draft202012Validator(

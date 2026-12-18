@@ -1,16 +1,3 @@
-"""Tests for scripts/check_pattern_eval_manifest.py.
-
-Covers:
-- Micro schema positive validation against a synthetic well-formed manifest.
-- Integration schema positive validation against a synthetic well-formed manifest.
-- fixture_kind discriminator: missing / unknown / wrong-arm rejection.
-- Required-field rejection for both schemas.
-- Pattern_id directory-name mismatch rejection.
-- Path existence check.
-- Coverage cross-check: missing IDs and extra unenumerated IDs.
-
-Run with: pytest -xvs scripts/test_check_pattern_eval_manifest.py
-"""
 
 from __future__ import annotations
 
@@ -116,7 +103,6 @@ generator_version: 1.0.0
 
 
 def _materialize_micro_dir(parent: Path, doc: dict) -> Path:
-    """Create one well-formed micro fixture under <parent>/<pattern_id>/."""
     fixture_dir = parent / doc["pattern_id"]
     (fixture_dir / "upstream_context" / "prior_artifacts").mkdir(parents=True)
     (fixture_dir / "bad_run").mkdir()
@@ -147,16 +133,11 @@ def _materialize_full_inventory(parent: Path) -> None:
 
 
 def _run_script(fixture_root: Path) -> subprocess.CompletedProcess:
-    """Run the script with FIXTURE_ROOT pointed at a synthetic dir."""
-    # The script uses a hardcoded FIXTURE_ROOT; we copy a stand-in into place
-    # via a temp checkout-style trick: invoke under a temp working tree where
-    # tests/fixtures/v3_6_7_pattern_eval/ is a symlink to the synthetic root.
     work = fixture_root.parent
     repo_clone = work / "repo"
     repo_clone.mkdir(exist_ok=True)
     (repo_clone / "scripts").mkdir(exist_ok=True)
     shutil.copy2(SCRIPT, repo_clone / "scripts" / SCRIPT.name)
-    # Copy audit_verdict schema so the validator's verdict-YAML check can resolve it.
     schema_dir = repo_clone / "shared" / "contracts" / "audit"
     schema_dir.mkdir(parents=True, exist_ok=True)
     real_schema = REPO_ROOT / "shared" / "contracts" / "audit" / "audit_verdict.schema.json"
@@ -173,9 +154,6 @@ def _run_script(fixture_root: Path) -> subprocess.CompletedProcess:
     )
 
 
-# ---------------------------------------------------------------------------
-# Positive cases
-# ---------------------------------------------------------------------------
 
 
 def test_full_inventory_passes(tmp_path):
@@ -190,9 +168,6 @@ def test_full_inventory_passes(tmp_path):
     assert "OK: 17/17 micro-fixture" in result.stdout
 
 
-# ---------------------------------------------------------------------------
-# Coverage gaps
-# ---------------------------------------------------------------------------
 
 
 def test_missing_one_pattern_id_fails(tmp_path):
@@ -211,7 +186,6 @@ def test_extra_unenumerated_pattern_id_fails(tmp_path):
     fixtures.mkdir()
     _materialize_full_inventory(fixtures)
     rogue = _well_formed_micro_doc("Z1")
-    # Z1 is not in PATTERN_IDS, so schema enum will reject before coverage check.
     rogue_dir = fixtures / "Z1"
     rogue_dir.mkdir()
     (rogue_dir / "manifest.json").write_text(json.dumps(rogue), encoding="utf-8")
@@ -219,9 +193,6 @@ def test_extra_unenumerated_pattern_id_fails(tmp_path):
     assert result.returncode == 1
 
 
-# ---------------------------------------------------------------------------
-# fixture_kind discriminator
-# ---------------------------------------------------------------------------
 
 
 def test_missing_fixture_kind_fails(tmp_path):
@@ -249,7 +220,6 @@ def test_unknown_fixture_kind_fails(tmp_path):
 
 
 def test_integration_doc_in_micro_slot_fails(tmp_path):
-    """Putting an integration manifest under a micro pattern dir is rejected."""
     fixtures = tmp_path / "fixtures"
     fixtures.mkdir()
     _materialize_full_inventory(fixtures)
@@ -259,9 +229,6 @@ def test_integration_doc_in_micro_slot_fails(tmp_path):
     assert result.returncode == 1
 
 
-# ---------------------------------------------------------------------------
-# Required field violations (micro)
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -287,9 +254,6 @@ def test_micro_missing_required_field_fails(tmp_path, missing_field):
     assert result.returncode == 1
 
 
-# ---------------------------------------------------------------------------
-# Required field violations (integration)
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -308,16 +272,12 @@ def test_integration_missing_required_field_fails(tmp_path, missing_field):
     assert result.returncode == 1
 
 
-# ---------------------------------------------------------------------------
-# Cross-checks
-# ---------------------------------------------------------------------------
 
 
 def test_directory_pattern_id_mismatch_fails(tmp_path):
     fixtures = tmp_path / "fixtures"
     fixtures.mkdir()
     _materialize_full_inventory(fixtures)
-    # Put A2 manifest content into A1's directory.
     bad_doc = _well_formed_micro_doc("A2")
     (fixtures / "A1" / "manifest.json").write_text(json.dumps(bad_doc), encoding="utf-8")
     result = _run_script(fixtures)
@@ -340,7 +300,7 @@ def test_invalid_pattern_id_enum_value_fails(tmp_path):
     fixtures.mkdir()
     _materialize_full_inventory(fixtures)
     bad_doc = _well_formed_micro_doc("A1")
-    bad_doc["pattern_id"] = "X9"  # not in enum
+    bad_doc["pattern_id"] = "X9"
     (fixtures / "A1" / "manifest.json").write_text(json.dumps(bad_doc), encoding="utf-8")
     result = _run_script(fixtures)
     assert result.returncode == 1

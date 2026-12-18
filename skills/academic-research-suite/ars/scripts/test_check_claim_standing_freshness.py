@@ -1,11 +1,3 @@
-"""#655 PR-C: §7 freshness tests (gate 13: drift makes an old result stale).
-
-The probe identity binds claim text, consent receipt, query plan, adapter
-registry, candidate ledger, and stance configuration. Any drift in those
-bindings must surface as an explicit stale verdict with closed reason
-tokens; a stale result stays inspectable but is never presented as current.
-Hermetic: synthetic fixtures and the injected fake transport only.
-"""
 from __future__ import annotations
 
 import copy
@@ -57,7 +49,6 @@ def _assess(plan: dict, ledger_value: dict | None, record: dict | None, **kw):
     )
 
 
-# --- current ----------------------------------------------------------------
 
 
 def test_unchanged_probe_is_current() -> None:
@@ -71,8 +62,6 @@ def test_unchanged_probe_is_current() -> None:
 
 
 def test_plan_only_assessment_declares_what_it_did_not_compare() -> None:
-    # Gate 13 honesty: a claim-text-only comparison must not present itself
-    # as a complete freshness assessment.
     plan, _, _ = _setup()
     verdict = _assess(plan, None, None)
     assert verdict["status"] == "current"
@@ -100,7 +89,6 @@ def test_resealed_runtime_identity_swap_is_stale() -> None:
     assert "stance_configuration_changed" in verdict["stale_reasons"]
 
 
-# --- gate 13: each drift axis becomes visibly stale -------------------------
 
 
 def test_claim_text_revision_is_stale() -> None:
@@ -172,13 +160,12 @@ def test_prompt_contract_drift_is_stale() -> None:
     assert "stance_configuration_changed" in verdict["stale_reasons"]
 
 
-# --- corruption is an error, not a silent verdict ---------------------------
 
 
 def test_corrupt_record_digest_cannot_be_assessed() -> None:
     plan, ledger_value, record = _setup()
     corrupt = copy.deepcopy(record)
-    corrupt["completed_at"] = "2026-08-14T09:00:00Z"  # digest left stale
+    corrupt["completed_at"] = "2026-08-14T09:00:00Z"
     with pytest.raises(freshness.FreshnessError, match="digest"):
         _assess(plan, ledger_value, corrupt)
 
@@ -186,16 +173,15 @@ def test_corrupt_record_digest_cannot_be_assessed() -> None:
 def test_corrupt_ledger_digest_cannot_be_assessed() -> None:
     plan, ledger_value, record = _setup()
     corrupt = copy.deepcopy(ledger_value)
-    corrupt["completed_at"] = "2026-08-14T09:00:00Z"  # digest left stale
+    corrupt["completed_at"] = "2026-08-14T09:00:00Z"
     with pytest.raises(freshness.FreshnessError, match="digest"):
         _assess(plan, corrupt, record)
 
 
-# --- runtime adapter drift (opt-in) -----------------------------------------
 
 
 def test_runtime_check_flags_unknown_or_drifted_adapters() -> None:
-    plan, _, _ = _setup()  # fixture roster uses synthetic index ids
+    plan, _, _ = _setup()
     verdict = _assess(plan, None, None, runtime_check=True)
     assert verdict["status"] == "stale"
     assert "adapter_registry_changed" in verdict["stale_reasons"]
@@ -214,7 +200,6 @@ def test_runtime_check_passes_for_currently_declared_adapters() -> None:
     assert verdict["status"] == "current"
 
 
-# --- inputs stay unmutated (gate 12 support) --------------------------------
 
 
 def test_assessment_does_not_mutate_inputs() -> None:
@@ -228,7 +213,6 @@ def test_assessment_does_not_mutate_inputs() -> None:
     assert record == record_before
 
 
-# --- CLI --------------------------------------------------------------------
 
 
 def _write_json(path: Path, value: object) -> Path:

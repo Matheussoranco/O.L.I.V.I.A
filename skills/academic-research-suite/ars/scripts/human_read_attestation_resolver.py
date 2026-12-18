@@ -1,14 +1,3 @@
-"""Deterministically resolve USER_ATTESTED_READ coverage for one citation.
-
-The ledger is a user declaration. This resolver never infers that reading or
-comprehension occurred; it only determines whether the latest declaration's
-explicit scope covers the supplied citation anchor. Unknown, missing, invalid,
-or ambiguous coverage is never eligible for an ``ok`` marker (#738).
-
-The JSON result is a transient routing decision, not a persisted audit receipt:
-it deliberately carries no ledger or anchor digest. Consumers MUST recompute it
-from the current ledger and exact current anchor on every finalizer pass.
-"""
 from __future__ import annotations
 
 import argparse
@@ -49,11 +38,11 @@ _FINALIZER_DISPOSITION = {
 
 
 class LedgerValidationError(ValueError):
-    """The current ledger does not satisfy the closed #738 contract."""
+    pass
 
 
 class _UniqueKeySafeLoader(yaml.SafeLoader):
-    """Safe YAML loader that rejects duplicate mapping keys."""
+    pass
 
 
 def _construct_unique_mapping(
@@ -288,7 +277,6 @@ def _locator_covers(anchor_kind: str, anchor_value: str, locator: str) -> bool:
 def _anchor_precedence_result(
     citation_key: str, anchor_kind: Any, anchor_value: Any
 ) -> dict[str, Any] | None:
-    """Resolve precedence-zero anchor failures before opening the ledger."""
     if not isinstance(anchor_kind, str) or anchor_kind not in ANCHOR_KINDS:
         return _result(
             citation_key,
@@ -315,7 +303,6 @@ def resolve_user_attested_read(
     anchor_kind: str,
     anchor_value: str,
 ) -> dict[str, Any]:
-    """Return a closed resolution object; only ``covered`` is ok-eligible."""
     anchor_failure = _anchor_precedence_result(
         citation_key, anchor_kind, anchor_value
     )
@@ -423,9 +410,6 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--anchor-value", default="")
     args = parser.parse_args(argv)
 
-    # Anchor presence is the finalizer's precedence-zero check.  Do not even
-    # open the read ledger when that structural prerequisite is unresolved;
-    # otherwise a malformed irrelevant ledger could mask NO-LOCATOR routing.
     anchor_failure = _anchor_precedence_result(
         args.citation_key, args.anchor_kind, args.anchor_value
     )

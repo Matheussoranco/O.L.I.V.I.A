@@ -1,11 +1,3 @@
-"""The eval harness — its scoring, its datasets' own invariants, and the gates.
-
-Two jobs here. The first is ordinary: does the harness score correctly. The
-second matters more — the *datasets* have honesty rules stated in their own
-JSON ("every flawed case is structurally clean apart from its target flaw"),
-and a rule nobody checks is a rule that quietly rots. Those are asserted here,
-so the eval cannot drift into flattering itself.
-"""
 
 from __future__ import annotations
 
@@ -68,7 +60,6 @@ def test_unknown_check_kind_is_an_error_not_a_silent_pass():
 
 
 def test_round_half_up_differs_from_python_round_at_the_boundary():
-    # The divergence the SM-2 suite reports: round() is half-to-even.
     assert round_half_up(552.5) == 553.0
     assert round(552.5) == 552
 
@@ -77,12 +68,10 @@ def test_reference_reproduces_the_published_first_three_intervals():
     first, second, third = replay([5, 5, 5])
     assert (first.interval_days, first.repetitions) == (1.0, 1)
     assert (second.interval_days, second.repetitions) == (6.0, 2)
-    # I(3) = I(2) * EF, with EF as it stood before the third review's update.
     assert third.interval_days == round_half_up(6.0 * second.ease)
 
 
 def test_reference_ease_matches_the_published_formula():
-    # EF' = EF + (0.1 - (5-q)(0.08 + (5-q)0.02)); q=5 gives +0.1, q=4 gives 0.
     assert review(SM2State(), 5).ease == pytest.approx(2.6)
     assert review(SM2State(), 4).ease == pytest.approx(2.5)
     assert review(SM2State(), 3).ease == pytest.approx(2.36)
@@ -103,7 +92,6 @@ def test_reference_rejects_out_of_range_quality():
         review(SM2State(), 6)
 
 
-# Dataset invariants — the eval's own honesty rules, machine-checked
 
 
 def test_every_dataset_declares_how_it_was_held_out():
@@ -125,12 +113,6 @@ def test_case_ids_are_unique_within_every_dataset():
 
 
 def test_flawed_research_cases_are_clean_apart_from_their_target_flaw():
-    """The fairness rule the dataset states about itself.
-
-    If a semantically flawed case also tripped a structural rule, a catch would
-    look like epistemic insight when it was really the sample-size check. Only
-    the two *_structural families are allowed to be structurally defective.
-    """
     for case in load_dataset("research_critique")["cases"]:
         if case["label"] != "flawed" or case["family"] in _STRUCTURAL_FAMILIES:
             continue
@@ -241,7 +223,6 @@ def test_the_recorded_gates_still_hold():
 def test_gates_are_declared_in_both_directions():
     gates = load_gates()
     assert gates["floors"], "no floors recorded"
-    # Rates where lower is better must be ceilings, never floors.
     assert "symbolic.symbolic.wrong_rate" in gates["ceilings"]
     assert "research.symbolic.false_alarm_rate" in gates["ceilings"]
     assert not any(k.endswith("wrong_rate") for k in gates["floors"])

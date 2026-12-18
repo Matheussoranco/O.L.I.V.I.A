@@ -1,10 +1,3 @@
-"""ResearchLab — a multi-agent seminar: draft, attack, synthesise.
-
-Three roles argue so one answer improves: the researcher drafts an evidence-
-based investigation, the critic attacks its weakest links, and the writer
-synthesises a final position that answers the critique.  Additional rounds
-feed the synthesis back to the researcher for revision.
-"""
 
 from __future__ import annotations
 
@@ -18,13 +11,11 @@ logger = logging.getLogger(__name__)
 
 
 class ResearchLab:
-    """Researcher → critic → writer, optionally iterated."""
 
     def __init__(self, client: LLMClient | None = None) -> None:
         self.client = client or get_client()
 
     def investigate(self, question: str, rounds: int = 1) -> dict[str, Any]:
-        """Run the seminar; returns draft/critique/synthesis plus a transcript."""
         transcript: list[dict[str, str]] = []
         result: dict[str, Any] = {
             "question": question,

@@ -281,8 +281,6 @@ def test_linter_cannot_grow_an_ambient_path_argument(tree: Path) -> None:
         + '\n\ndef forbidden(parser):\n    parser.add_argument("--root")\n',
         encoding="utf-8",
     )
-    # The forbidden function alone is not a scan; make the execution surface
-    # materially ambient so the AST guard proves the policy boundary.
     with path.open("a", encoding="utf-8") as handle:
         handle.write("\ndef forbidden_scan(path):\n    return path.rglob('*.md')\n")
     assert any("ambient scan" in error for error in _errors(tree))

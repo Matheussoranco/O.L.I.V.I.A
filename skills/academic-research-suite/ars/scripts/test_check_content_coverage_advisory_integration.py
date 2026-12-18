@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Mutation tests for the static #681 advisory integration guard."""
 from __future__ import annotations
 
 import ast

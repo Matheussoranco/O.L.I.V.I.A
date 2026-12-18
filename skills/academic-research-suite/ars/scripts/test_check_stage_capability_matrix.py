@@ -1,11 +1,4 @@
 #!/usr/bin/env python3
-"""Mutation tests for scripts/check_stage_capability_matrix.py (#745).
-
-One failing witness per invariant branch (repo lint-test convention): each test
-mutates a copy of a valid matrix and asserts the exact invariant fires. The
-shipped matrix itself must pass (the zero-mutation baseline), and the shipped
-generated view must be byte-identical to the renderer's output.
-"""
 from __future__ import annotations
 
 import datetime
@@ -31,7 +24,6 @@ TODAY = datetime.date(2026, 8, 17)
 
 
 def _valid_matrix() -> dict:
-    """Small synthetic matrix that satisfies every invariant."""
     rows = []
     for i, family in enumerate(TASK_FAMILIES):
         rows.append(
@@ -92,7 +84,6 @@ def _assert_fires(errors: list[str], fragment: str) -> None:
     assert any(fragment in e for e in errors), f"{fragment!r} not in {errors}"
 
 
-# ---------- baseline ----------
 
 
 def test_shipped_matrix_passes():
@@ -108,7 +99,6 @@ def test_valid_synthetic_matrix_passes(tmp_path):
     assert _errors_for(tmp_path, _valid_matrix()) == []
 
 
-# ---------- M1: parse / top-level shape ----------
 
 
 def test_unparseable_matrix_fails_closed(tmp_path):
@@ -142,7 +132,6 @@ def test_unknown_top_level_field_fires(tmp_path):
     _assert_fires(_errors_for(tmp_path, data), "M1")
 
 
-# ---------- M2: task-family vocabulary lock ----------
 
 
 def test_task_family_list_drift_fires(tmp_path):
@@ -157,7 +146,6 @@ def test_task_family_reorder_fires(tmp_path):
     _assert_fires(_errors_for(tmp_path, data), "M2")
 
 
-# ---------- M3: row shape ----------
 
 
 def test_duplicate_row_id_fires(tmp_path):
@@ -196,7 +184,6 @@ def test_bad_conformance_fires(tmp_path):
     _assert_fires(_errors_for(tmp_path, data), "M3")
 
 
-# ---------- M4: behavioral-evidence status discipline ----------
 
 
 def test_unknown_behavioral_status_fires(tmp_path):
@@ -212,7 +199,6 @@ def test_measured_without_provenance_fires(tmp_path):
 
 
 def test_not_run_with_result_numbers_fires(tmp_path):
-    """An unrun eval can never carry a result — the collapse the roadmap bans."""
     data = _valid_matrix()
     data["rows"][1]["behavioral_evidence"] = {
         "status": "NOT_RUN",
@@ -239,7 +225,6 @@ def test_measured_eval_ref_must_exist_in_repo(tmp_path):
     _assert_fires(_errors_for(tmp_path, data), "M4")
 
 
-# ---------- M5: full stage coverage ----------
 
 
 def test_uncovered_task_family_fires(tmp_path):
@@ -248,7 +233,6 @@ def test_uncovered_task_family_fires(tmp_path):
     _assert_fires(_errors_for(tmp_path, data), "M5")
 
 
-# ---------- M6: claim-ceiling language discipline ----------
 
 
 def test_empty_claim_ceiling_fires(tmp_path):
@@ -271,7 +255,6 @@ def test_overclaim_stem_allowed_when_measured(tmp_path):
     assert _errors_for(tmp_path, data) == []
 
 
-# ---------- M7: claim anchors ----------
 
 
 def test_claim_anchor_missing_from_file_fires(tmp_path):
@@ -296,11 +279,9 @@ def test_short_claim_anchor_fires(tmp_path):
     _assert_fires(_errors_for(tmp_path, data), "M7")
 
 
-# ---------- M8: stale evidence ----------
 
 
 def _measured_without_reports(data: dict) -> None:
-    """Point row 0 at a suite that publishes no measurement reports."""
     ev = data["rows"][0]["behavioral_evidence"]
     ev["eval_ref"] = "evals/heldout/reviewer_seeded_defects"
     del ev["measurement_report"]
@@ -324,7 +305,6 @@ def test_stale_measurement_with_note_passes(tmp_path):
 
 
 def test_invalid_stale_after_days_skips_m8_but_fires_m1(tmp_path):
-    """A bad staleness policy is an M1 error, never a fabricated default."""
     data = _valid_matrix()
     _measured_without_reports(data)
     data["stale_after_days"] = 0
@@ -334,7 +314,6 @@ def test_invalid_stale_after_days_skips_m8_but_fires_m1(tmp_path):
     assert not any("M8" in e for e in errors)
 
 
-# ---------- M11: measurement-report binding ----------
 
 
 def test_measured_row_in_reporting_suite_requires_binding(tmp_path):
@@ -386,11 +365,9 @@ def test_report_binding_outside_eval_ref_fires(tmp_path):
     _assert_fires(_errors_for(tmp_path, data), "M11")
 
 
-# ---------- round-2 hardening witnesses ----------
 
 
 def test_eval_ref_must_be_repo_directory(tmp_path):
-    """A file (or anything but a contained suite directory) is refused."""
     data = _valid_matrix()
     _measured_without_reports(data)
     data["rows"][0]["behavioral_evidence"]["eval_ref"] = "README.md"
@@ -405,7 +382,6 @@ def test_eval_ref_escape_fires(tmp_path):
 
 
 def test_report_binding_must_match_report_pattern(tmp_path):
-    """Arbitrary same-directory JSON cannot stand in for a measurement report."""
     data = _valid_matrix()
     data["rows"][0]["behavioral_evidence"]["measurement_report"] = (
         "evals/heldout/revision_claim_drift/heldout_set.json"
@@ -453,7 +429,6 @@ def test_percentage_in_mechanism_on_unmeasured_row_fires(tmp_path):
 
 
 def _binding_errors(tmp_path, monkeypatch, sibling_text: str) -> list[str]:
-    """Drive _check_report_binding against a synthetic suite directory."""
     import check_stage_capability_matrix as mod
 
     suite = tmp_path / "evals" / "suite"
@@ -517,11 +492,9 @@ def test_render_includes_anchors():
     assert "Academic Research Skills" in render(data)
 
 
-# ---------- co-consumer vocabulary pin (#742 §2) ----------
 
 
 def test_task_families_match_the_742_design_doc_table():
-    """The frozen vocabulary and the #742 §2 table ids stay in lockstep."""
     doc = (
         REPO_ROOT
         / "docs/design/2026-08-17-742-research-family-profile-contract-design.md"
@@ -537,11 +510,9 @@ def test_task_families_match_the_742_design_doc_table():
     assert doc_ids == list(TASK_FAMILIES)
 
 
-# ---------- shipped-inventory locks (D5 analog) ----------
 
 
 def test_shipped_row_inventory_is_locked(tmp_path):
-    """Silently deleting a shipped row fails even if its family stays covered."""
     shipped = json.loads(DEFAULT_MATRIX.read_text(encoding="utf-8"))
     victim = next(
         r["row_id"]
@@ -554,7 +525,6 @@ def test_shipped_row_inventory_is_locked(tmp_path):
 
 
 def test_shipped_anchor_minimums_are_locked(tmp_path):
-    """Deleting a shipped row's claim anchors fails until the lock is edited."""
     shipped = json.loads(DEFAULT_MATRIX.read_text(encoding="utf-8"))
     anchored = next(r for r in shipped["rows"] if r.get("claim_anchors"))
     del anchored["claim_anchors"]
@@ -562,7 +532,6 @@ def test_shipped_anchor_minimums_are_locked(tmp_path):
     assert any("anchor" in e and anchored["row_id"] in e for e in errors)
 
 
-# ---------- M12: falsifiable conformance pins ----------
 
 
 def test_ci_gated_without_pins_fires(tmp_path):
@@ -598,7 +567,6 @@ def test_none_conformance_without_pins_passes(tmp_path):
     assert _errors_for(tmp_path, data) == []
 
 
-# ---------- M7 hardening: path containment ----------
 
 
 def test_anchor_path_escape_fires(tmp_path):
@@ -617,7 +585,6 @@ def test_anchor_absolute_path_fires(tmp_path):
     _assert_fires(_errors_for(tmp_path, data), "M7")
 
 
-# ---------- M9: next required evaluation ----------
 
 
 def test_missing_next_evaluation_fires(tmp_path):
@@ -637,7 +604,6 @@ def test_out_of_scope_row_may_omit_next_evaluation(tmp_path):
     assert errors == []
 
 
-# ---------- M10: generated-view sync ----------
 
 
 def test_view_drift_fires(tmp_path):
@@ -682,7 +648,6 @@ def test_render_marks_generated():
 
 
 def test_render_never_collapses_statuses():
-    """Every distinct behavioral status string appears verbatim in the view."""
     data = _valid_matrix()
     data["rows"][1]["behavioral_evidence"] = {
         "status": "OUT_OF_SCOPE",

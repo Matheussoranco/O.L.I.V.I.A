@@ -1,10 +1,3 @@
-"""Mutation tests for check_command_frontmatter_name.py (#633).
-
-Each test builds a synthetic repo root under a TemporaryDirectory and runs
-the lint as a subprocess, mirroring CI invocation. The mutations cover every
-violation class the lint claims to catch, so a silently weakened check fails
-here before it fails in the field.
-"""
 from __future__ import annotations
 
 import unittest
@@ -66,7 +59,6 @@ class MutationTest(unittest.TestCase):
             self.assertIn("!= filename stem", result.stdout)
 
     def test_homoglyph_name_fails(self) -> None:
-        # Cyrillic 'а' (U+0430) in place of ASCII 'a': byte-equality rejects it.
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
             make_command(
@@ -89,8 +81,6 @@ class MutationTest(unittest.TestCase):
             self.assertIn("name-like keys", result.stdout)
 
     def test_yaml_equivalent_quoted_duplicate_fails(self) -> None:
-        # codex P2 (PR #635): a YAML loader resolves `"name":` to the same
-        # key, so a later quoted duplicate would override the canonical value.
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
             make_command(
@@ -115,8 +105,6 @@ class MutationTest(unittest.TestCase):
             self.assertIn("name-like keys", result.stdout)
 
     def test_non_canonical_sole_spelling_fails(self) -> None:
-        # A single quoted key is semantically valid YAML but not the
-        # canonical spelling; the lint accepts exactly `name: <stem>`.
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
             make_command(
@@ -127,8 +115,6 @@ class MutationTest(unittest.TestCase):
             self.assertIn("non-canonical name key spelling", result.stdout)
 
     def test_quoted_value_fails(self) -> None:
-        # `name: "ars-full"` resolves to ars-full in YAML but is not the
-        # canonical byte form; fail closed rather than interpret quoting.
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
             make_command(
@@ -155,7 +141,6 @@ class MutationTest(unittest.TestCase):
             self.assertIn("unterminated frontmatter", result.stdout)
 
     def test_name_in_body_does_not_satisfy(self) -> None:
-        # `name:` after the closing '---' is body text, not frontmatter.
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
             make_command(

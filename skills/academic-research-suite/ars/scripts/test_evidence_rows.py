@@ -1,10 +1,4 @@
 #!/usr/bin/env python3
-"""Hermetic contract, security, replay, renderer, and CLI tests for #656.
-
-The fixtures contain synthetic text only.  The suite deliberately supplies source
-text as an in-memory value and turns every transport/filesystem escape hatch into
-an assertion bomb around the pure render path.
-"""
 from __future__ import annotations
 
 import ast
@@ -65,7 +59,7 @@ ADVISORY_CAPTURED_AT = "2026-08-09T12:00:00Z"
 
 try:
     from scripts import evidence_rows as er
-except ModuleNotFoundError:  # Lets schema-only tests run while the sibling lands.
+except ModuleNotFoundError:
     er = None
 
 
@@ -291,9 +285,6 @@ def _run_cli(*args: object) -> subprocess.CompletedProcess[str]:
     )
 
 
-# ---------------------------------------------------------------------------
-# Schema and public contract.
-# ---------------------------------------------------------------------------
 
 
 def test_runtime_module_is_required() -> None:
@@ -360,9 +351,6 @@ def test_public_constants_and_exports_are_frozen() -> None:
         assert hasattr(er, name), name
 
 
-# ---------------------------------------------------------------------------
-# Strict, exactly-once percent decoding.
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -405,9 +393,6 @@ def test_decoded_whitespace_only_quote_is_not_an_excerpt(
         er.build(raw, " \t\u00a0 ")
 
 
-# ---------------------------------------------------------------------------
-# State transitions, source binding, and non-laundering.
-# ---------------------------------------------------------------------------
 
 
 def test_frozen_fixture_covers_every_state(input_fixture: dict[str, Any]) -> None:
@@ -619,9 +604,6 @@ def test_source_span_uses_utf8_bytes_not_codepoints(
     assert span["start"] > sources["unicode2026"].index(passage)
 
 
-# ---------------------------------------------------------------------------
-# Text budgets and Unicode boundary behavior.
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(("count", "accepted"), [(25, True), (26, False)])
@@ -719,9 +701,6 @@ def test_over_budget_text_is_rejected_not_truncated(input_fixture: dict[str, Any
         er.build(_raw_row(input_fixture, anchor_value=_quote(text)), text)
 
 
-# ---------------------------------------------------------------------------
-# Closed validation, canonical hashes, and replayable provenance.
-# ---------------------------------------------------------------------------
 
 
 def test_fixture_rows_validate_against_schema_and_runtime(
@@ -979,9 +958,6 @@ def test_public_or_https_label_does_not_infer_redistribution_rights(
     assert row["content_handling"]["rights_basis"] == "not_assessed"
 
 
-# ---------------------------------------------------------------------------
-# Cache key drift and adversarial replay.
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize("mode", ["exact", "mismatch", "page"])
@@ -1118,9 +1094,6 @@ def test_current_failure_wins_without_reading_cache_candidate(
     _assert_empty_excerpt(row)
 
 
-# ---------------------------------------------------------------------------
-# Bounded paging, semantic uniqueness, and complete ordered reachability.
-# ---------------------------------------------------------------------------
 
 
 def test_empty_page_metadata_is_explicit() -> None:
@@ -1256,9 +1229,6 @@ def test_anchorless_null_and_literal_none_ref_slugs_remain_distinct(
     assert [row["source"]["ref_slug"] for row in page["rows"]] == [None, "None"]
 
 
-# ---------------------------------------------------------------------------
-# Inert Markdown/HTML rendering and ambient-authority denial.
-# ---------------------------------------------------------------------------
 
 
 def test_frozen_renderer_headers_and_empty_surface() -> None:
@@ -1427,7 +1397,7 @@ def test_fully_rebound_forged_quote_requires_exact_source_replay_before_render(
     assert forged["source"]["source_content_sha256"] != original["source"]["source_content_sha256"]
     assert forged["excerpt"]["excerpt_sha256"] != original["excerpt"]["excerpt_sha256"]
     assert forged["cache"]["key_sha256"] != original["cache"]["key_sha256"]
-    assert er.validate(forged) == forged  # Structural/integrity validation is intentionally offline.
+    assert er.validate(forged) == forged
     assert er.validate(forged, forged_source) == forged
 
     for renderer in (er.render_markdown, er.render_html):
@@ -1532,8 +1502,6 @@ def test_escaped_markdown_yields_no_linkify_tokens_on_round_trip(
     input_fixture: dict[str, Any]
 ) -> None:
     _runtime_required()
-    # markdown-it-py < 3 linkifies these escaped forms; the floors are declared in
-    # requirements-dev.txt so CI always exercises this round-trip (#801).
     markdown_it = pytest.importorskip("markdown_it", minversion="3.0.0")
     pytest.importorskip("linkify_it", minversion="2.0.3")
     markdown = er.render_markdown([_hostile_row(input_fixture, _AUTOLINK_PROBE_PAYLOAD)])
@@ -1622,9 +1590,6 @@ def test_runtime_has_no_retrieval_model_or_read_ledger_dependencies() -> None:
     )
 
 
-# ---------------------------------------------------------------------------
-# Strict CLI behavior and named-input-only file access.
-# ---------------------------------------------------------------------------
 
 
 def test_cli_validate_and_render_happy_paths(
@@ -2165,9 +2130,6 @@ def test_cli_opens_only_explicitly_named_rows_and_source_map(
     assert "PASS: 1 evidence row(s)" in capsys.readouterr().out
 
 
-# ---------------------------------------------------------------------------
-# Static Phase E wiring and CI registration.
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -2232,9 +2194,6 @@ def test_runtime_contract_is_registered_once_in_ci_manifest() -> None:
     ]
 
 
-# ---------------------------------------------------------------------------
-# #681 evidence-row/1.1 authority-profile advisory surface.
-# ---------------------------------------------------------------------------
 
 
 def test_advisory_schema_is_a_separate_closed_1_1_surface() -> None:

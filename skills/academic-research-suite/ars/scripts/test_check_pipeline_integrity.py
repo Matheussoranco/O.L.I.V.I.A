@@ -1,4 +1,3 @@
-"""Unit tests for check_pipeline_integrity.py (v3.9.2 advisory verifier)."""
 import json
 import subprocess
 import unittest
@@ -15,7 +14,6 @@ def _run(workdir: Path, *extra_args: str) -> subprocess.CompletedProcess:
 
 
 def _build_workspace(root: Path, structure: dict[str, list[str]]) -> None:
-    """Materialize a fixture: {phase_dir_name: [file1, file2, ...]}."""
     for dir_name, files in structure.items():
         d = root / dir_name
         d.mkdir(parents=True, exist_ok=True)
@@ -40,8 +38,6 @@ class CheckPipelineIntegrityTests(unittest.TestCase):
         self.assertIn("No advisory findings.", result.stdout)
 
     def test_issue_133_inflation_case_phase5_missing_reviewers(self) -> None:
-        """STRUCTURAL: phase5 with only generic review.md should flag missing
-        attribution. This is the exact #133 reported failure pattern."""
         with TemporaryDirectory() as td:
             _build_workspace(Path(td), {
                 "phase2_bibliography": ["annotated_bib.md"],
@@ -59,8 +55,6 @@ class CheckPipelineIntegrityTests(unittest.TestCase):
         self.assertIn("ethics or panel reviewer", result.stdout)
 
     def test_legitimate_phase5_with_three_reviewer_files_passes(self) -> None:
-        """Phase 5 with separate DA + EIC + Ethics files should produce
-        no STRUCTURAL findings."""
         with TemporaryDirectory() as td:
             _build_workspace(Path(td), {
                 "phase2_bibliography": ["annotated_bib.md"],
@@ -79,9 +73,6 @@ class CheckPipelineIntegrityTests(unittest.TestCase):
         self.assertIn("No advisory findings.", result.stdout)
 
     def test_phase5_methodology_domain_perspective_also_counts(self) -> None:
-        """Alternative attribution: DA + EIC + 1 panel reviewer satisfies the
-        3-category rule (any of methodology/domain/perspective for the
-        'ethics or panel reviewer' category)."""
         with TemporaryDirectory() as td:
             _build_workspace(Path(td), {
                 "phase5_review": [
@@ -102,8 +93,6 @@ class CheckPipelineIntegrityTests(unittest.TestCase):
         self.assertIn("phase5_empty", result.stdout)
 
     def test_phase5_with_only_editorial_synthesizer_flags_missing_da(self) -> None:
-        """editorial_synthesizer alone is NOT enough — DA category and
-        ethics/panel category are still missing."""
         with TemporaryDirectory() as td:
             _build_workspace(Path(td), {
                 "phase5_review": ["editorial_synthesizer_letter.md"],
@@ -113,11 +102,9 @@ class CheckPipelineIntegrityTests(unittest.TestCase):
         self.assertIn("phase5_missing_independent_reviewer", result.stdout)
         self.assertIn("devil's advocate", result.stdout)
         self.assertIn("ethics or panel reviewer", result.stdout)
-        # EIC/editorial category is satisfied by editorial_synthesizer
         self.assertNotIn("editorial/EIC", result.stdout)
 
     def test_strict_flag_triggers_heuristic(self) -> None:
-        """--strict enables the adjacent-phase-same-window heuristic."""
         with TemporaryDirectory() as td:
             _build_workspace(Path(td), {
                 "phase2_bibliography": ["annotated_bib.md"],
@@ -129,7 +116,6 @@ class CheckPipelineIntegrityTests(unittest.TestCase):
         self.assertIn("adjacent_phase_same_window", result.stdout)
 
     def test_no_strict_flag_skips_heuristic(self) -> None:
-        """Default mode does NOT run the timestamp heuristic."""
         with TemporaryDirectory() as td:
             _build_workspace(Path(td), {
                 "phase2_bibliography": ["annotated_bib.md"],
@@ -152,7 +138,6 @@ class CheckPipelineIntegrityTests(unittest.TestCase):
         self.assertIn("phase_dirs", payload)
         self.assertIn("findings", payload)
         self.assertGreaterEqual(len(payload["findings"]), 1)
-        # Find the structural finding
         rules = [f["rule"] for f in payload["findings"]]
         self.assertIn("phase5_missing_independent_reviewer", rules)
 
@@ -162,18 +147,15 @@ class CheckPipelineIntegrityTests(unittest.TestCase):
         self.assertIn("not found", result.stderr)
 
     def test_non_phase_dirs_ignored(self) -> None:
-        """Directories not matching phase[1-6]_* pattern are skipped."""
         with TemporaryDirectory() as td:
-            (Path(td) / "phase0_intake").mkdir()  # Phase 0 outside 1-6 range
-            (Path(td) / "phase7_format").mkdir()  # Phase 7 outside 1-6 range
-            (Path(td) / "stage5_review").mkdir()  # Wrong prefix
+            (Path(td) / "phase0_intake").mkdir()
+            (Path(td) / "phase7_format").mkdir()
+            (Path(td) / "stage5_review").mkdir()
             result = _run(Path(td))
         self.assertEqual(result.returncode, 0)
         self.assertIn("No advisory findings.", result.stdout)
 
     def test_dotfiles_in_phase5_ignored(self) -> None:
-        """Hidden files (.DS_Store, .gitkeep, Thumbs.db) should not count as
-        review reports. They're noise from the OS/git, not authored content."""
         with TemporaryDirectory() as td:
             _build_workspace(Path(td), {
                 "phase5_review": [
@@ -189,9 +171,6 @@ class CheckPipelineIntegrityTests(unittest.TestCase):
         self.assertIn("No advisory findings.", result.stdout)
 
     def test_multiple_phase5_dirs_each_independently_checked(self) -> None:
-        """phase5_review_r1/ + phase5_review_r2/ (multi-round) should each be
-        evaluated independently. If one is complete and the other isn't, only
-        the incomplete one flags."""
         with TemporaryDirectory() as td:
             _build_workspace(Path(td), {
                 "phase5_review_r1": [
@@ -200,20 +179,15 @@ class CheckPipelineIntegrityTests(unittest.TestCase):
                     "ethics_review.md",
                 ],
                 "phase5_review_r2": [
-                    "review.md",  # Incomplete — missing all 3 categories
+                    "review.md",
                 ],
             })
             result = _run(Path(td))
         self.assertEqual(result.returncode, 0)
-        # The complete dir produces no finding; the incomplete one does.
-        # The 'phase5_missing_independent_reviewer' rule should fire exactly once.
         self.assertEqual(result.stdout.count("phase5_missing_independent_reviewer"), 1)
-        # Confirm only the r2 path is in the finding output, not r1.
         self.assertIn("phase5_review_r2", result.stdout)
 
     def test_unicode_filenames_with_canonical_stem_match(self) -> None:
-        """Filenames with non-ASCII characters but containing the canonical
-        agent stem in ASCII should still match. E.g., devils_advocate_報告.md"""
         with TemporaryDirectory() as td:
             _build_workspace(Path(td), {
                 "phase5_review": [
@@ -227,7 +201,6 @@ class CheckPipelineIntegrityTests(unittest.TestCase):
         self.assertIn("No advisory findings.", result.stdout)
 
     def test_nested_files_in_phase5_count(self) -> None:
-        """rglob recurses; reviewer card in a subdirectory should still match."""
         with TemporaryDirectory() as td:
             sub = Path(td) / "phase5_review" / "round1"
             sub.mkdir(parents=True)

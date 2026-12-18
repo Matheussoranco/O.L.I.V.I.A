@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Mutation tests for the #611 reviewer sprint-prompt canonical source."""
 from __future__ import annotations
 
 from copy import deepcopy
@@ -337,8 +336,6 @@ METHODOLOGY = "academic-paper-reviewer/agents/methodology_reviewer_agent.md"
 
 
 def test_extraction_mirror_is_exactly_synced(tree: Path) -> None:
-    # #610 step 5: the free-standing Phase 2E extraction section is a third
-    # dispatcher-visible mirror; a one-word drift in the agent copy fails.
     _mutate(tree, METHODOLOGY, "you TRANSCRIBE", "you PARAPHRASE")
     result = _run(tree)
     assert result.returncode == 1
@@ -346,8 +343,6 @@ def test_extraction_mirror_is_exactly_synced(tree: Path) -> None:
 
 
 def test_extraction_fragment_edit_requires_repin(tree: Path) -> None:
-    # Editing the canonical extraction fragment (with the agent mirror kept
-    # in sync) still fails until the content lock is re-pinned.
     for rel in (CANONICAL, METHODOLOGY):
         _mutate(tree, rel, "never calculate, never judge",
                 "never calculate, never decide")
@@ -359,8 +354,6 @@ def test_extraction_fragment_edit_requires_repin(tree: Path) -> None:
 def test_stray_extraction_section_on_another_agent_is_rejected(
     tree: Path,
 ) -> None:
-    # security round 1, P3-2: a Phase 2E section on a seat that declares no
-    # extraction fragment is dead prompt text inviting drift.
     path = tree / REVIEWERS[0]
     path.write_text(
         path.read_text(encoding="utf-8")

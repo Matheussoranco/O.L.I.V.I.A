@@ -1,4 +1,3 @@
-"""Mutation tests for the bounded reviewer calibration contract."""
 from __future__ import annotations
 
 import shutil

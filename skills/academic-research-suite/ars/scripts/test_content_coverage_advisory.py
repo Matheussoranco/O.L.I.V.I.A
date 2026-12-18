@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Hermetic replay, aggregation, renderer, and security tests for #681."""
 from __future__ import annotations
 
 import ast
@@ -1044,7 +1043,7 @@ def test_conditional_false_is_copied_only_as_excluded_and_renderer_is_neutral() 
     assert "APPLICABILITY_UNRESOLVED" not in rendered
     assert coverage_runtime._md(REQUIREMENT_ID) in rendered
     assert coverage_runtime._md(REQUIREMENT_POINTER) in rendered
-    assert r"resolved\_predicate\_false" not in rendered  # renderer uses entities
+    assert r"resolved\_predicate\_false" not in rendered
     assert "resolved&#95;predicate&#95;false" in rendered
     assert "no applicable advisory requirement results" in rendered
 
@@ -1511,8 +1510,6 @@ def test_one_thousand_one_rows_traverse_without_loss_reorder_or_all_pages(
     ]
     assert persisted == expected
 
-    # Exact replay was exercised above. Keep page traversal focused on the
-    # renderer/paginator rather than rebuilding the same 1001-row carrier 41 times.
     monkeypatch.setattr(coverage_runtime, "validate_advisory", lambda *_args, **_kwargs: None)
     for page, page_expected in (
         (1, expected[:25]),

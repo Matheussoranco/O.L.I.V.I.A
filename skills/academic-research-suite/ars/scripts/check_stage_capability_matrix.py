@@ -1,71 +1,4 @@
 #!/usr/bin/env python3
-"""Stage capability/evidence matrix lint + renderer (#745).
-
-Pins shared/contracts/capability/stage_capability_matrix.json — the single
-machine-readable source for what each pipeline stage's mechanisms are, what
-evidence exists for them, and the maximum claim that evidence licenses — so
-capability language can never silently outrun the recorded evidence:
-
-  M1.  Matrix parses, carries the exact schema_version, no unknown top-level
-       fields, no duplicate JSON object keys, a positive integer
-       stale_after_days (fail-closed: a missing or unparseable matrix is an
-       error, never a silent pass; an invalid staleness policy is an error,
-       never a fabricated default).
-  M2.  task_families equals the frozen TASK_FAMILIES vocabulary exactly,
-       including order (the same closed list the #742 profile contract
-       consumes — additions require touching this lint in the same commit).
-  M3.  Rows are closed shapes: required fields present and non-empty
-       (known_exclusions / transport_limits each carry at least one entry —
-       write "none known" explicitly rather than an empty list), no unknown
-       fields, unique row_id, task_family from the vocabulary,
-       mechanism_status and deterministic_conformance from closed enums.
-  M4.  behavioral_evidence.status is one of DESIGNED / NOT_RUN / MEASURED /
-       MIXED / OUT_OF_SCOPE and the statuses cannot collapse in either
-       direction: MEASURED/MIXED require full provenance (eval_ref existing
-       in-repo, model, population, measured_at ISO date, result_summary);
-       every other status refuses model / population / measured_at /
-       result_summary / staleness_note; OUT_OF_SCOPE requires a reason and
-       reason is refused elsewhere; eval_ref is allowed on any status (a
-       DESIGNED row may name its frozen suite) and existence-checked
-       wherever it appears.
-  M5.  Every task family has at least one row (no silently uncovered stage).
-  M6.  max_licensed_claim is non-empty, and on a row whose behavioral status
-       is not MEASURED/MIXED neither the claim nor the mechanism /
-       external_outcome_evidence text may contain effectiveness stems
-       (improve/outperform/guarantee/proven/state-of-the-art) — conservative
-       language discipline, not semantic parsing.
-  M7.  Every claim_anchors entry names an existing repo file (repo-relative,
-       no absolute paths, resolved path contained in the checkout) and its
-       anchor (>= 16 chars) appears VERBATIM in that file, so top-level
-       capability claims resolve to a matrix row and fail the build when
-       reworded without touching the matrix.
-  M8.  A MEASURED/MIXED row older than stale_after_days must carry a
-       staleness_note (stale evidence stays visible, never silently current).
-  M9.  next_required_evaluation is non-empty except on OUT_OF_SCOPE rows.
-  M10. docs/STAGE_CAPABILITY_MATRIX.md is byte-identical to render(matrix)
-       (the human view is generated, never hand-drifted).
-  M11. A MEASURED/MIXED row whose suite publishes measurement reports
-       (measurement-*.json under eval_ref) must bind one via
-       measurement_report: the file exists inside eval_ref, parses, its
-       measurement_date equals the row's measured_at, and no sibling report
-       carries a later measurement_date unless the row says why in a
-       staleness_note — so a re-measurement cannot leave a stale row
-       silently authoritative.
-  M12. deterministic_conformance is falsifiable: CI_GATED/TESTED rows carry
-       conformance_pinned_by entries ('path' or 'path::function', existing,
-       function defined for .py paths — the degradation-registry D4
-       convention); NONE rows carry none.
-
-The matrix indexes evidence, it does not create it: this lint verifies
-citation resolution and status discipline, not that the recorded results are
-scientifically meaningful. Registering a row licenses at most the row's
-max_licensed_claim, never more.
-
-Usage:
-  python3 scripts/check_stage_capability_matrix.py            # full check
-  python3 scripts/check_stage_capability_matrix.py --render   # rewrite view
-Exit 0 = all invariants hold; exit 1 = violations (listed on stderr).
-"""
 from __future__ import annotations
 
 import argparse
@@ -82,10 +15,6 @@ DEFAULT_MATRIX = (
 )
 DEFAULT_VIEW = REPO_ROOT / "docs" / "STAGE_CAPABILITY_MATRIX.md"
 
-# Frozen stage/task-family vocabulary — the same closed list the #742 profile
-# contract's stage_map consumes (docs/design/2026-08-17-742-research-family-
-# profile-contract-design.md §2). Changing it is a contract version bump in
-# BOTH consumers, in the same commit as this constant.
 TASK_FAMILIES = (
     "rq_formation",
     "retrieval",
@@ -126,16 +55,12 @@ _MEASURED_ONLY_FIELDS = ("model", "population", "measured_at", "result_summary",
 _EVIDENCE_FIELDS = frozenset(
     ("status", "reason", "eval_ref", "measurement_report") + _MEASURED_ONLY_FIELDS
 )
-# Conservative effectiveness stems: forbidden in claim-bearing prose unless the
-# row's behavioral evidence is MEASURED/MIXED (which records what was measured).
-# Never licensed by any recorded evaluation, on any row.
 _NEVER_LICENSED_STEMS = (
     "guarantee",
     "proven",
     "state-of-the-art",
     "state of the art",
 )
-# Licensed only when the row's behavioral evidence is MEASURED/MIXED.
 _MEASURED_LICENSED_STEMS = (
     "improv",
     "outperform",
@@ -145,9 +70,6 @@ _CLAIM_FIELDS = ("max_licensed_claim", "mechanism", "external_outcome_evidence")
 _MIN_ANCHOR_LEN = 16
 _REPORT_NAME_RE = re.compile(r"^measurement-.+\.json$")
 
-# Shipped-inventory locks (degradation-registry D5 convention): silently
-# deleting a shipped row or a shipped row's claim anchors cannot pass —
-# adding/removing requires touching this lint in the same commit.
 _EXPECTED_ROW_IDS = frozenset({
     "rq_formation.wording_advisory",
     "rq_formation.ideation_diversity",
@@ -184,7 +106,6 @@ def _reject_duplicate_keys(pairs):
 
 
 def _load(path: Path) -> dict:
-    """Strict matrix loader shared by the lint and --render."""
     data = json.loads(
         path.read_text(encoding="utf-8"), object_pairs_hook=_reject_duplicate_keys
     )
@@ -194,7 +115,6 @@ def _load(path: Path) -> dict:
 
 
 def _contained(relative) -> Path | None:
-    """Resolve a repo-relative path, refusing absolute paths and escapes."""
     if not isinstance(relative, str) or not relative.strip():
         return None
     if relative.startswith(("/", "\\")) or ":" in relative.split("/")[0]:
@@ -209,7 +129,6 @@ def _contained(relative) -> Path | None:
 
 @lru_cache(maxsize=None)
 def _read_repo_file(relative: str) -> str | None:
-    """Containment-checked, memoized repo-relative read (None = unreadable)."""
     target = _contained(relative)
     if target is None or not target.is_file():
         return None
@@ -303,7 +222,6 @@ def _check_behavioral(row_id: str, ev, today: datetime.date,
 def _check_report_binding(row_id: str, ev: dict, eval_ref: str | None,
                           measured_date: datetime.date | None,
                           errors: list[str]) -> None:
-    """M11: bind measured rows to their suite's latest measurement report."""
     prefix = f"M11 row {row_id}:"
     suite_dir = (REPO_ROOT / eval_ref) if eval_ref else None
     published = (
@@ -345,8 +263,6 @@ def _check_report_binding(row_id: str, ev: dict, eval_ref: str | None,
             f"{prefix} measurement_report {binding!r} must be a JSON object"
         )
         return
-    # heldout-measurement/1.0 uses measurement_date; pre-#654 legacy reports
-    # carry measured_at instead — accept either, prefer the contract field.
     report_date = report.get("measurement_date") or report.get("measured_at")
     if measured_date is not None and report_date != measured_date.isoformat():
         errors.append(
@@ -475,7 +391,7 @@ def _check_conformance_pins(row, errors: list[str]) -> None:
             )
         return
     if conformance not in ("CI_GATED", "TESTED"):
-        return  # M3 already reported the bad enum value
+        return
     if not _nonempty_str_list(pins):
         errors.append(
             f"M12 row {row_id}: {conformance} requires a non-empty "
@@ -536,7 +452,7 @@ def run(
     stale_after_days = data.get("stale_after_days")
     if type(stale_after_days) is not int or stale_after_days <= 0:
         errors.append("M1: stale_after_days must be a positive integer")
-        stale_after_days = None  # skip M8 rather than invent a policy
+        stale_after_days = None
     if not shape_ok:
         return errors
 
@@ -666,7 +582,6 @@ def _flat(text: str) -> str:
 
 
 def render(data: dict) -> str:
-    """Deterministic human-readable view of the matrix (GENERATED FILE)."""
     lines = [
         "# ARS Stage Capability / Evidence Matrix",
         "",

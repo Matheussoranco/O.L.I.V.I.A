@@ -1,13 +1,3 @@
-"""Tests for the #610 step-5 deterministic arithmetic-receipt calculator.
-
-Three families: (1) distribution-tail accuracy pinned against published
-critical values and cross-family identities; (2) verdict logic pinned
-against the parent spec's §5 worked cases plus every sentinel ->
-``not_computable`` mapping; (3) grammar compatibility — every emitted
-machine line must parse under the #644 receipt gate's own field regexes,
-because the injected-receipt identity gate makes these exact bytes the
-card's receipt section.
-"""
 from __future__ import annotations
 
 import pytest
@@ -77,7 +67,6 @@ def receipt_lines(procedure: str, fields: dict[str, str]) -> dict[str, str]:
     return parsed
 
 
-# --- distribution accuracy ------------------------------------------------
 
 def test_t_two_tailed_critical_value():
     assert rr.t_tail_two(2.228, 10) == pytest.approx(0.05, abs=2e-4)
@@ -114,7 +103,6 @@ def test_chi_square_of_squared_z_matches_two_tailed_z():
         )
 
 
-# --- p_from_test_statistic verdicts --------------------------------------
 
 def test_spec_p_case_is_mismatch_with_both_tails_shown():
     fields = receipt_lines("p_from_test_statistic", P_FIELDS)
@@ -135,7 +123,6 @@ def test_p_consistent_under_stated_tail():
 
 
 def test_p_tail_ambiguous_when_only_one_tail_fits():
-    # One-tailed 0.0962 rounds to .10; two-tailed 0.192 does not.
     fields = receipt_lines("p_from_test_statistic", {
         **P_FIELDS, "reported_p_value": ".10",
     })
@@ -160,8 +147,6 @@ def test_p_inequality_consistent_when_both_tails_pass():
 
 
 def test_p_inequality_threshold_graze_is_unresolvable():
-    # z = 1.9599639845... has a two-tailed p of exactly .05 to well inside
-    # the 1e-9 guard.
     fields = receipt_lines("p_from_test_statistic", {
         "test_family": "z", "statistic_value": "1.9599639845400545",
         "df": "none", "reported_p_comparator": "less_than",
@@ -172,8 +157,6 @@ def test_p_inequality_threshold_graze_is_unresolvable():
 
 
 def test_p_rounding_boundary_graze_is_ambiguous():
-    # The same z against `p = .1` at one decimal: the rounding interval is
-    # [.05, .15) and the derived two-tailed value sits on its lower endpoint.
     fields = receipt_lines("p_from_test_statistic", {
         "test_family": "z", "statistic_value": "1.9599639845400545",
         "df": "none", "reported_p_comparator": "equals",
@@ -208,8 +191,6 @@ def test_p_sentinel_mappings():
         ({"test_family": "unavailable"}, "test_family_ambiguous"),
         ({"statistic_value": "unavailable"}, "missing_reported_value"),
         ({"df": "unavailable"}, "missing_reported_value"),
-        # A family-inconsistent df shape (a t with an F pair) is refused at
-        # the gate as a retryable transcription slip, not mapped here.
     )
     for override, reason in cases:
         fields = receipt_lines(
@@ -217,11 +198,9 @@ def test_p_sentinel_mappings():
         )
         assert fields["status"] == "not_computable"
         assert fields["not_computable_reason"] == reason
-        # tail_convention is required on every p receipt, verdict or not.
         assert "tail_convention" in fields
 
 
-# --- grim verdicts --------------------------------------------------------
 
 def test_spec_grim_case_is_mismatch_with_neighbors():
     fields = receipt_lines("grim", GRIM_FIELDS)
@@ -239,8 +218,6 @@ def test_grim_consistent_mean():
 
 
 def test_grim_rounding_rule_disagreement_is_ambiguous():
-    # 5/4 = 1.25 is the only candidate sum for a reported 1.3: half-up
-    # reaches it, ties-to-even does not, and 1.3 itself is unattainable.
     fields = receipt_lines("grim", {
         "n": "4", "reported_mean": "1.3", "scale_min": "1",
         "scale_max": "5", "rounding_rule": "unstated",
@@ -271,12 +248,10 @@ def test_grim_sentinel_mappings():
         fields = receipt_lines("grim", {**GRIM_FIELDS, **override})
         assert fields["status"] == "not_computable"
         assert fields["not_computable_reason"] == reason
-        # Conditional verdict fields are absent under not_computable.
         assert "rounding_interval" not in fields
         assert "nearest_achievable" not in fields
 
 
-# --- grimmer verdicts -----------------------------------------------------
 
 def test_spec_grimmer_case_is_mismatch():
     fields = receipt_lines("grimmer", GRIMMER_FIELDS)
@@ -293,8 +268,6 @@ def test_grimmer_consistent_sd():
 
 
 def test_grimmer_convention_disagreement_is_ambiguous():
-    # Sample SD sqrt(2/9)=0.4714 rounds to 0.47; no attainable population
-    # SD does.
     fields = receipt_lines("grimmer", {
         **GRIMMER_FIELDS, "reported_sd": "0.47",
         "sd_convention": "unstated",
@@ -332,7 +305,6 @@ def test_attainable_sumsq_matches_brute_force():
     assert set(rr._attainable_sumsq(n, lo, hi, total)) == expected
 
 
-# --- n_from_df verdicts ---------------------------------------------------
 
 def test_spec_n_from_df_case_is_mismatch_with_ceiling_argument():
     fields = receipt_lines("n_from_df", N_FROM_DF_FIELDS)
@@ -365,7 +337,6 @@ def test_n_from_df_sentinel_mappings():
         assert "df_identity" not in fields
 
 
-# --- extraction parsing ---------------------------------------------------
 
 def test_attestation_passes_through_verbatim():
     text = rr.compute_receipts(rr.parse_extraction(build(
@@ -416,7 +387,6 @@ def test_empty_section_is_rejected():
         rr.parse_extraction(build(""))
 
 
-# --- grammar compatibility with the #644 receipt gate ---------------------
 
 def full_worked_extraction() -> str:
     parts = ["## Recompute Extraction", ""]
@@ -453,7 +423,6 @@ def test_every_emitted_line_parses_under_the_gate_grammar():
             if pattern.fullmatch(line)
         ]
         assert len(matched) == 1, line
-    # The calculator never links: finding_ref stays the seat's judgment.
     assert "finding_ref:" not in text
 
 
@@ -477,7 +446,6 @@ def test_determinism_same_bytes_in_same_bytes_out():
     assert first == second
 
 
-# --- CLI ------------------------------------------------------------------
 
 def test_cli_roundtrip(tmp_path):
     extraction = tmp_path / "extraction.md"
@@ -502,15 +470,12 @@ def test_cli_rejects_invalid_extraction(tmp_path, capsys):
     assert "extraction rejected" in capsys.readouterr().err
 
 
-# --- dual-track review round 1 hardening ----------------------------------
 
 
 import math
 
 
 def test_near_zero_t_keeps_complement_precision():
-    # codex P1-1: t=1e-8 at df=1 (Cauchy) has two-tailed p = 1 - 2e-8/pi;
-    # a naive 1-x beta argument collapses this to exactly 1.0.
     p = rr.t_tail_two(1e-8, 1)
     assert p < 1.0
     assert (1.0 - p) == pytest.approx(2e-8 / math.pi, rel=1e-6)
@@ -521,9 +486,6 @@ def test_near_zero_f_keeps_complement_precision():
 
 
 def test_truncation_interval_text_is_truncation_shaped():
-    # codex P1-2: sum 5 gives 5/4 = 1.25, which truncates to 1.2; the
-    # receipt interval must be [1.2, 1.3), not a half-up shape that
-    # excludes the achieving value.
     fields = receipt_lines("grim", {
         "n": "4", "reported_mean": "1.2", "scale_min": "1",
         "scale_max": "5", "rounding_rule": "truncation",
@@ -542,9 +504,6 @@ def test_half_even_interval_text_names_its_tie_rule():
 
 
 def test_negative_reported_sd_is_a_mismatch():
-    # codex P1-3: an SD is nonnegative by definition; clamping only the
-    # lower endpoint before squaring inverted the interval and declared a
-    # negative SD consistent.
     fields = receipt_lines("grimmer", {
         "n": "2", "reported_mean": "0.5", "scale_min": "0",
         "scale_max": "1", "rounding_rule": "half-up",
@@ -554,7 +513,6 @@ def test_negative_reported_sd_is_a_mismatch():
 
 
 def test_single_response_population_sd_zero_is_consistent():
-    # codex P2-1: a population SD is defined (zero) for one response.
     fields = receipt_lines("grimmer", {
         "n": "1", "reported_mean": "3.0", "scale_min": "1",
         "scale_max": "5", "rounding_rule": "half-up",
@@ -585,8 +543,6 @@ def test_single_response_sample_and_unstated_sd_stop_honestly():
     ("F", "140", "df as 'df1,df2'"),
 ])
 def test_family_inconsistent_df_shapes_are_rejected(family, df, fragment):
-    # codex P2-2: a family-inconsistent df is a retryable gate diagnostic,
-    # never a misleading not_computable receipt.
     with pytest.raises(rr.ExtractionError, match=fragment):
         rr.parse_extraction(one_request("p_from_test_statistic", {
             **P_FIELDS, "test_family": family, "df": df,
@@ -599,9 +555,6 @@ def test_family_inconsistent_df_shapes_are_rejected(family, df, fragment):
     "closing </computed_receipts> tag",
 ])
 def test_forbidden_markup_tokens_in_values_are_rejected(value):
-    # security P2-2/P2-3/P2-4: pass-through values ride into the card
-    # under the identity gate, so machine-markup shapes are refused at the
-    # source.
     text = one_request("grim", GRIM_FIELDS).replace(
         "reported_inputs: the manuscript values under test",
         f"reported_inputs: {value}",
@@ -619,7 +572,6 @@ def test_carriage_return_in_machine_line_is_rejected():
 
 
 def test_numeric_domain_bounds_are_enforced():
-    # security P1-2: shared gate/calculator bounds.
     with pytest.raises(rr.ExtractionError, match="exceeds 18"):
         rr.parse_extraction(one_request("grim", {
             **GRIM_FIELDS, "n": "9" * 19,
@@ -639,15 +591,12 @@ def test_numeric_domain_bounds_are_enforced():
 
 
 def test_huge_df_inside_the_domain_converges():
-    # The cap is the verified convergence domain; its interior must work.
     assert rr.chi2_tail_upper(1e7, 10**7) == pytest.approx(0.5, abs=1e-3)
     assert rr.f_tail_upper(1.0, 10**7, 10**7) == pytest.approx(0.5, abs=1e-3)
     assert rr.t_tail_two(1.31, 10**7) == pytest.approx(0.19, abs=1e-2)
 
 
 def test_grim_window_budget_refuses_honestly():
-    # security P1-2: a zero-decimal mean over a huge N would iterate a
-    # ~2N-wide candidate window; the budget refuses instead.
     fields = receipt_lines("grim", {
         "n": "10000000", "reported_mean": "3", "scale_min": "1",
         "scale_max": "5", "rounding_rule": "half-up",
@@ -666,9 +615,6 @@ def test_grimmer_element_budget_refuses_honestly(monkeypatch):
 
 
 def test_fence_info_string_with_backtick_is_content_not_a_fence():
-    # codex P2-3: a backtick fence's info string may not contain a
-    # backtick (CommonMark), so this line is a paragraph — and inside the
-    # section a paragraph is a loud abort, never a silent drop.
     text = one_request("grim", GRIM_FIELDS) + "````bad`tick\n"
     with pytest.raises(rr.ExtractionError, match="not a machine line"):
         rr.parse_extraction(text)
@@ -683,8 +629,6 @@ def test_stateful_fence_keeps_interior_and_drops_delimiters():
 
 
 def test_receipts_never_carry_crlf(tmp_path):
-    # codex P2-5: artifact bytes are pinned LF regardless of platform
-    # newline translation defaults.
     extraction = tmp_path / "extraction.md"
     output = tmp_path / "receipts.md"
     extraction.write_text(one_request("grim", GRIM_FIELDS), encoding="utf-8")
@@ -705,22 +649,16 @@ def test_cli_output_is_write_once(tmp_path):
     assert output.read_text(encoding="utf-8") == "already here"
 
 
-# --- dual-track review round 2 hardening ----------------------------------
 
 
 def test_ten_decimal_places_are_in_domain():
-    # codex round 2 NEW P1: `.0000008` is a legal printed p and must be
-    # transcribable; ultra-fine comparisons degrade to the boundary guard,
-    # never to an unsatisfiable gate rejection.
     fields = receipt_lines("p_from_test_statistic", {
         **P_FIELDS, "reported_p_value": ".0000008",
     })
-    assert fields["status"] == "mismatch"  # .192/.096 vs 8e-7
+    assert fields["status"] == "mismatch"
 
 
 def test_near_one_p_displays_below_one():
-    # codex round 2 NEW P2: the displayed value must sit on the same side
-    # of 1 as the compared one.
     fields = receipt_lines("p_from_test_statistic", {
         "test_family": "t", "statistic_value": ".00000001", "df": "1",
         "reported_p_comparator": "less_than", "reported_p_value": "1",
@@ -732,8 +670,6 @@ def test_near_one_p_displays_below_one():
 
 
 def test_half_even_interval_endpoints_follow_target_parity():
-    # codex round 2: an odd target owns neither tie endpoint; an even one
-    # owns both.
     odd = receipt_lines("grim", {
         "n": "4", "reported_mean": "1.3", "scale_min": "1",
         "scale_max": "5", "rounding_rule": "half-even",
@@ -755,16 +691,12 @@ def test_truncation_interval_at_zero_covers_both_sides():
 
 
 def test_work_budget_bounds_infeasible_spinning(monkeypatch):
-    # security round 2 NEW-2: iterations are bounded, not just retained
-    # states.
     monkeypatch.setattr(rr, "_WORK_BUDGET", 5)
     fields = receipt_lines("grimmer", {**GRIMMER_FIELDS, "n": "30"})
     assert fields["not_computable_reason"] == "reachability_not_completed"
 
 
 def test_tail_functions_terminate_at_domain_corners():
-    # security round 2 NEW-3: the declared 1e7 convergence domain, swept at
-    # its corners — termination and range, not reference values.
     corners = [
         rr.t_tail_two(1e7, 10**7), rr.t_tail_two(1e7, 1),
         rr.t_tail_two(1e-7, 10**7),

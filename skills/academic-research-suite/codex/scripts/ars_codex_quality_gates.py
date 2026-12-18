@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Static quality gates for the ARS-Codex full-runtime adapter."""
 
 from __future__ import annotations
 
@@ -84,7 +83,6 @@ _REQUIRED_WORKFLOWS = frozenset(
 
 
 def _top_level_source_paths(source: object) -> set[str]:
-    """Return canonical one-segment paths declared by one source lock."""
     if not isinstance(source, dict):
         return set()
     included_paths = source.get("included_paths")
@@ -101,14 +99,6 @@ def _top_level_source_paths(source: object) -> set[str]:
 
 
 def _external_workflow_names(package: dict[str, Any]) -> set[str]:
-    """Return separately sourced top-level names, excluding primary overlaps.
-
-    A secondary source such as ``experiment-agent`` may live beside the four
-    canonical ARS workflows without becoming part of the ARS inventory parity
-    contract. A name also declared by the primary ARS source remains core: a
-    secondary lock must never make a canonical workflow disappear from this
-    gate.
-    """
     sources = package.get("source_repositories")
     _require(isinstance(sources, list), "package manifest source_repositories must be a list")
     primary: set[str] = set()
@@ -125,7 +115,6 @@ def _external_workflow_names(package: dict[str, Any]) -> set[str]:
 
 
 def _root_router_workflow_names(root_skill: Path) -> set[str]:
-    """Read workflow names from the root router table, not incidental prose."""
     text = root_skill.read_text(encoding="utf-8")
     section = re.search(
         r"(?ms)^## Workflow Router\s*$\n(?P<body>.*?)(?=^##\s|\Z)",

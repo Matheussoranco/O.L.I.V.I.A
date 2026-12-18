@@ -1,12 +1,4 @@
 #!/usr/bin/env python3
-"""Pin Schema 13.2 role-scoped reviewer delivery surfaces.
-
-Threat model: accidental well-intentioned drift. Adversarial repository editors
-are out of scope because they can edit this lint too. Witnesses are hardcoded
-and parent-bound to the sprint-delivered Phase 1/Phase 2 subsections.
-
-Exit 0 pass / 1 drift / 2 missing input.
-"""
 from __future__ import annotations
 
 import argparse
@@ -363,9 +355,6 @@ PATTERNS = (
     "<Dn> scores '<score>' or worse",
     "every dimension scores '<score>'",
 )
-# Hardcoded textual witnesses for the executable regex bodies. Identifiers alone
-# are insufficient: an editor could preserve ``fatal_priority`` while widening
-# or otherwise changing the grammar it executes.
 EXECUTABLE_PATTERN_WITNESSES = (
     r'''_SCORE = r"'(?P<score>block|warn|pass)'"''',
     r'r"^any (?:(?P<p1>[a-z]+) dimension|dimension with priority="',
@@ -564,8 +553,6 @@ def check(root: Path) -> list[str]:
                 errors.append(f"{PROTOCOL}: expression pattern missing: {pattern}")
             if pattern not in synth:
                 errors.append(f"{SYNTH}: expression pattern missing: {pattern}")
-    # A third, independent surface witness: pin executable regex source, not
-    # merely the stable tuple identifiers surrounding it.
     for token in (
         '"fatal_priority"', '"fatal_dim"', '"any_all"',
         '"dim_threshold"', '"every_all"',

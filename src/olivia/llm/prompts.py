@@ -1,4 +1,3 @@
-"""System prompts — O.L.I.V.I.A.'s persona and per-role scientific prompts."""
 
 from __future__ import annotations
 

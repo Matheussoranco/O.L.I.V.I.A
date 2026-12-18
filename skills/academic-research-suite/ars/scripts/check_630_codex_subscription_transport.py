@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Static integration guard for the contained #630 citation transport."""
 
 from __future__ import annotations
 
@@ -367,9 +366,6 @@ def check_docs_and_wiring() -> list[str]:
     ):
         if token not in protocol:
             errors.append(f"protocol availability routing dropped {token!r}")
-    # The policy BODY clauses are pinned alongside the heading: a rewrite that
-    # keeps the marker but asserts measured parity (or drops the bakeoff-only
-    # route to `validated`) must fail, not just a deleted heading (#783).
     for token in (
         "**Recommendation policy (2026-08-19):**",
         "a lifecycle decision, not a measurement claim",

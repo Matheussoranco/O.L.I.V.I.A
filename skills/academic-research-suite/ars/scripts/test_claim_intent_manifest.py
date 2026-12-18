@@ -1,39 +1,3 @@
-"""Manifest tests for v3.8 claim_ref_alignment_audit_agent (T-M1, T-M2, T-M3).
-
-Per spec §7.3 in
-docs/design/2026-05-15-issue-103-claim-alignment-audit-spec.md.
-
-These tests pin manifest-level contracts that pipeline-level T-P1..T-P11 do
-not exercise:
-
-- **T-M1 — Three-set diff**: emitted ∩ intended ∩ supported with drift
-  detection in both directions (`EMITTED_NOT_INTENDED` from drafted prose
-  introducing claims the writer did not pre-commit to, `INTENDED_NOT_EMITTED`
-  from manifest claims dropped during drafting). Verifies the §"Manifest
-  cross-reference (D6)" three-set-diff table directly.
-
-- **T-M2 — Missing manifest**: `manifests=[]` plus the `SENTINEL_MANIFEST_ID`
-  on each citation must keep every defect_stage path emitting. Per §9
-  acceptance bullet `claim_intent_manifest absent → MANIFEST-MISSING
-  advisory + fallback flow exercised in test`. This test pins the
-  fallback's pipeline-side invariants (all six substantive defect_stages
-  still routable; sentinel propagates through to entries); the
-  MANIFEST-MISSING annotation surface itself lives in the finalizer (spec
-  §13 step 8) and is not covered here.
-
-- **T-M3 — Constraint inheritance**: an `MNC-{m}` global constraint MUST
-  apply to a citation whose claim-level entry only declares an `NC-C{n}-{m}`
-  constraint. The judge invocation MUST receive both, in `constraint_id`
-  sorted order (`_active_constraints_for_claim` invariant per spec §4 step
-  3 + M-INV-3).
-
-Spec §7 names the file `tests/test_claim_intent_manifest.py`. Repo
-convention places tests under `scripts/test_*.py` (CI uses
-`python -m unittest scripts.test_*`); the spec-named stem is preserved.
-
-Run:
-    python -m unittest scripts.test_claim_intent_manifest -v
-"""
 from __future__ import annotations
 
 import unittest
@@ -151,7 +115,6 @@ def _retrieval_not_found() -> Callable[[dict[str, Any]], dict[str, Any]]:
 def _retrieval_dispatch(
     by_slug: dict[str, dict[str, Any]],
 ) -> Callable[[dict[str, Any]], dict[str, Any]]:
-    """Per-slug retrieval router so a single run can mix paywall / 200 / 404."""
 
     def fn(citation: dict[str, Any]) -> dict[str, Any]:
         return by_slug[citation["ref_slug"]]
@@ -162,7 +125,6 @@ def _retrieval_dispatch(
 def _judge_dispatch(
     by_claim_text: dict[str, dict[str, Any]],
 ) -> Callable[..., dict[str, Any]]:
-    """Per-claim-text judge router for T-M1's mixed SUPPORTED / UNSUPPORTED / AMBIGUOUS."""
     captured_kwargs: list[dict[str, Any]] = []
 
     def fn(**kwargs: Any) -> dict[str, Any]:
@@ -175,12 +137,6 @@ def _judge_dispatch(
 
 
 class _ManifestTestBase(unittest.TestCase):
-    """Skip cleanly when scripts.claim_audit_pipeline is not yet importable.
-
-    During the RED phase (Step 4 of the TDD plan in spec §13), the test
-    suite imports cleanly even when the module is missing — the contract
-    documents the wished-for API.
-    """
 
     @classmethod
     def setUpClass(cls) -> None:
@@ -205,19 +161,11 @@ class _ManifestTestBase(unittest.TestCase):
         return run_audit_pipeline(**defaults)
 
 
-# ---------------------------------------------------------------------------
-# T-M1 — Three-set diff (emitted ∩ intended ∩ supported, drift detection).
-# ---------------------------------------------------------------------------
 
 
 class TM1ThreeSetDiff(_ManifestTestBase):
-    """T-M1: manifest set-diff produces both INTENDED_NOT_EMITTED and EMITTED_NOT_INTENDED."""
 
     def test_three_set_diff_emits_both_drift_kinds(self) -> None:
-        # Manifest intends 3 claims (C-001, C-002, C-003); none of the
-        # manifest's claims carry a negative constraint, so no constraint
-        # absorption confounds drift detection (T-P8 absorbs ENTIRE manifest
-        # when ANY citation in that manifest VIOLATEs).
         manifest = _manifest(
             claims=[
                 _claim(
@@ -238,12 +186,6 @@ class TM1ThreeSetDiff(_ManifestTestBase):
             ],
         )
 
-        # Prose emits 4 citations:
-        #   - C-001 with original manifest claim_text  → intended ∩ emitted ∩ supported
-        #   - C-002 with original manifest claim_text  → intended ∩ emitted, judge AMBIGUOUS (NOT in supported)
-        #   - Drifted EMITTED text 1: "Median half-life dropped to 11 days." (NOT in manifest)
-        #   - Drifted EMITTED text 2: "Citation density doubled after 2024." (NOT in manifest)
-        #   - C-003 manifest claim is DROPPED (intended ∉ emitted)
         emitted_citations = [
             _citation(
                 claim_id="C-001",
@@ -257,13 +199,13 @@ class TM1ThreeSetDiff(_ManifestTestBase):
                 anchor_value="14",
             ),
             _citation(
-                claim_id="C-100",  # Drifted — not in manifest claims[]
+                claim_id="C-100",
                 claim_text="Median half-life dropped to 11 days.",
                 ref_slug="brown2025",
                 anchor_value="22",
             ),
             _citation(
-                claim_id="C-101",  # Drifted — not in manifest claims[]
+                claim_id="C-101",
                 claim_text="Citation density doubled after 2024.",
                 ref_slug="jones2025",
                 anchor_value="3",
@@ -299,7 +241,6 @@ class TM1ThreeSetDiff(_ManifestTestBase):
             judge_fn=judge_fn,
         )
 
-        # ---- Emitted ∩ Intended (manifest claim_text appears in emitted) ----
         manifest_texts = {c["claim_text"] for c in manifest["claims"]}
         emitted_texts = {c["claim_text"] for c in emitted_citations}
         emitted_intersect_intended = manifest_texts & emitted_texts
@@ -312,23 +253,17 @@ class TM1ThreeSetDiff(_ManifestTestBase):
             "Setup invariant: expected exactly 2 emitted∩intended texts",
         )
 
-        # ---- Supported subset (judge=SUPPORTED post-pipeline) ----
         supported_texts = {
             r["claim_text"]
             for r in out["claim_audit_results"]
             if r["judgment"] == "SUPPORTED"
         }
-        # Drifted "Median half-life..." judged SUPPORTED but is NOT in manifest,
-        # so the supported∩intended is C-001 only.
         self.assertEqual(
             supported_texts & manifest_texts,
             {"Sample preprints accounted for 67% of corpus."},
             "supported∩intended must equal the 1 SUPPORTED claim that is also in manifest",
         )
 
-        # Judge invocation count — one call per emitted citation. Pins
-        # idempotence: the same fixture should not silently re-judge the
-        # same (claim_text, ref, anchor) tuple twice in a single run.
         self.assertEqual(
             len(judge_fn.captured),
             4,
@@ -340,12 +275,6 @@ class TM1ThreeSetDiff(_ManifestTestBase):
         self.assertIn("EMITTED_NOT_INTENDED", drift_kinds)
         self.assertIn("INTENDED_NOT_EMITTED", drift_kinds)
 
-        # ---- INTENDED_NOT_EMITTED: C-003 dropped ----
-        # Cardinalities below are derived from setup (3 manifest claims;
-        # 4 emitted citations; 2 of them drift; 1 manifest claim dropped),
-        # NOT a policy on how many drifts may emit. The set assertions
-        # that follow pin the content invariant; exact counts only guard
-        # against over-emission of duplicate rows.
         intended_not_emitted = [
             d for d in drifts if d["drift_kind"] == "INTENDED_NOT_EMITTED"
         ]
@@ -357,7 +286,6 @@ class TM1ThreeSetDiff(_ManifestTestBase):
             "The Pew baseline established trust decline.",
         )
 
-        # ---- EMITTED_NOT_INTENDED: 2 drifted texts ----
         emitted_not_intended = [
             d for d in drifts if d["drift_kind"] == "EMITTED_NOT_INTENDED"
         ]
@@ -379,21 +307,12 @@ class TM1ThreeSetDiff(_ManifestTestBase):
             self.assertIsNotNone(d["section_path"])
 
 
-# ---------------------------------------------------------------------------
-# T-M2 — Missing manifest: MANIFEST-MISSING fallback, all defect_stages emit.
-# ---------------------------------------------------------------------------
 
 
 class TM2MissingManifestFallback(_ManifestTestBase):
-    """T-M2: manifests=[] + sentinel scoped_manifest_id keeps every defect_stage routable."""
 
     def test_sentinel_fallback_emits_all_defect_stages(self) -> None:
-        # Six citations, one per substantive routing path the agent must
-        # cover in MANIFEST-MISSING fallback per §9 acceptance criterion.
-        # The sentinel scoped_manifest_id MUST propagate through to every
-        # emitted entry (INV-15 sentinel branch).
         citations = [
-            # Path 1: anchor=none → RETRIEVAL_FAILED + not_applicable + not_attempted.
             _citation(
                 claim_id="C-001",
                 claim_text="No locator claim.",
@@ -402,35 +321,30 @@ class TM2MissingManifestFallback(_ManifestTestBase):
                 anchor_value="",
                 scoped_manifest_id=SENTINEL_MANIFEST_ID,
             ),
-            # Path 2: retrieval=failed (paywall) → RETRIEVAL_FAILED + not_applicable + failed.
             _citation(
                 claim_id="C-002",
                 claim_text="Paywalled source claim.",
                 ref_slug="ref2_paywall",
                 scoped_manifest_id=SENTINEL_MANIFEST_ID,
             ),
-            # Path 3: retrieval=not_found → RETRIEVAL_FAILED + retrieval_existence.
             _citation(
                 claim_id="C-003",
                 claim_text="Fabricated reference claim.",
                 ref_slug="ref3_404",
                 scoped_manifest_id=SENTINEL_MANIFEST_ID,
             ),
-            # Path 4: SUPPORTED.
             _citation(
                 claim_id="C-004",
                 claim_text="Supported claim.",
                 ref_slug="ref4_ok",
                 scoped_manifest_id=SENTINEL_MANIFEST_ID,
             ),
-            # Path 5: AMBIGUOUS with citation_anchor hint.
             _citation(
                 claim_id="C-005",
                 claim_text="Ambiguous anchor claim.",
                 ref_slug="ref5_ok",
                 scoped_manifest_id=SENTINEL_MANIFEST_ID,
             ),
-            # Path 6: UNSUPPORTED with synthesis_overclaim hint.
             _citation(
                 claim_id="C-006",
                 claim_text="Overclaim synthesis claim.",
@@ -439,7 +353,6 @@ class TM2MissingManifestFallback(_ManifestTestBase):
             ),
         ]
 
-        # Per-slug retrieval routing.
         retrieval_table = {
             "ref1": {"ref_retrieval_method": "api", "retrieved_excerpt": "ignored"},
             "ref2_paywall": {"ref_retrieval_method": "failed", "retrieved_excerpt": None},
@@ -482,7 +395,6 @@ class TM2MissingManifestFallback(_ManifestTestBase):
             "every citation must emit a row in MANIFEST-MISSING fallback (per §9 'all defect_stages still emit')",
         )
 
-        # Sentinel propagation: every entry carries the sentinel scoped_manifest_id.
         for r in results:
             self.assertEqual(
                 r["scoped_manifest_id"],
@@ -492,36 +404,27 @@ class TM2MissingManifestFallback(_ManifestTestBase):
 
         by_claim = {r["claim_id"]: r for r in results}
 
-        # Path 1 — anchor=none.
         self.assertEqual(by_claim["C-001"]["judgment"], "RETRIEVAL_FAILED")
         self.assertEqual(by_claim["C-001"]["defect_stage"], "not_applicable")
         self.assertEqual(by_claim["C-001"]["ref_retrieval_method"], "not_attempted")
 
-        # Path 2 — paywall.
         self.assertEqual(by_claim["C-002"]["judgment"], "RETRIEVAL_FAILED")
         self.assertEqual(by_claim["C-002"]["defect_stage"], "not_applicable")
         self.assertEqual(by_claim["C-002"]["ref_retrieval_method"], "failed")
 
-        # Path 3 — fabricated.
         self.assertEqual(by_claim["C-003"]["judgment"], "RETRIEVAL_FAILED")
         self.assertEqual(by_claim["C-003"]["defect_stage"], "retrieval_existence")
         self.assertEqual(by_claim["C-003"]["ref_retrieval_method"], "not_found")
 
-        # Path 4 — SUPPORTED.
         self.assertEqual(by_claim["C-004"]["judgment"], "SUPPORTED")
         self.assertIsNone(by_claim["C-004"]["defect_stage"])
 
-        # Path 5 — AMBIGUOUS + citation_anchor.
         self.assertEqual(by_claim["C-005"]["judgment"], "AMBIGUOUS")
         self.assertEqual(by_claim["C-005"]["defect_stage"], "citation_anchor")
 
-        # Path 6 — UNSUPPORTED + synthesis_overclaim.
         self.assertEqual(by_claim["C-006"]["judgment"], "UNSUPPORTED")
         self.assertEqual(by_claim["C-006"]["defect_stage"], "synthesis_overclaim")
 
-        # Aggregate guarantees: every emitted entry stays inside the audit
-        # path; nothing leaks to constraint_violations or sampling
-        # summaries when no manifest constraints exist.
         self.assertEqual(
             out["constraint_violations"],
             [],
@@ -534,13 +437,9 @@ class TM2MissingManifestFallback(_ManifestTestBase):
         )
 
 
-# ---------------------------------------------------------------------------
-# T-M3 — Constraint inheritance: MNC applies even when not redeclared at claim level.
-# ---------------------------------------------------------------------------
 
 
 class TM3ConstraintInheritance(_ManifestTestBase):
-    """T-M3: judge_fn receives MNC + claim-level NC merged + sorted by constraint_id."""
 
     def test_mnc_inherited_alongside_claim_level_nc(self) -> None:
         manifest = _manifest(
@@ -600,17 +499,10 @@ class TM3ConstraintInheritance(_ManifestTestBase):
             "active_constraints must be sorted by constraint_id (M-INV-3 + §4 step 3)",
         )
 
-        # Scope tags carried through so downstream readers can distinguish
-        # global from claim-scoped (the in-runtime tag the cache excludes).
         scopes_by_id = {c["constraint_id"]: c["scope"] for c in ac}
         self.assertEqual(scopes_by_id, {"MNC-1": "MNC", "NC-C001-1": "NC"})
 
     def test_claim_without_nc_still_inherits_mnc(self) -> None:
-        """M-INV-3: claim-level NC can ADD; cannot DROP global MNC.
-
-        A claim that declares NO claim-level constraints must still see the
-        manifest's MNCs in its active_constraints set.
-        """
         manifest = _manifest(
             mncs=[
                 {
@@ -627,7 +519,7 @@ class TM3ConstraintInheritance(_ManifestTestBase):
                     claim_id="C-002",
                     claim_text="Effect observed across all subgroups.",
                     planned_refs=["smith2024"],
-                    ncs=None,  # No claim-level NCs.
+                    ncs=None,
                 ),
             ],
         )

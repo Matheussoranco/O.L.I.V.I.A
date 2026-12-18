@@ -1,4 +1,3 @@
-"""MCP stdio server — JSON-RPC 2.0 dispatch and tool execution, offline."""
 
 from __future__ import annotations
 
@@ -55,7 +54,6 @@ def test_unknown_method_and_unknown_tool():
     response = _handle({"jsonrpc": "2.0", "id": 4, "method": "no/such"})
     assert response is not None
     assert response["error"]["code"] == -32601
-    # Unknown notification (no id) stays silent per JSON-RPC.
     assert _handle({"jsonrpc": "2.0", "method": "no/such"}) is None
 
     response = _call("no_such_tool")
@@ -76,13 +74,12 @@ def test_non_string_tool_name_is_an_invalid_params_error():
 
 
 def test_tool_exception_returns_is_error_result():
-    response = _call("notebook_add", {"kind": "note"})  # missing required 'content'
+    response = _call("notebook_add", {"kind": "note"})
     assert response["error"]["code"] == -32602
     assert "content" in response["error"]["message"]
 
 
 def test_python_exec_tool():
-    # Sem confirmação explícita o gate risk=5 bloqueia sem executar.
     blocked = _call("python_exec", {"code": "print(2 + 3)"})
     payload_blocked = json.loads(_text(blocked))
     assert payload_blocked["ok"] is False
@@ -189,7 +186,7 @@ def test_serve_stdio_roundtrip(monkeypatch, capsys):
     out_lines = [json.loads(line) for line in capsys.readouterr().out.splitlines() if line]
     assert len(out_lines) == 3
     assert out_lines[0]["id"] == 1 and "result" in out_lines[0]
-    assert out_lines[1]["error"]["code"] == -32700  # parse error
+    assert out_lines[1]["error"]["code"] == -32700
     assert out_lines[2]["id"] == 2 and "tools" in out_lines[2]["result"]
 
 
@@ -202,7 +199,6 @@ def test_mcp_json_registration_and_required_tools_catalog():
     assert olivia_srv["command"] == "olivia"
     assert olivia_srv["args"] == ["mcp-serve"]
 
-    # Every tool listed in T7 (#15) must be registered and discoverable via tools/list.
     required = {
         "olivia_ask",
         "olivia_solve",

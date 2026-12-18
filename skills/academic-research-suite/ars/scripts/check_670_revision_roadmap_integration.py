@@ -1,12 +1,4 @@
 #!/usr/bin/env python3
-"""Static integration guard for the #670 non-ranking revision contract.
-
-The executable runtimes own artifact replay. This guard pins the pieces that
-could otherwise drift independently: current/legacy version isolation, the
-authority split, #576 lockstep names and required inputs, hermetic runtime
-shape, author-facing no-rank presentation, documentation wiring, and the
-unchanged upstream finding-detection prompts.
-"""
 from __future__ import annotations
 
 import argparse
@@ -63,12 +55,6 @@ RUNTIME_HASHES = {
     RE_REVIEW_RUNTIME: "8347ec3766857366cc0c6ffd30021afcebf8d0528a83927fabfce9ecb66a59ab",
 }
 
-# #670 originally froze the five reviewer finding producers. Subsequent
-# deliberate contract changes added pointer-only criteria binding, categorical
-# criterion judgements, an explicit NOT_CALIBRATED boundary, typed provenance,
-# and confidence-as-disclosure-only semantics. These hashes are re-pinned with
-# those reviewed changes; exact hashes keep later drift auditable without a
-# live-model comparison.
 DETECTION_HASHES = {
     Path("academic-paper-reviewer/agents/eic_agent.md"):
         "c5ec3150c7e7cc4c89358853d13af0bde8f211e0a735bcd8c72330d1f931943d",
@@ -233,7 +219,7 @@ def _schema_checks(root: Path) -> list[str]:
             schemas[relative] = schema
         except (OSError, UnicodeError, ValueError, DuplicateKeyError) as exc:
             errors.append(f"{relative}: schema load/check failed: {exc}")
-        except Exception as exc:  # jsonschema.SchemaError without version coupling
+        except Exception as exc:
             errors.append(f"{relative}: schema load/check failed: {exc}")
 
     if len(schemas) < len(

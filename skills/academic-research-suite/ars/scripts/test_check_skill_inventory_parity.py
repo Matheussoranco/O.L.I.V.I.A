@@ -1,9 +1,3 @@
-"""Mutation tests for check_skill_inventory_parity.py (#809).
-
-A synthetic root carries two skills on all four surfaces. Each test breaks
-exactly one surface in one direction and asserts the lint names it. The
-real repository tree is checked last.
-"""
 from __future__ import annotations
 
 import json
@@ -22,7 +16,6 @@ NAMES = ("alpha-skill", "beta-skill")
 
 
 def _is_codex_vendored_distribution(root: Path) -> bool:
-    """The Codex adapter intentionally omits the Claude/plugin loader surfaces."""
     manifest = root.parent / "manifest.json"
     if not manifest.is_file():
         return False
@@ -108,7 +101,6 @@ def _assert_single(violations: list[str], needle: str) -> None:
     assert needle in violations[0], violations
 
 
-# ---- baseline ---------------------------------------------------------------
 
 def test_consistent_root_passes(tmp_path: Path) -> None:
     _build_root(tmp_path)
@@ -131,10 +123,8 @@ def test_empty_root_is_a_violation(tmp_path: Path) -> None:
     _assert_single(_violations(tmp_path), "no top-level <name>/SKILL.md found")
 
 
-# ---- surface B: skills/ symlinks -------------------------------------------
 
 def test_unpackaged_skill_dir_fails(tmp_path: Path) -> None:
-    """A fifth directory on disk that nothing else knows about (the #807 shape)."""
     _build_root(tmp_path)
     write_skill(tmp_path, "gamma-skill", "name: gamma-skill\n")
     v = _violations(tmp_path)
@@ -144,9 +134,8 @@ def test_unpackaged_skill_dir_fails(tmp_path: Path) -> None:
     assert any("skills/ symlinks" in line for line in missing)
     assert any("Skills Overview table" in line for line in missing)
     assert any("marketplace.json plugins[].skills" in line for line in missing)
-    # the "2 skills" claims are now stale on every count surface
     counts = [line for line in v if "claims '2 skills' but 3" in line]
-    assert len(counts) == 3, v  # marketplace, plugin.json, MODE_REGISTRY.md
+    assert len(counts) == 3, v
 
 
 def test_missing_symlink_fails(tmp_path: Path) -> None:
@@ -190,7 +179,6 @@ def test_missing_skills_dir_fails(tmp_path: Path) -> None:
     assert sum("not listed in skills/ symlinks" in line for line in v) == len(NAMES)
 
 
-# ---- surface C: CLAUDE.md table --------------------------------------------
 
 def test_missing_table_row_fails(tmp_path: Path) -> None:
     _build_root(tmp_path)
@@ -205,7 +193,6 @@ def test_extra_table_row_fails(tmp_path: Path) -> None:
 
 
 def test_rows_outside_section_are_ignored(tmp_path: Path) -> None:
-    """The fixture table carries a `not-a-skill` row under a later heading."""
     _build_root(tmp_path)
     assert _violations(tmp_path) == []
 
@@ -221,7 +208,6 @@ def _replace_alpha_row(root: Path, row: str) -> None:
     "| `alpha-skill` 1.0.0 | version without v | full |",
 ])
 def test_row_without_version_token_fails(tmp_path: Path, row: str) -> None:
-    """A row the version lint would skip is still counted as listed AND reported."""
     _build_root(tmp_path)
     _replace_alpha_row(tmp_path, row)
     _assert_single(_violations(tmp_path), "row for 'alpha-skill' lacks a 'vX.Y.Z' token")
@@ -229,7 +215,6 @@ def test_row_without_version_token_fails(tmp_path: Path, row: str) -> None:
 
 @pytest.mark.parametrize("name", ["Ghost-Skill", "ghost_skill", "ghost skill", "ghost.skill"])
 def test_non_canonical_row_name_is_reported(tmp_path: Path, name: str) -> None:
-    """A stale advertised row with a non-canonical name must not be invisible."""
     _build_root(tmp_path)
     md = tmp_path / ".claude" / "CLAUDE.md"
     text = md.read_text(encoding="utf-8").replace(
@@ -292,8 +277,6 @@ def test_escaped_pipe_in_header_is_one_cell(tmp_path: Path) -> None:
 
 
 def test_non_semver_version_token_is_left_to_the_version_lint(tmp_path: Path) -> None:
-    """`vNOPE` satisfies the shared FULL grammar; check_version_consistency.py
-    rejects it as non-semver, so parity stays silent by design."""
     _build_root(tmp_path)
     _replace_alpha_row(tmp_path, "| `alpha-skill` vNOPE | placeholder | full |")
     assert _violations(tmp_path) == []
@@ -315,8 +298,6 @@ def test_demoted_heading_is_not_the_section(tmp_path: Path) -> None:
 
 
 def test_fenced_heading_copy_does_not_bind(tmp_path: Path) -> None:
-    """A fenced example carrying the heading + a ghost row sits BEFORE the real
-    section; parity must bind to the real H2 and ignore the ghost."""
     _build_root(tmp_path)
     md = tmp_path / ".claude" / "CLAUDE.md"
     fenced = "```markdown\n## Skills Overview\n\n| `ghost` v9.9.9 | x | y |\n```\n\n"
@@ -355,7 +336,6 @@ def test_missing_claude_md_fails(tmp_path: Path) -> None:
     assert any("CLAUDE.md: file is missing" in line for line in v)
 
 
-# ---- surface D: marketplace.json -------------------------------------------
 
 def test_missing_manifest_entry_fails(tmp_path: Path) -> None:
     _build_root(tmp_path)
@@ -375,7 +355,6 @@ def test_malformed_manifest_entry_fails(tmp_path: Path, bad) -> None:
     _write_manifests(tmp_path, NAMES, market_entries=[bad, f"./{NAMES[1]}"])
     v = _violations(tmp_path)
     assert any("must be './<name>'" in line for line in v), v
-    # the malformed entry does not count as listing alpha-skill
     assert any(f"'{NAMES[0]}' exists on disk" in line for line in v), v
 
 
@@ -393,7 +372,6 @@ def test_missing_marketplace_fails(tmp_path: Path) -> None:
     assert any("marketplace.json: file is missing" in line for line in v)
 
 
-# ---- count claims -----------------------------------------------------------
 
 def test_stale_marketplace_count_fails(tmp_path: Path) -> None:
     _build_root(tmp_path)
@@ -444,7 +422,6 @@ def test_missing_plugin_json_fails(tmp_path: Path) -> None:
     _assert_single(_violations(tmp_path), "plugin.json: file is missing")
 
 
-# ---- real tree --------------------------------------------------------------
 
 @pytest.mark.skipif(
     _is_codex_vendored_distribution(REPO_ROOT),

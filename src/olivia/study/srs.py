@@ -1,9 +1,3 @@
-"""Spaced repetition — the SM-2 algorithm over JSON-persisted decks.
-
-SM-2 (SuperMemo 2) is symbolic and battle-tested; no LLM is involved in
-scheduling.  Decks live as plain JSON under ``~/.olivia/decks`` so they are
-portable and hand-editable.
-"""
 
 from __future__ import annotations
 
@@ -24,18 +18,13 @@ _MIN_EASE = 1.3
 
 
 def slugify(text: str) -> str:
-    """Filesystem-safe slug: lowercase, non-alphanumerics collapsed to '-'."""
     return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-") or "deck"
 
 
 def review_card(card: Flashcard, quality: int, today: date | None = None) -> Flashcard:
-    """Apply one SM-2 review (quality 0–5) and return an updated copy."""
     quality = max(0, min(5, int(quality)))
     today = today or date.today()
 
-    # The ease-factor update runs on *every* review, lapses included — a card
-    # that keeps failing must get harder to schedule, not keep whatever ease
-    # it had going in. Only the repetition count and interval reset on q < 3.
     ease = max(_MIN_EASE, card.ease + 0.1 - (5 - quality) * (0.08 + (5 - quality) * 0.02))
 
     if quality < 3:
@@ -59,7 +48,6 @@ def review_card(card: Flashcard, quality: int, today: date | None = None) -> Fla
 
 
 class Deck:
-    """A topic's flashcards with JSON persistence and due-date queries."""
 
     def __init__(self, topic: str, root: Path | None = None) -> None:
         from olivia.config import settings
@@ -79,7 +67,6 @@ class Deck:
                 logger.warning("Could not load deck %s: %s", self.path, exc)
 
     def add(self, cards: list[Flashcard]) -> int:
-        """Add cards, deduplicating by casefolded front text; returns count added."""
         known = {c.front.casefold().strip() for c in self.cards}
         added = 0
         for card in cards:
@@ -93,12 +80,10 @@ class Deck:
         return added
 
     def due(self, today: date | None = None) -> list[Flashcard]:
-        """Cards never reviewed or whose due date has arrived."""
         cutoff = (today or date.today()).isoformat()
         return [c for c in self.cards if not c.due or c.due <= cutoff]
 
     def review(self, card_id: str, quality: int) -> Flashcard | None:
-        """Grade one card by id; persists and returns the updated card."""
         for i, card in enumerate(self.cards):
             if card.id == card_id:
                 self.cards[i] = review_card(card, quality)

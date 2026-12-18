@@ -1,8 +1,3 @@
-"""Flashcard generation — atomic Q/A pairs from an LLM, cloze cards offline.
-
-The offline path only ever recombines the learner's own material (cloze
-deletion over supplied content); it invents nothing, per epistemic honesty.
-"""
 
 from __future__ import annotations
 
@@ -60,8 +55,6 @@ def _cloze_cards(topic: str, content: str, n: int) -> list[Flashcard]:
     cards: list[Flashcard] = []
     seen_fronts: set[str] = set()
 
-    # Pass 1: one highest-salience (longest) unique non-stopword per sentence.
-    # Subsequent passes fill remaining slots when a concise source has < n sentences.
     pass_idx = 0
     while len(cards) < n:
         progressed = False
@@ -91,7 +84,6 @@ def generate_flashcards(
     client: LLMClient | None = None,
     n: int = 10,
 ) -> list[Flashcard]:
-    """Produce up to ``n`` flashcards about ``topic`` (grounded in ``content``)."""
     n = min(max(int(n), 1), 100)
     client = client or get_client()
 

@@ -1,5 +1,3 @@
-# scripts/test_check_task_type.py
-"""Unit tests for check_task_type.py lint script."""
 import subprocess
 import textwrap
 import unittest

@@ -370,7 +370,7 @@ def test_materializer_writes_only_frozen_inputs_and_never_changes_production(tmp
 def test_suite_commit_and_token_caps_are_declared_unverified_not_enforced(tmp_path):
     run_dir = tmp_path / "run"
     args = _args(run_dir)
-    args.suite_commit = "f" * 40  # syntactically valid; existence is not asserted.
+    args.suite_commit = "f" * 40
     args.input_token_cap = 1
     args.output_token_cap = 1
     result = runner.init_run(args)
@@ -1680,8 +1680,6 @@ def test_48_external_ingestions_prepare_unlabeled_arm_blind_packet(
     ).hexdigest()
     final = runner.validate_run(_command_args(run_dir, plan_sha))
     assert final["status"] == "blind_finalized"
-    # Replay the crash boundary after the atomic bundle rename but before the
-    # ingestion manifest's final state replacement.
     final_manifest_path = run_dir / "ingestion-manifest.json"
     final_manifest = json.loads(final_manifest_path.read_bytes())
     final_manifest_path.write_bytes(

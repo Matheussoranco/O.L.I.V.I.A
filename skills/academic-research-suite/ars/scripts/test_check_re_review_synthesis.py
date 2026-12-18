@@ -1,15 +1,3 @@
-"""Mutation suite for scripts/check_re_review_synthesis.py (#576 Spec B §13).
-
-Convention (Spec A §13 witness style): three hand-pinned golden scenarios
-pass end-to-end; each invariant then has a fixture violating exactly it,
-asserting the graded exit code and the invariant-specific message. The §10
-card-normalization fixtures pin the two shipped example files line-by-line
-(neither example has a DA seat, so DA vocabulary coverage rides synthetic
-fixtures). The schema-parity tests run the golden artifacts through the
-four shared/contracts/re_review/*.schema.json documents with jsonschema so
-the checker's self-contained validators and the schema files cannot drift
-apart on the positive path.
-"""
 from __future__ import annotations
 
 import copy
@@ -71,7 +59,6 @@ def _new_issue(n, attribution, severity, nearest=None):
     }
 
 
-# --- golden scenario 1: minimal Accept ----------------------------------------
 
 
 def scenario_accept():
@@ -282,7 +269,6 @@ def _magnitudes(must_fix=None, should_fix=None, consider=None):
     return result
 
 
-# --- golden scenario 2: complex Minor Revision (cross-model active) ------------
 
 
 def scenario_complex():
@@ -444,7 +430,7 @@ def scenario_complex():
     dissent = {
         "dissent_id": "DIS-1",
         "item_id": "REV-003",
-        "criterion_hash": "0" * 64,  # recomputed at emit
+        "criterion_hash": "0" * 64,
         "reason_code": "criterion_ambiguous",
         "original_operationalization": "One construct name is used consistently in every section.",
         "replacement_operationalization": "One construct name is used consistently in body sections; appendix aliases allowed.",
@@ -728,7 +714,6 @@ def scenario_complex():
     }
 
 
-# --- golden scenario 3: G2(d) fail-closed (deferred and accepted forms) --------
 
 
 def scenario_g2d(accepted: bool):
@@ -815,7 +800,7 @@ def scenario_g2d(accepted: bool):
     dissent = {
         "dissent_id": "DIS-1",
         "item_id": "REV-001",
-        "criterion_hash": "0" * 64,  # recomputed at emit
+        "criterion_hash": "0" * 64,
         "reason_code": "criterion_infeasible_as_written",
         "original_operationalization": "Ethics section documents each de-identification step against the release.",
         "replacement_operationalization": "Ethics section documents the steps; release matching deferred to the data appendix.",
@@ -971,9 +956,6 @@ def scenario_g2d(accepted: bool):
 
 
 def scenario_g2d_retry():
-    """G2(d) guided re-examination retry that SUCCEEDS: RAP-1 (CANNOT_VERIFY,
-    dispatch_failed) superseded by RAP-2 with CUMULATIVE answer_refs, whose
-    derived adjustment moves the row FULLY -> PARTIALLY (§6 deferral loop)."""
     s = scenario_g2d(accepted=False)
     t = s["traceability"]
     t["revision"] = 2
@@ -1050,11 +1032,9 @@ def scenario_g2d_retry():
     return s
 
 
-# --- emit + run ----------------------------------------------------------------
 
 
 def emit(tmp_path: Path, scenario: dict, *, resync: bool = True):
-    """Write every fixture file, resync hashes, and return the checker argv."""
     scenario = copy.deepcopy(scenario)
 
     original_path = tmp_path / "manuscript.v1.md"
@@ -1069,9 +1049,6 @@ def emit(tmp_path: Path, scenario: dict, *, resync: bool = True):
     )
     block_manifest_sha = hashlib.sha256(block_manifest_path.read_bytes()).hexdigest()
 
-    # Scenario builders focus on #576 arithmetic. Upgrade their roadmap rows
-    # to the closed #670 core before writing the exact artifact consumed by
-    # current re-review and its replayed evidence bundle.
     roadmap_payload = scenario["roadmap"]
     roadmap_payload.pop("must_fix_count", None)
     roadmap_payload.update(
@@ -1375,9 +1352,6 @@ def emit(tmp_path: Path, scenario: dict, *, resync: bool = True):
         encoding="utf-8",
     )
 
-    # Invalid top-level sidecar mutations are written only after the valid
-    # apply/bundle fixture exists, so the checker—not fixture construction—
-    # owns the expected failure.
     author_adjudication.update(copy.deepcopy(scenario.get("author_top_overrides", {})))
     author_path.write_text(
         json.dumps(author_adjudication, ensure_ascii=False, indent=2) + "\n",
@@ -1485,7 +1459,6 @@ def assert_mismatch(tmp_path, scenario, capsys, needle):
     assert needle in out, out
 
 
-# --- golden scenarios pass -----------------------------------------------------
 
 
 def test_golden_accept_passes(tmp_path, capsys):
@@ -1500,8 +1473,6 @@ def test_golden_complex_minor_passes(tmp_path, capsys):
     code, out, err = run_checker(tmp_path, scenario_complex(), capsys)
     assert code == crs.EXIT_PASS, out
     assert "'Minor Revision'" in out
-    # the regression advisory names NEW-1's nearest item only when non-null;
-    # NEW-1 carries null here, so no advisory fires
     assert "ADVISORY" not in err
 
 
@@ -1537,7 +1508,6 @@ def test_golden_artifacts_validate_against_shipped_schemas(tmp_path, capsys):
         jsonschema.Draft202012Validator(manifest_schema).validate(manifest)
 
 
-# --- exit-2 class: manifest layer ---------------------------------------------
 
 
 def test_missing_hard_required_artifact_is_manifest_incomplete(tmp_path, capsys):
@@ -1612,7 +1582,6 @@ def test_roadmap_older_than_letter_fails_closed(tmp_path, capsys):
     seed = tmp_path / "seed"
     seed.mkdir()
     emit(seed, s)
-    # rebuild with passport-tagged freshness on roadmap + letter
     roadmap_sha = hashlib.sha256((seed / "roadmap.json").read_bytes()).hexdigest()
     letter_sha = hashlib.sha256((seed / "letter.md").read_bytes()).hexdigest()
     s["manifest_overrides"]["revision_roadmap"] = _entry("passport:roadmap", roadmap_sha, "v1", "2026-07-01")
@@ -1739,13 +1708,11 @@ def test_bundle_binding_requires_exact_ordered_write_pair_projection():
 
 def test_format_12_report_without_patch_digest_is_incomplete(tmp_path, capsys):
     s = scenario_accept()
-    s["reports"][0]["patch_digest"] = None  # blocks the setdefault fill
+    s["reports"][0]["patch_digest"] = None
     argv, _m = emit(tmp_path, s)
     payload = json.loads((tmp_path / "apply-report-0.json").read_text())
     del payload["patch_digest"]
     (tmp_path / "apply-report-0.json").write_text(json.dumps(payload, indent=2))
-    # re-sync the manifest hash for the rewritten report so ONLY the missing
-    # digest fires (not the file-hash binding)
     manifest = json.loads((tmp_path / "manifest.json").read_text())
     manifest["artifacts"]["apply_reports"]["items"][0]["sha256"] = hashlib.sha256(
         (tmp_path / "apply-report-0.json").read_bytes()
@@ -1888,8 +1855,6 @@ def test_user_display_order_cannot_change_roadmap_or_letter_transport_order(
     }
     code, out, _err = run_checker(tmp_path, scenario, capsys)
     assert code == crs.EXIT_PASS, out
-    # The letter still joins R1 to the first must_fix item in immutable
-    # roadmap order; the author's view permutation is presentation-only.
     assert "'Accept'" in out
 
 
@@ -1934,7 +1899,6 @@ def test_letter_declared_but_not_provided_is_incomplete(tmp_path, capsys):
     assert "--letter is required" in out
 
 
-# --- exit-2 class: hash chain --------------------------------------------------
 
 
 def test_stale_input_manifest_hash(tmp_path, capsys):
@@ -1973,7 +1937,6 @@ def test_stale_verdict_record_hash(tmp_path, capsys):
     assert "verdict_record_hash does not recompute" in out
 
 
-# --- exit-2 class: phase-artifact schemas -------------------------------------
 
 
 def test_invalid_precommitment_is_phase1_lint(tmp_path, capsys):
@@ -1984,13 +1947,13 @@ def test_invalid_precommitment_is_phase1_lint(tmp_path, capsys):
 
 def test_invalid_verdict_record_is_phase2a_lint(tmp_path, capsys):
     s = scenario_accept()
-    s["verdict_record"]["items"][0]["verdict"] = "PARTIALLY_ADDRESSED"  # no residual_gap
+    s["verdict_record"]["items"][0]["verdict"] = "PARTIALLY_ADDRESSED"
     assert_exit2(tmp_path, s, capsys, "phase2a_lint_failed", "requires residual_gap")
 
 
 def test_invalid_traceability_is_phase2b_lint(tmp_path, capsys):
     s = scenario_accept()
-    s["traceability"]["decision_state"] = "aborted"  # abort_reason missing
+    s["traceability"]["decision_state"] = "aborted"
     assert_exit2(tmp_path, s, capsys, "phase2b_lint_failed", "requires abort_reason")
 
 
@@ -2009,7 +1972,7 @@ def test_letter_field_biconditional_is_phase1_lint(tmp_path, capsys):
 
 def test_supersedes_hash_biconditional_is_phase2b_lint(tmp_path, capsys):
     s = scenario_accept()
-    s["traceability"]["supersedes_hash"] = "ab" * 32  # revision 1
+    s["traceability"]["supersedes_hash"] = "ab" * 32
     assert_exit2(tmp_path, s, capsys, "phase2b_lint_failed", "revision 1")
 
 
@@ -2059,7 +2022,6 @@ def test_user_resolution_hand_set_state_is_phase2b_lint(tmp_path, capsys):
     assert_exit2(tmp_path, s, capsys, "phase2b_lint_failed", "never hand-sets a verdict")
 
 
-# --- exit-1 class: criterion inheritance binding (§4/§5.1) ---------------------
 
 
 def test_roadmap_text_must_match_verbatim(tmp_path, capsys):
@@ -2143,12 +2105,11 @@ def test_round_id_equality(tmp_path, capsys):
     assert_mismatch(tmp_path, s, capsys, "round_id != manifest.round_id")
 
 
-# --- exit-1 class: Phase 2A invariants ----------------------------------------
 
 
 def test_verdict_record_coverage_all_priorities(tmp_path, capsys):
     s = scenario_complex()
-    del s["verdict_record"]["items"][3]  # REV-004 (consider)
+    del s["verdict_record"]["items"][3]
     assert_mismatch(tmp_path, s, capsys, "verdict_record coverage")
 
 
@@ -2188,7 +2149,6 @@ def test_new_standard_ref_target_must_be_escalation_requested(tmp_path, capsys):
     assert_mismatch(tmp_path, s, capsys, "not escalation_requested")
 
 
-# --- exit-1 class: freeze witness + rows ---------------------------------------
 
 
 def test_no_original_manuscript_is_rejected_at_manifest_gate(tmp_path, capsys):
@@ -2205,7 +2165,7 @@ def test_no_original_manuscript_is_rejected_at_manifest_gate(tmp_path, capsys):
 
 def test_new_issue_freeze_is_whole_record(tmp_path, capsys):
     s = scenario_complex()
-    s["traceability"]["new_issues"][0]["found_by"] = "R2"  # edit one frozen field
+    s["traceability"]["new_issues"][0]["found_by"] = "R2"
     assert_mismatch(tmp_path, s, capsys, "WHOLE-RECORD byte-identical")
 
 
@@ -2247,7 +2207,7 @@ def test_verified_follows_mechanical_map(tmp_path, capsys):
 
 def test_cross_model_status_rederives_per_emission(tmp_path, capsys):
     s = scenario_complex()
-    s["traceability"]["rows"][0]["cross_model_status"] = "diverges"  # cmv == final => agree
+    s["traceability"]["rows"][0]["cross_model_status"] = "diverges"
     assert_mismatch(tmp_path, s, capsys, "per-emission derivation")
 
 
@@ -2257,7 +2217,6 @@ def test_row_obligation_class_binds_to_roadmap(tmp_path, capsys):
     assert_mismatch(tmp_path, s, capsys, "does not match the roadmap")
 
 
-# --- exit-1 class: adjustment chains -------------------------------------------
 
 
 def test_g1_silent_verdict_change_is_criteria_drift(tmp_path, capsys):
@@ -2266,7 +2225,6 @@ def test_g1_silent_verdict_change_is_criteria_drift(tmp_path, capsys):
     row["final_verdict"] = "NOT_ADDRESSED"
     row["status"] = "NOT_ADDRESSED"
     row["verified"] = "NO"
-    # keep DecisionInputs consistent so the G1 message is the load-bearing one
     di = s["traceability"]["decision_inputs"]
     di["verdict_counts"]["should_fix"] = {v: 0 for v in crs.VERDICTS}
     di["verdict_counts"]["should_fix"]["NOT_ADDRESSED"] = 1
@@ -2305,7 +2263,7 @@ def test_head_to_tail_join(tmp_path, capsys):
     adj3 = {
         "adjustment_id": "ADJ-3",
         "item_id": "REV-001",
-        "from_verdict": "NOT_ADDRESSED",  # breaks the join (predecessor to = FULLY)
+        "from_verdict": "NOT_ADDRESSED",
         "to_verdict": "FULLY_ADDRESSED",
         "basis": "scope_correction",
         "evidence_anchor": [_anchor()],
@@ -2323,7 +2281,6 @@ def test_addressed_by_rebuttal_marker_tracks_chain_tail(tmp_path, capsys):
     assert_mismatch(tmp_path, s, capsys, "addressed_by_rebuttal")
 
 
-# --- exit-1 class: critical-rebuttal machinery ---------------------------------
 
 
 def test_critical_rebuttal_check_presence_biconditional(tmp_path, capsys):
@@ -2359,8 +2316,6 @@ def test_critical_rebuttal_adjustment_requires_booked_proposal(tmp_path, capsys)
 
 def test_challenged_disposition_requires_challenged_adjudication(tmp_path, capsys):
     s = scenario_complex()
-    # keep RADJ-1 upheld (referenced by ADJ-1) and add a challenged proposal
-    # pointing at it: the disposition/verdict cross-check must fire
     s["traceability"]["pending_rebuttal_upgrades"].append({
         "proposal_id": "PRB-2",
         "item_id": "REV-001",
@@ -2373,7 +2328,6 @@ def test_challenged_disposition_requires_challenged_adjudication(tmp_path, capsy
 def test_rebuttal_adjudication_requires_active_cross_model(tmp_path, capsys):
     s = scenario_complex()
     s["cross_model_active"] = False
-    # strip the other active-implying surfaces so THIS invariant is the target
     for row in s["traceability"]["rows"]:
         if "cross_model_status" in row and row["cross_model_status"] != "not_configured":
             row["cross_model_status"] = "not_configured"
@@ -2388,7 +2342,6 @@ def test_agree_status_requires_active_cross_model(tmp_path, capsys):
     assert_mismatch(tmp_path, s, capsys, "implies an active configuration")
 
 
-# --- exit-1 class: deferral-loop referential integrity -------------------------
 
 
 def test_answer_ref_must_resolve(tmp_path, capsys):
@@ -2401,7 +2354,7 @@ def test_intent_appears_in_exactly_one_current_record(tmp_path, capsys):
     s = scenario_complex()
     s["traceability"]["reapplications"] = []
     s["traceability"]["cross_model_resolutions"] = []
-    s["traceability"]["adjustments"] = [s["traceability"]["adjustments"][0]]  # drop ADJ-2
+    s["traceability"]["adjustments"] = [s["traceability"]["adjustments"][0]]
     row = s["traceability"]["rows"][1]
     row["final_verdict"] = "NOT_ADDRESSED"
     row["status"] = "NOT_ADDRESSED"
@@ -2431,7 +2384,7 @@ def test_criterion_ref_effective_rule_adjudication_mandated(tmp_path, capsys):
 
 def test_verdict_changing_reapplication_requires_derived_adjustment(tmp_path, capsys):
     s = scenario_complex()
-    s["traceability"]["adjustments"] = [s["traceability"]["adjustments"][0]]  # drop ADJ-2
+    s["traceability"]["adjustments"] = [s["traceability"]["adjustments"][0]]
     row = s["traceability"]["rows"][1]
     row.pop("adjustment_id")
     assert_mismatch(tmp_path, s, capsys, "requires exactly one derived adjustment")
@@ -2455,7 +2408,6 @@ def test_cannot_verify_reapplication_appends_nothing(tmp_path, capsys):
     rap["reapplied_verdict"] = "CANNOT_VERIFY"
     rap["cannot_verify_reason"] = "evidence surface inaccessible"
     rap.pop("evidence_anchor")
-    # ADJ-2 still claims to derive from RAP-1: the CANNOT_VERIFY append fires
     assert_mismatch(tmp_path, s, capsys, "CANNOT_VERIFY appends NOTHING mechanically")
 
 
@@ -2478,7 +2430,6 @@ def test_user_resolution_requires_cannot_verify_reapplication(tmp_path, capsys):
     assert_mismatch(tmp_path, s, capsys, "requires a CANNOT_VERIFY reapplication")
 
 
-# --- exit-1 class: G2(d) acceptances -------------------------------------------
 
 
 def test_acceptance_reapplication_must_be_cannot_verify(tmp_path, capsys):
@@ -2505,7 +2456,6 @@ def test_fail_closed_adjustment_copies_reason(tmp_path, capsys):
     assert_mismatch(tmp_path, s, capsys, "copied from the accepted reapplication")
 
 
-# --- exit-1 class: escalation approvals ----------------------------------------
 
 
 def test_approval_must_reference_existing_exception(tmp_path, capsys):
@@ -2516,7 +2466,6 @@ def test_approval_must_reference_existing_exception(tmp_path, capsys):
     assert_mismatch(tmp_path, s, capsys, "no such exception record")
 
 
-# --- exit-1 class: DecisionInputs equality -------------------------------------
 
 
 def test_per_item_operands_recompute(tmp_path, capsys):
@@ -2567,13 +2516,10 @@ def test_recorded_witness_must_match_recomputed(tmp_path, capsys):
     assert_mismatch(tmp_path, s, capsys, "apply_chain_witness")
 
 
-# --- exit-1 class: gates + decision equality -----------------------------------
 
 
 def test_g2b_diverges_without_covering_resolution_defers(tmp_path, capsys):
     s = scenario_complex()
-    # the mandated re-application concluded CANNOT_VERIFY: row stays NOT_ADDRESSED,
-    # no adjustment, no resolution -> G2(b) pending; emitting Major anyway must fail
     rap = s["traceability"]["reapplications"][0]
     rap["reapplied_verdict"] = "CANNOT_VERIFY"
     rap["cannot_verify_reason"] = "evidence surface inaccessible"
@@ -2642,9 +2588,6 @@ def test_reject_recommended_equals_recomputed(tmp_path, capsys):
 
 
 def test_goalpost_previously_missed_cannot_enter_decision(tmp_path, capsys):
-    # moving NEW-2 (previously_missed, major) into the regression operands
-    # would escalate B3; the checker recomputes both lists from the frozen
-    # attribution and rejects the promoted copy
     s = scenario_complex()
     di = s["traceability"]["decision_inputs"]
     di["regressions"].append({"new_issue_id": "NEW-2", "severity": "major"})
@@ -2652,12 +2595,9 @@ def test_goalpost_previously_missed_cannot_enter_decision(tmp_path, capsys):
     assert_mismatch(tmp_path, s, capsys, "regression-attributed frozen new issues")
 
 
-# --- round-1 review closures (three-track exact-head findings) -----------------
 
 
 def test_golden_g2d_retry_passes(tmp_path, capsys):
-    # general P1-2 / codex #8 regression pin: a spec-legal successful retry
-    # (superseded CANNOT_VERIFY attempt preserved) must PASS
     code, out, _err = run_checker(tmp_path, scenario_g2d_retry(), capsys)
     assert code == crs.EXIT_PASS, out
     assert "'Minor Revision'" in out
@@ -2670,7 +2610,6 @@ def test_two_current_reapplications_for_one_answer(tmp_path, capsys):
 
 
 def test_valid_rebuttal_upgrades_to_fully_only(tmp_path, capsys):
-    # general P1-1 / codex #2: a letter-anchored sideways move must fail
     s = scenario_complex()
     adj = s["traceability"]["adjustments"][0]
     adj["to_verdict"] = "PARTIALLY_ADDRESSED"
@@ -2714,7 +2653,6 @@ def test_author_pointer_downgrade_rejected(tmp_path, capsys):
 
 
 def test_malformed_report_version_is_manifest_incomplete(tmp_path, capsys):
-    # A malformed value cannot cross the exact current report-1.3 boundary.
     s = scenario_accept()
     s["reports"][0]["report_format_version"] = "not-a-version"
     assert_exit2(tmp_path, s, capsys, "manifest_incomplete", "not a numeric dotted version")
@@ -2727,8 +2665,6 @@ def test_report_draft_hashes_must_be_12_hex(tmp_path, capsys):
 
 
 def test_orphan_g2d_acceptance_cannot_clear_deferral(tmp_path, capsys):
-    # codex #3: acceptance with no backing adjustment must fail even when
-    # phase2a_verdict == final_verdict == CANNOT_VERIFY
     s = scenario_g2d(accepted=True)
     vrec = s["verdict_record"]["items"][0]
     vrec["verdict"] = "CANNOT_VERIFY"
@@ -2743,7 +2679,6 @@ def test_orphan_g2d_acceptance_cannot_clear_deferral(tmp_path, capsys):
 
 
 def test_resolution_reapplication_must_answer_its_intent(tmp_path, capsys):
-    # codex #4: cross-wired CrossModelResolution must fail
     s = scenario_complex()
     s["traceability"]["resolution_intents"].append(
         {"intent_id": "INT-2", "item_id": "REV-002", "answered_by": "user", "guidance_note": "recheck"}
@@ -2761,7 +2696,7 @@ def test_resolution_reapplication_must_answer_its_intent(tmp_path, capsys):
     s["traceability"]["cross_model_resolutions"].append({
         "resolution_id": "RES-2",
         "item_id": "REV-002",
-        "intent_id": "INT-1",  # cross-wired: RAP-2 answered INT-2, not INT-1
+        "intent_id": "INT-1",
         "reapplication_id": "RAP-2",
         "state": "primary_upheld",
         "resolved_by": "system",
@@ -2771,7 +2706,6 @@ def test_resolution_reapplication_must_answer_its_intent(tmp_path, capsys):
 
 
 def test_challenged_drafted_body_is_never_booked(tmp_path, capsys):
-    # codex #6: a booked adjustment content-equal to a CHALLENGED proposal
     s = scenario_complex()
     s["traceability"]["rebuttal_adjudications"].append({
         "rebuttal_adjudication_id": "RADJ-2",
@@ -2835,7 +2769,6 @@ def test_escalation_with_absent_original_is_rejected_at_manifest_gate(tmp_path, 
 
 
 def test_source_reviewer_is_verbatim_roadmap_copy(tmp_path, capsys):
-    # codex #9
     s = scenario_accept()
     s["precommitment"]["items"][0]["source_reviewer"] = "R2"
     s["precommitment"]["items"][0]["source_reviewer_labels"] = ["R2"]
@@ -2843,7 +2776,6 @@ def test_source_reviewer_is_verbatim_roadmap_copy(tmp_path, capsys):
 
 
 def test_half_transported_item_cannot_carry_null_severity():
-    # general P2-1 / codex #5
     s = scenario_accept()
     item = s["roadmap"]["items"][0]
     del item["severity"]
@@ -2853,8 +2785,6 @@ def test_half_transported_item_cannot_carry_null_severity():
 
 
 def test_aborted_emission_with_lint_reason_is_exempt(tmp_path, capsys):
-    # general P2-2: abort precedence over deferral — a lint-failure abort is
-    # accepted as recorded (the checker cannot re-derive a fenced call's lint)
     s = scenario_accept()
     s["traceability"]["decision_state"] = "aborted"
     s["traceability"]["abort_reason"] = "phase2b_lint_failed"
@@ -2873,7 +2803,6 @@ def test_aborted_criteria_drift_claim_must_recompute(tmp_path, capsys):
 
 
 def test_path_ref_must_be_relative(tmp_path, capsys):
-    # codex #10
     s = scenario_accept()
     s["manifest_overrides"]["round1_findings"] = _entry("path:../secrets.md", SYNTH_SHA)
     assert_exit2(tmp_path, s, capsys, "manifest_incomplete", "RELATIVE")
@@ -2891,7 +2820,6 @@ def test_letter_without_required_item_details_notes_empty_layer(tmp_path, capsys
 
 
 def test_superseded_attempt_must_be_failed(tmp_path, capsys):
-    # codex round-2 #1: supersession is defined for FAILED attempts only (§6)
     s = scenario_g2d_retry()
     rap1 = s["traceability"]["reapplications"][0]
     rap1["reapplied_verdict"] = "FULLY_ADDRESSED"
@@ -2901,16 +2829,12 @@ def test_superseded_attempt_must_be_failed(tmp_path, capsys):
 
 
 def test_superseded_pre_value_binds_to_direct_retry(tmp_path, capsys):
-    # codex round-2 #1: a failed attempt appends nothing, so its dispatch
-    # tail equals its direct retry's recorded pre-value
     s = scenario_g2d_retry()
     s["traceability"]["reapplications"][0]["pre_reapplication_verdict"] = "NOT_ADDRESSED"
     assert_mismatch(tmp_path, s, capsys, "dispatch tail equals its direct retry's")
 
 
 def test_aborted_emission_cannot_fake_manifest_root_cause(tmp_path, capsys):
-    # codex round-2 #2: the checker reached recomputation, so the §11
-    # manifest layer validated — a claimed G0/checker abort is a false root cause
     s = scenario_accept()
     s["traceability"]["decision_state"] = "aborted"
     s["traceability"]["abort_reason"] = "manifest_incomplete"
@@ -2919,9 +2843,6 @@ def test_aborted_emission_cannot_fake_manifest_root_cause(tmp_path, capsys):
 
 
 def test_reapplication_letter_tag_requires_booked_rebuttal_in_chain(tmp_path, capsys):
-    # general round-2 P2-1: a NOT_ADDRESSED -> FULLY upgrade cannot ride
-    # letter-side anchors when the re-examined chain never booked a
-    # valid_rebuttal record (§5.3 letter-tag condition, §3.4 closing rule)
     s = scenario_complex()
     letter_anchors = [_anchor('text: letter §3 "assertion"', "letter")]
     s["traceability"]["reapplications"][0]["evidence_anchor"] = copy.deepcopy(letter_anchors)
@@ -2930,8 +2851,6 @@ def test_reapplication_letter_tag_requires_booked_rebuttal_in_chain(tmp_path, ca
 
 
 def test_superseded_record_with_derived_adjustment_still_checked(tmp_path, capsys):
-    # codex round-3: a verdict-changing successful reapplication carrying its
-    # derived adjustment must NOT bypass the failed-only supersession guard
     s = scenario_g2d_retry()
     t = s["traceability"]
     rap1 = t["reapplications"][0]
@@ -2958,14 +2877,12 @@ def test_superseded_record_with_derived_adjustment_still_checked(tmp_path, capsy
 
 
 def test_p2_dissent_must_take_the_user_path(tmp_path, capsys):
-    # general round-3 P2: §7 — the judge's adjudication scope equals the §9
-    # pass's P1 coverage; a judge-cleared P2 dissent cannot clear G2(a)
     s = scenario_complex()
     pre_rev002 = next(rec for rec in s["precommitment"]["items"] if rec["item_id"] == "REV-002")
     s["verdict_record"]["dissents"].append({
         "dissent_id": "DIS-2",
         "item_id": "REV-002",
-        "criterion_hash": "0" * 64,  # recomputed at emit
+        "criterion_hash": "0" * 64,
         "reason_code": "criterion_ambiguous",
         "original_operationalization": pre_rev002["operationalization"]["fully_addressed"],
         "replacement_operationalization": "Results carries a robustness table with at least one alternative specification.",
@@ -2984,10 +2901,6 @@ def test_p2_dissent_must_take_the_user_path(tmp_path, capsys):
 
 
 def test_user_adjudication_on_active_p1_dissent_stays_legal(tmp_path, capsys):
-    # adjudicated AGAINST the one-way §7 reading (codex round-4 #1a): the §6
-    # deferral loop records a user-adjudicated DissentAdjudication DIRECTLY,
-    # and the §9 pass can be per-row unavailable — the user path must remain
-    # a legal fallback on an active-setup P1 dissent
     s = scenario_g2d(accepted=False)
     s["traceability"]["dissent_adjudications"][0]["adjudicator"] = "user"
     code, out, _err = run_checker(tmp_path, s, capsys)
@@ -2995,7 +2908,6 @@ def test_user_adjudication_on_active_p1_dissent_stays_legal(tmp_path, capsys):
 
 
 def test_system_intent_requires_evaluated_p1_row(tmp_path, capsys):
-    # general round-4 P1: a system intent forged onto a not_configured row
     s = scenario_accept()
     s["traceability"]["resolution_intents"].append(
         {"intent_id": "INT-1", "item_id": "REV-001", "answered_by": "system"}
@@ -3004,8 +2916,6 @@ def test_system_intent_requires_evaluated_p1_row(tmp_path, capsys):
 
 
 def test_divergence_reapplication_requires_evaluated_p1_row(tmp_path, capsys):
-    # general round-4 P1: the intent→reapplication→resolution chain cannot
-    # exist for a row the judge never evaluated (not_configured / P2)
     s = scenario_accept()
     s["traceability"]["resolution_intents"].append(
         {"intent_id": "INT-1", "item_id": "REV-001", "answered_by": "user", "guidance_note": "forged"}
@@ -3033,10 +2943,6 @@ def test_divergence_reapplication_requires_evaluated_p1_row(tmp_path, capsys):
 
 
 def test_forged_divergence_on_agree_row_rejected(tmp_path, capsys):
-    # codex round-5 P1: an originally-agree row (judge verdict == committed
-    # verdict) cannot manufacture its own divergence by forging a
-    # downgrading intent→reapplication→adjustment→resolution chain — §6
-    # identifies diverges BEFORE the system intent is emitted
     s = scenario_complex()
     vrec = next(rec for rec in s["verdict_record"]["items"] if rec["item_id"] == "REV-002")
     vrec["verdict"] = "FULLY_ADDRESSED"
@@ -3046,7 +2952,7 @@ def test_forged_divergence_on_agree_row_rejected(tmp_path, capsys):
     row["final_verdict"] = "NOT_ADDRESSED"
     row["status"] = "NOT_ADDRESSED"
     row["verified"] = "NO"
-    row["cross_model_status"] = "diverges"  # manufactured after the change
+    row["cross_model_status"] = "diverges"
     adj2 = s["traceability"]["adjustments"][1]
     adj2["from_verdict"] = "FULLY_ADDRESSED"
     adj2["to_verdict"] = "NOT_ADDRESSED"
@@ -3063,8 +2969,6 @@ def test_forged_divergence_on_agree_row_rejected(tmp_path, capsys):
 
 
 def test_divergence_chain_carries_original_system_intent(tmp_path, capsys):
-    # codex round-5 P1 (companion rule): a user-only intent chain on an
-    # evaluated diverging row lacks the §6 mandating system intent
     s = scenario_complex()
     s["traceability"]["resolution_intents"] = [
         {"intent_id": "INT-2", "item_id": "REV-002", "answered_by": "user", "guidance_note": "recheck"}
@@ -3075,14 +2979,11 @@ def test_divergence_chain_carries_original_system_intent(tmp_path, capsys):
 
 
 def test_ghost_dissent_must_be_applied(tmp_path, capsys):
-    # general round-5 P1: a DissentRecord never referenced by its item's
-    # verdict record (applied_criterion stays precommitted) is a ghost — it
-    # cannot trip the §7 bound or authorize a re-application second chance
     s = scenario_accept()
     s["verdict_record"]["dissents"].append({
         "dissent_id": "DIS-1",
         "item_id": "REV-001",
-        "criterion_hash": "0" * 64,  # recomputed at emit
+        "criterion_hash": "0" * 64,
         "reason_code": "criterion_ambiguous",
         "original_operationalization": "Methods carries a power analysis naming effect size, alpha, and power.",
         "replacement_operationalization": "Methods carries a power analysis naming effect size.",
@@ -3097,7 +2998,6 @@ def test_ghost_dissent_must_be_applied(tmp_path, capsys):
 
 
 def test_below_bound_adjudication_rejected(tmp_path, capsys):
-    # codex round-4 #1: dissents below the §7 bound stand unadjudicated by design
     s = scenario_complex()
     s["traceability"]["dissent_adjudications"] = [
         {"dissent_id": "DIS-1", "adjudicator": "user", "outcome": "replacement_approved",
@@ -3107,8 +3007,6 @@ def test_below_bound_adjudication_rejected(tmp_path, capsys):
 
 
 def test_acceptance_must_reference_current_reapplication(tmp_path, capsys):
-    # codex round-4 #2: a stale acceptance of a superseded attempt cannot
-    # override the successful current retry
     s = scenario_g2d_retry()
     s["traceability"]["g2d_acceptances"] = [
         {"acceptance_id": "ACC-1", "item_id": "REV-001", "reapplication_id": "RAP-1", "accepted_by": "user"}
@@ -3116,7 +3014,6 @@ def test_acceptance_must_reference_current_reapplication(tmp_path, capsys):
     assert_mismatch(tmp_path, s, capsys, "SUPERSEDED reapplication")
 
 
-# --- §6 derivation unit table --------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -3159,12 +3056,9 @@ def test_derive_decision_floor_and_reject_semantics():
 
 
 def test_zero_p1_run_reaches_non_p1_disjuncts():
-    # zero P1 items: B2 vacuously unsatisfied, but B1's critical-regression
-    # disjunct still fires (§6 B2 note)
     assert crs.derive_decision([], [], False, 1, 1, {"critical"}, []) == ("Major Revision", True, "B1")
 
 
-# --- §11 witness unit tests ----------------------------------------------------
 
 
 def _witness_manifest(original_present=True):
@@ -3209,7 +3103,6 @@ def test_witness_no_reports():
     assert witness == "not_run_no_reports" and notes == []
 
 
-# --- canonical hash vector -----------------------------------------------------
 
 
 def test_canonical_hash_is_jcs_sha256():
@@ -3217,7 +3110,6 @@ def test_canonical_hash_is_jcs_sha256():
     assert crs.canonical_hash({"b": 1, "a": "中"}) == expected
 
 
-# --- §10 card-normalization fixtures -------------------------------------------
 
 HEI_PINNED = (
     ("EIC", ["EIC"]),
@@ -3283,7 +3175,7 @@ def test_synthetic_da_fixtures(raw, expected):
         ("R1, R1", ["R1"], False),
         ("Editorial Office", [], True),
         ("", [], False),
-        ("Methodology Board (R1)", [], True),  # parenthetical stripped FIRST — no substring extraction
+        ("Methodology Board (R1)", [], True),
     ),
 )
 def test_normalization_grammar_edges(raw, expected, parse_failure):
@@ -3293,13 +3185,10 @@ def test_normalization_grammar_edges(raw, expected, parse_failure):
 
 
 def test_paren_strip_precedes_dash_strip():
-    # an em-dash inside a parenthetical is removed by step 1a; running 1b
-    # first would leave an unbalanced fragment (§10 order is normative)
     labels, failure = crs.normalize_reviewer_labels("Peer Reviewer 1 (Methodology — ML) — lead")
     assert labels == ["R1"] and failure is False
 
 
-# --- #576 §8 routing fixtures (PR-B2): frozen records reach AND are ingested at 4.5
 
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -3308,9 +3197,6 @@ _ORCHESTRATOR = REPO_ROOT / "academic-pipeline/agents/pipeline_orchestrator_agen
 
 
 def _add_frozen_non_regression_records(scenario):
-    """Insert an identical previously_missed + indeterminate pair into BOTH the
-    2A set and the 2B frozen copy (whole-record byte equality), and mirror the
-    ids into decision_inputs — the §8 goalpost guard keeps them decision-inert."""
     records = [
         _new_issue(8, "previously_missed", "major"),
         _new_issue(9, "indeterminate", "minor"),
@@ -3325,9 +3211,6 @@ def _add_frozen_non_regression_records(scenario):
 
 
 def _assert_4_5_ingestion_pinned(path_marker: str):
-    """The INGESTION half of the §8 fixture: the Stage 4.5 gate's input list
-    consumes BOTH attributions (not just arrival), and the orchestrator's
-    handoff row for this path carries the sidecar's frozen records."""
     integrity = _INTEGRITY_AGENT.read_text(encoding="utf-8")
     assert (
         "the Stage 3' traceability sidecar's frozen `previously_missed` AND "
@@ -3343,13 +3226,10 @@ def _assert_4_5_ingestion_pinned(path_marker: str):
 
 
 def test_routing_fixture_accept_direct_records_reach_and_are_ingested(tmp_path, capsys):
-    # Accept-direct path (Stage 3' -> 4.5, no Stage 4' between): the frozen
-    # records survive a checker-validated emission at decision Accept...
     s = _add_frozen_non_regression_records(scenario_accept())
     code, out, _err = run_checker(tmp_path, s, capsys)
     assert code == crs.EXIT_PASS, out
     assert "'Accept'" in out
-    # ...and the 4.5 gate INGESTS them on this path (prose contract pinned).
     _assert_4_5_ingestion_pinned(
         "| Stage 3' -> 4.5 | (Accept/Minor direct path — no Stage 4' between)"
     )
@@ -3358,12 +3238,10 @@ def test_routing_fixture_accept_direct_records_reach_and_are_ingested(tmp_path, 
 
 
 def test_routing_fixture_major_via_4prime_records_reach_and_are_ingested(tmp_path, capsys):
-    # Major-via-4' path: same frozen records on a Major Revision emission...
     s = _add_frozen_non_regression_records(scenario_g2d(accepted=True))
     code, out, _err = run_checker(tmp_path, s, capsys)
     assert code == crs.EXIT_PASS, out
     assert "'Major Revision'" in out
-    # ...ride through 4' with the roadmap on the extended Stage 4/4' -> 4.5 row.
     _assert_4_5_ingestion_pinned(
         "(Major-via-4' path) the Stage 3' traceability sidecar with its frozen "
         "`previously_missed`/`indeterminate` new-issue records"
@@ -3374,10 +3252,6 @@ _RE_REVIEW_PROTOCOL = REPO_ROOT / "academic-paper-reviewer/references/re_review_
 
 
 def test_rev_pm_closed_mapping_all_fields_pinned():
-    """#576 §8: the previously_missed forward-seed mapping is CLOSED — every
-    required RoadmapItem field plus all four transported optional fields must
-    have a stated derivation on the operative protocol surface, so a Stage 3'
-    synthesizer can build a legal REV-PM item from the living docs alone."""
     text = _RE_REVIEW_PROTOCOL.read_text(encoding="utf-8")
     start = text.index("- `previously_missed`")
     block = text[start:text.index("- `indeterminate`", start)]

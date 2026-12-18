@@ -1,11 +1,3 @@
-"""Tests for scripts/render_eval_comment.py (eval-harness PR comment renderer).
-
-Display layer only: these tests pin the comment SHAPE (verdict line, table
-rows, folded raw JSON). The gate semantics stay pinned by
-scripts/test__eval_threshold_gate.py; the renderer must agree with the gate's
-failure signal (aggregate AND per-class) so the table never shows a clean pass
-on a run the gate blocks.
-"""
 from __future__ import annotations
 
 import json
@@ -33,8 +25,6 @@ def _measured(name, metric="accuracy", value=1.0, threshold=0.9,
 
 
 def _pending(name):
-    # Shape mirrors run_evals._pending_result: a placeholder aggregate_metric
-    # with no threshold — the renderer must key off status, not metric absence.
     return {
         "task_name": name,
         "status": "pending",
@@ -79,8 +69,6 @@ def test_aggregate_failure_marks_row_and_verdict():
 
 
 def test_per_class_only_failure_still_fails_row():
-    # Aggregate passes but a per-class metric fails: the gate blocks (#328),
-    # so the row and the verdict must not read as a clean pass.
     per_class = [{"class_name": "high", "metric": "accuracy",
                   "value": 0.70, "threshold_value": 0.85,
                   "comparison": ">=", "passed": False}]
@@ -131,11 +119,6 @@ def test_cli_main_usage_error():
 
 
 def test_failure_signal_agrees_with_threshold_gate():
-    # _task_failures deliberately MIRRORS (does not import) the gate's failure
-    # rule — importing would couple display to the gate's flat key format.
-    # This pin makes the mirror loud instead of silent: if a future gated axis
-    # lands in _eval_threshold_gate but not here, this fails in CI rather than
-    # the comment rendering green on a run the gate blocks.
     report = {"per_task": [
         _measured("agg_fail", value=0.5, passed=False),
         _measured("pc_fail", per_class=[{"class_name": "high",
@@ -154,9 +137,6 @@ def test_failure_signal_agrees_with_threshold_gate():
 
 
 def test_table_cells_escape_pipes_and_line_boundaries():
-    # task_name / metric come from eval manifests; a `|` or any line boundary
-    # (\n, \r, \r\n) must not break the table or spoof extra columns/rows
-    # (codex review P2 + re-review \r gap).
     task = _measured("evil|name\nrow\rmore\r\nend", metric="acc|uracy")
     out = _render([task])
     assert "| evil\\|name row more end | acc\\|uracy |" in out

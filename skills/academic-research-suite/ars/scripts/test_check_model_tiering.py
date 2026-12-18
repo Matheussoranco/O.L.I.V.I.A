@@ -1,4 +1,3 @@
-"""Mutation tests for check_model_tiering.py (#517 classification drift guard)."""
 import json
 import tempfile
 import unittest
@@ -10,7 +9,6 @@ SCRIPT = Path(__file__).resolve().parent / "check_model_tiering.py"
 
 
 def _fixture_repo(tmp: Path, *, manifest_agents=None, doc_text=None, disk_paths=None):
-    """Build a minimal repo tree: two agent files, matching manifest + doc by default."""
     default_paths = [
         "deep-research/agents/synthesis_agent.md",
         "academic-paper/agents/formatter_agent.md",
@@ -54,7 +52,6 @@ def _run_on(tmp: Path) -> int:
 class ModelTieringLintTests(unittest.TestCase):
 
     def test_repo_baseline_passes(self) -> None:
-        """The committed manifest + canonical doc + agent files must pass."""
         result = run_script(SCRIPT)
         self.assertEqual(result.returncode, 0, msg=f"stdout: {result.stdout}\nstderr: {result.stderr}")
         self.assertIn("PASS", result.stdout)
@@ -67,7 +64,6 @@ class ModelTieringLintTests(unittest.TestCase):
             self.assertEqual(_run_on(tmp), 0)
 
     def test_new_agent_without_classification_fails(self) -> None:
-        """The load-bearing drift case: an agent file lands with no tier."""
         with tempfile.TemporaryDirectory() as d:
             tmp = Path(d)
             _fixture_repo(
@@ -118,7 +114,6 @@ class ModelTieringLintTests(unittest.TestCase):
             self.assertEqual(_run_on(tmp), 1)
 
     def test_agent_listed_in_wrong_section_fails(self) -> None:
-        """Manifest says execution, doc table lists it under judgment."""
         with tempfile.TemporaryDirectory() as d:
             tmp = Path(d)
             doc = (
@@ -164,7 +159,6 @@ class ModelTieringLintTests(unittest.TestCase):
             self.assertEqual(_run_on(tmp), 1)
 
     def test_extra_doc_token_fails(self) -> None:
-        """A token in the doc table with no manifest backing must fail (subset-only trap)."""
         with tempfile.TemporaryDirectory() as d:
             tmp = Path(d)
             doc = (
@@ -193,7 +187,6 @@ class ModelTieringLintTests(unittest.TestCase):
             self.assertEqual(_run_on(tmp), 1)
 
     def test_duplicate_skill_row_fails(self) -> None:
-        """A contradictory second row for the same skill must not be shadowed."""
         with tempfile.TemporaryDirectory() as d:
             tmp = Path(d)
             doc = (
@@ -209,7 +202,6 @@ class ModelTieringLintTests(unittest.TestCase):
             self.assertEqual(_run_on(tmp), 1)
 
     def test_agent_in_unknown_skill_dir_fails(self) -> None:
-        """Repo-wide sweep: a *_agent.md under a NEW skill dir (not in AGENT_DIRS) fails."""
         with tempfile.TemporaryDirectory() as d:
             tmp = Path(d)
             _fixture_repo(tmp)
@@ -219,7 +211,6 @@ class ModelTieringLintTests(unittest.TestCase):
             self.assertEqual(_run_on(tmp), 1)
 
     def test_skill_label_prefix_collision_is_not_a_false_pass(self) -> None:
-        """`academic-paper-reviewer` row must not satisfy an `academic-paper` agent."""
         with tempfile.TemporaryDirectory() as d:
             tmp = Path(d)
             doc = (

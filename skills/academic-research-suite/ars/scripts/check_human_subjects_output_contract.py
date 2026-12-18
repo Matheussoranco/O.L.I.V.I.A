@@ -1,10 +1,4 @@
 #!/usr/bin/env python3
-"""Lint the #665 human-subjects readiness/authorization output boundary.
-
-This is a prompt/reference contract lint, not an authorization engine.  It pins
-the load-bearing output grammar on the two emitting agents and the durable
-post-migration authority boundary on their references.
-"""
 from __future__ import annotations
 
 import argparse

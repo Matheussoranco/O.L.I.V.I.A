@@ -1,11 +1,3 @@
-"""Codex router policy regression tests.
-
-These tests guard adapter-only routing rules in
-`skills/academic-research-suite/SKILL.md`. They are intentionally static:
-runtime skill routing is performed by the Codex model, so the repository needs a
-small text-level contract that prevents future syncs from dropping Codex-specific
-instructions.
-"""
 
 from __future__ import annotations
 

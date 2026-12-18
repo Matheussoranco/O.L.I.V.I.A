@@ -1,25 +1,3 @@
-"""Unified runner for the pytest invocations CI exercises (issue #156).
-
-Reads `scripts/_ci_pytest_manifest.toml` and executes
-`python -m pytest <path> <args...> -v` for each entry. Each invocation is
-wrapped in `::group::<id>` / `::endgroup::` annotations so GitHub Actions
-collapses one log block per entry.
-
-Failure semantics: the runner CONTINUES through every entry instead of
-failing fast on the first non-zero exit, so a single PR sees every test
-suite that broke (not just the first one). The aggregate exit code is
-non-zero if any entry failed. The runner does NOT install pip deps — that
-happens once at the workflow level via
-`pip install -r requirements-dev.txt pytest`.
-
-Local use:
-    python scripts/run_ci_pytest_manifest.py            # run everything
-    python scripts/run_ci_pytest_manifest.py --id <id>  # run one entry
-
-The drift guard at scripts/check_ci_pytest_manifest.py validates the manifest
-shape; this runner trusts the lint and does the minimum schema checks needed
-to fail safely if the manifest is malformed.
-"""
 from __future__ import annotations
 
 import argparse

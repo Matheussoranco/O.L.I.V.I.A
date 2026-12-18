@@ -1,4 +1,3 @@
-"""Tests for Socratic interactive tutor mode (T5 / #13)."""
 
 from __future__ import annotations
 

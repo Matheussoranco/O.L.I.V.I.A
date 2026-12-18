@@ -1,46 +1,3 @@
-"""PDF read-integrity preflight (#512).
-
-Guards the LOCAL EXTRACTION CHANNEL behind v3.7.3 `page` anchors: PDF readers silently
-truncate documents with malformed cross-reference tables and misreport page counts, so a
-real, correctly-cited source can acquire an apparently valid page locator derived from a
-truncated or mispaginated read — and pass every downstream gate (the v3.7.3 lint checks
-anchor shape, the #182 gate reduces anchors to a kind-only boolean). This preflight is run
-at the orchestration/retrieval layer (never by Bucket A writer agents, which cannot run
-Bash) BEFORE page numbers from a locally-read PDF are trusted as anchor values.
-
-Mechanism (observed in kengo006/alexandria, reshaped per the #512 dual-track review):
-three independent page-count signals must agree —
-
-  1. declared_page_count   — the root page tree's /Count, read from the raw object;
-  2. enumerated_page_count — this script's own recursive /Kids walk counting /Type /Page
-                             leaves (cycle-guarded, node-budgeted);
-  3. reader_page_count     — pypdf's flattened page list, as a third opinion.
-
-Verdict: PASS only when all three agree, the count is positive, and the parse emitted no
-repair warnings. FAIL when the parse completed but counts disagree (the truncation /
-mispagination signal itself). UNAVAILABLE for anything the preflight cannot vouch for:
-unreadable or missing file, encryption, missing/malformed page tree, a /Kids cycle or
-node-budget hit, pypdf absent, or parser-repair warnings even with agreeing counts (a
-repaired read may be complete, but only PASS licenses a page anchor downstream, so the
-conservative bucket is the honest one).
-
-Object plumbing rides pypdf (already a repo dependency; `verify_submission_package.py`
-precedent), which handles classic xref tables, xref streams, /Prev incremental-update
-chains, and object streams — this is deliberately NOT a "grep the first /Count" check.
-
-Optional content classification is a separate, explicitly requested advisory.  The
-parent never imports the optional native classifier: it sends the exact bytes already
-hashed here to a fixed subprocess worker, applies timeout and pipe-size ceilings, and
-accepts only a closed result.  The structural verdict remains structural; callers that
-opt in must read the separate `content_advisory` field.
-
-CLI: `python scripts/pdf_read_preflight.py FILE [--classify-content]
-[--classifier-diagnostics LOCAL.json] [--output SIDECAR.json]`. Exit 0 whenever a
-verdict was produced (the verdict is data, not an error; orchestration consumes the JSON
-without exit-code branching); exit 2 on usage errors only.
-
-Design: docs/design/2026-07-20-512-pdf-read-preflight-spec.md.
-"""
 
 from __future__ import annotations
 
@@ -71,7 +28,7 @@ except ImportError:  # pragma: no cover - dual-path import (verify_submission_pa
 
 try:
     import pypdf
-except ImportError:  # degrade to UNAVAILABLE, mirroring verify_submission_package.py
+except ImportError:
     pypdf = None
 
 TOOL_VERSION = "pdf_read_preflight/1.0.0"
@@ -89,17 +46,12 @@ CLASSIFIER_STDERR_LIMIT = 4_096
 CLASSIFIER_OPERATOR_DETAIL_LIMIT = 512
 CLASSIFIER_MAX_PAGE_ENTRIES = 50_000
 
-# Hard ceiling on page-tree nodes visited by the enumeration walk. Real documents sit
-# far below this; hitting it means a pathological or adversarial tree we must not vouch
-# for (and must not spin on).
 NODE_BUDGET = 50_000
 
 PASS, FAIL, UNAVAILABLE = "PASS", "FAIL", "UNAVAILABLE"
 
 
 class _WarningCollector(logging.Handler):
-    """Captures pypdf's parser chatter — repair messages ARE the silent-xref-repair
-    signal this preflight exists to surface."""
 
     def __init__(self):
         super().__init__(level=logging.WARNING)
@@ -110,15 +62,14 @@ class _WarningCollector(logging.Handler):
 
 
 class _TreeProblem(Exception):
-    """Structural page-tree problem that forecloses a confident enumeration."""
+    pass
 
 
 class _ClassifierProtocolError(Exception):
-    """The isolated worker did not satisfy its closed result contract."""
+    pass
 
 
 class _CappedPipeReader:
-    """Drain one worker pipe while retaining at most ``limit + 1`` bytes."""
 
     def __init__(self, stream: Any, limit: int):
         self.stream = stream
@@ -135,10 +86,6 @@ class _CappedPipeReader:
         try:
             read_chunk = getattr(self.stream, "read1", self.stream.read)
             while True:
-                # BufferedReader.read(size) may wait to fill ``size`` even when a
-                # worker has already flushed limit + 1 bytes and is now hanging.
-                # read1 returns the bytes currently available from the pipe, so the
-                # cap wins deterministically over the later wall timeout.
                 chunk = read_chunk(4_096)
                 if not chunk:
                     return
@@ -160,7 +107,6 @@ class _CappedPipeReader:
 
 
 class _InputWriter:
-    """Write the exact already-hashed PDF bytes without blocking the timeout loop."""
 
     def __init__(self, stream: Any, data: bytes):
         self.stream = stream
@@ -183,9 +129,6 @@ class _InputWriter:
             self.stream.flush()
             self.completed = True
         except (BrokenPipeError, OSError) as exc:
-            # A dependency-absent worker intentionally exits without consuming
-            # stdin.  The closed stdout result, not this expected broken pipe,
-            # determines whether that run is valid.
             self.error = exc
         except BaseException as exc:  # pragma: no cover - unexpected stream failure
             self.error = exc
@@ -321,8 +264,6 @@ def _validate_worker_result(payload: dict[str, Any], page_count: int) -> dict[st
 
 
 def _bounded_operator_detail(raw: bytes) -> str:
-    # Dropping a partial/invalid trailing code unit preserves the byte ceiling;
-    # replacement decoding could expand one clipped byte into a three-byte U+FFFD.
     return raw[:CLASSIFIER_OPERATOR_DETAIL_LIMIT].decode("utf-8", errors="ignore")
 
 
@@ -343,14 +284,6 @@ def _diagnostic(
 
 
 def _kill_worker(proc: subprocess.Popen[bytes]) -> None:
-    """Terminate the isolated POSIX worker group, or the direct Windows worker.
-
-    ``start_new_session`` makes the POSIX worker its process-group leader, so the
-    saved ``proc.pid`` remains the group identifier even after the leader exits.
-    Calling this on every terminal path also removes ordinary descendants that
-    inherited the worker's pipes.  The portable Windows stdlib path has no
-    equivalent process-tree handle and therefore kills only the direct process.
-    """
     try:
         if os.name == "posix":
             os.killpg(proc.pid, signal.SIGKILL)
@@ -370,7 +303,6 @@ def _teardown_worker(
     stderr_reader: _CappedPipeReader | None = None,
     input_writer: _InputWriter | None = None,
 ) -> None:
-    """Best-effort cleanup within one small, shared post-deadline grace budget."""
     deadline = time.monotonic() + CLASSIFIER_TEARDOWN_GRACE_SECONDS
 
     def remaining() -> float:
@@ -436,9 +368,6 @@ def _run_content_classifier(
 
         returncode: int | None = None
         while True:
-            # Poll first, then immediately observe the clock.  A poll that blocked
-            # or otherwise returned only at/after the boundary is a late-observed
-            # exit and must never be accepted as an on-time worker result.
             returncode = proc.poll()
             observed_at = time.monotonic()
             if observed_at >= deadline:
@@ -454,10 +383,6 @@ def _run_content_classifier(
                 break
             time.sleep(0.005)
 
-        # The direct worker may exit while a descendant still owns inherited pipe
-        # handles.  Kill the isolated POSIX group before any join so those handles
-        # cannot extend the execution deadline.  On Windows this is direct-worker
-        # cleanup only; no process-tree claim is made.
         _kill_worker(proc)
         if returncode is None and remaining() > 0:
             try:
@@ -473,9 +398,6 @@ def _run_content_classifier(
         stdout = bytes(stdout_reader.buffer)
         stderr = bytes(stderr_reader.buffer)
 
-        # A reader can observe limit + 1 only after the timeout loop has selected
-        # WORKER_TIMEOUT.  The retained byte evidence is more specific, so cap
-        # breaches always take precedence once all helper threads have joined.
         if stdout_reader.exceeded.is_set():
             forced_reason = "WORKER_STDOUT_LIMIT"
         elif stderr_reader.exceeded.is_set():
@@ -556,9 +478,6 @@ def _run_content_classifier(
             stderr_bytes=stderr_reader.total,
         )
     finally:
-        # A successful direct child can still leave descendants behind.  POSIX
-        # cleanup therefore targets its isolated process group on every return,
-        # including reasons discovered only after reader/writer joins.
         _teardown_worker(
             proc,
             stdout_reader=stdout_reader,
@@ -568,12 +487,10 @@ def _run_content_classifier(
 
 
 def _resolved_cli_path(path: str | os.PathLike[str]) -> Path:
-    """Resolve literal, ``..``, and existing-symlink aliases without requiring a leaf."""
     return Path(path).resolve(strict=False)
 
 
 def _canonical_cli_path_key(path: str | os.PathLike[str]) -> str:
-    """Conservative key for case-insensitive and canonically equivalent filesystems."""
     absolute = os.path.abspath(os.fspath(path))
     return unicodedata.normalize("NFC", absolute).casefold()
 
@@ -583,7 +500,6 @@ def _existing_paths_share_inode_or_error(
     left: str | os.PathLike[str],
     right: str | os.PathLike[str],
 ) -> bool:
-    """Detect hard-link aliases; only an absent leaf is safe to treat as distinct."""
     try:
         return os.path.samefile(left, right)
     except OSError as exc:
@@ -599,9 +515,6 @@ def _reject_cli_write_aliases(
     output_path: str | os.PathLike[str] | None,
     diagnostic_path: str | os.PathLike[str] | None,
 ) -> None:
-    """Reject any CLI write target that aliases the input or the other target."""
-    # The legacy stdout-only CLI must not gain a path-resolution precondition.  In
-    # particular, an input symlink loop remains an exit-0 UNAVAILABLE verdict.
     if output_path is None and diagnostic_path is None:
         return
 
@@ -613,10 +526,6 @@ def _reject_cli_write_aliases(
     except (OSError, RuntimeError) as exc:
         parser.error(f"cannot safely resolve CLI write paths: {exc}")
 
-    # Resolving a malformed/unreadable input is the structural preflight's job.  A
-    # resolution failure here must not turn its data verdict into a usage error as
-    # long as the write targets themselves resolved safely.  The lexical key still
-    # catches an exactly re-spelled write target.
     try:
         resolved_input: Path | None = _resolved_cli_path(input_path)
     except (OSError, RuntimeError):
@@ -667,7 +576,6 @@ def _require_open_inode_at(
     *,
     require_directory: bool = False,
 ) -> None:
-    """Fail if a dirfd-relative name no longer denotes the already-opened inode."""
     current = os.stat(name, dir_fd=directory_fd, follow_symlinks=False)
     expected_kind = stat.S_ISDIR if require_directory else stat.S_ISREG
     if (
@@ -678,7 +586,6 @@ def _require_open_inode_at(
 
 
 class _BoundSidecarOutput:
-    """Pre-worker parent binding and private dirfd-relative sidecar publication."""
 
     _STAGE_PREFIX = ".ars-pdf-stage-"
     _STAGE_FILE = "payload"
@@ -694,7 +601,6 @@ class _BoundSidecarOutput:
 
     @classmethod
     def bind(cls, path: Path) -> _BoundSidecarOutput:
-        """Open and identify the output parent before any optional worker starts."""
         bound = cls(path)
         try:
             if os.name != "posix":
@@ -715,8 +621,6 @@ class _BoundSidecarOutput:
             if not stat.S_ISDIR(bound.parent_identity.st_mode):
                 raise OSError(errno.ENOTDIR, "sidecar output parent is not a directory")
 
-            # A fixed-size random name is independent of the destination basename,
-            # so a legal 255-byte destination still leaves room for staging.
             for _attempt in range(128):
                 candidate = cls._STAGE_PREFIX + secrets.token_hex(8)
                 try:
@@ -749,7 +653,6 @@ class _BoundSidecarOutput:
             raise
 
     def publish(self, raw: bytes) -> None:
-        """Install the exact staged inode using only the pre-bound directory fds."""
         if (
             self.parent_fd < 0
             or self.parent_identity is None
@@ -790,8 +693,6 @@ class _BoundSidecarOutput:
             offset += written
         os.fsync(self.stage_file_fd)
 
-        # The 0700 directory removes cross-user name access.  The identity check
-        # additionally rejects a same-user/test-time pathname swap before replace.
         _require_open_inode_at(opened, self.stage_dir_fd, self._STAGE_FILE)
         os.replace(
             self._STAGE_FILE,
@@ -805,11 +706,6 @@ class _BoundSidecarOutput:
             follow_symlinks=False,
         )
         if (opened.st_dev, opened.st_ino) != (installed.st_dev, installed.st_ino):
-            # A same-UID actor may have swapped the fixed staging name between the
-            # pre-replace identity check and replace.  Do not accept that inode as
-            # output; remove the observed installed entry before failing closed.
-            # Python exposes no compare-and-unlink primitive, so this is best-effort
-            # cleanup of the exact observed race, not a general same-UID sandbox.
             try:
                 current = os.stat(
                     self.target_name,
@@ -828,7 +724,6 @@ class _BoundSidecarOutput:
         os.fsync(self.parent_fd)
 
     def cleanup(self, *, suppress_errors: bool) -> OSError | None:
-        """Attempt every cleanup action independently, preserving any primary error."""
         first_error: OSError | None = None
 
         def record(action) -> None:
@@ -886,7 +781,6 @@ def _write_local_diagnostic(path: Path, payload: dict[str, Any]) -> None:
 
 
 class _BoundDiagnosticOutput:
-    """Pre-worker parent binding for the exclusive POSIX diagnostic artifact."""
 
     def __init__(self, path: Path):
         self.target_name = path.name
@@ -951,9 +845,6 @@ class _BoundDiagnosticOutput:
                 0o600,
                 dir_fd=self.parent_fd,
             )
-            # Bind cleanup authority to the inode actually created by this fd.
-            # A later no-follow leaf comparison may remove only this inode, never
-            # an attacker replacement installed under the same pathname.
             created = os.fstat(fd)
             os.fchmod(fd, 0o600)
             offset = 0
@@ -981,9 +872,6 @@ class _BoundDiagnosticOutput:
                 primary_error = exc
 
         if primary_error is not None:
-            # If close itself failed it may or may not already have closed the fd.
-            # Retry independently; EBADF or another cleanup error must not replace
-            # the primary fchmod/write/fsync/close/publication error.
             if fd >= 0 and not close_succeeded:
                 try:
                     os.close(fd)
@@ -1003,7 +891,6 @@ class _BoundDiagnosticOutput:
                     ):
                         os.unlink(self.target_name, dir_fd=self.parent_fd)
                 except (FileNotFoundError, OSError):
-                    # Cleanup is best-effort and never changes the primary error.
                     pass
                 try:
                     os.fsync(self.parent_fd)
@@ -1024,7 +911,6 @@ class _BoundDiagnosticOutput:
 
 
 def _kid_key(kid):
-    """Stable identity for a /Kids entry (indirect ref when available)."""
     ref = getattr(kid, "indirect_reference", None) or (
         kid if hasattr(kid, "idnum") else None
     )
@@ -1034,7 +920,6 @@ def _kid_key(kid):
 
 
 def _walk_page_tree(node, visited, budget):
-    """Count /Type /Page leaves under `node`, guarding cycles and runaway trees."""
     count = 0
     stack = [node]
     while stack:
@@ -1058,7 +943,6 @@ def _walk_page_tree(node, visited, budget):
 
 
 def _run_structural_preflight(path) -> tuple[dict[str, Any], bytes | None]:
-    """Run the unchanged #512 structural preflight and retain its exact input bytes."""
     path = Path(path)
     result = {
         "schema": SCHEMA,
@@ -1081,15 +965,6 @@ def _run_structural_preflight(path) -> tuple[dict[str, Any], bytes | None]:
         return result, None
     result["sha256"] = sha256_hex(data)
 
-    # Structural check independent of the parser: a PDF truncated partway through an
-    # incremental update keeps an OLDER valid %%EOF, and pypdf silently reads that
-    # previous revision — all three counts then agree on the OLD page tree, which would
-    # PASS the exact truncation case this preflight exists to catch (codex #512 P1).
-    # Non-whitespace bytes after the LAST %%EOF are that signature: record the warning
-    # now, veto PASS at the verdict step. A complete incremental update always ends
-    # with its own %%EOF, so legitimate multi-revision files are not flagged.
-    # PDF whitespace per ISO 32000 §7.2.2 — NOT Python's: NUL is whitespace (common
-    # padding after %%EOF, must not veto), vertical tab 0x0B is NOT (r3 P1).
     _PDF_WS = b"\x00\x09\x0a\x0c\x0d\x20"
     trailing_ok = True
     eof_at = data.rfind(b"%%EOF")
@@ -1109,8 +984,8 @@ def _run_structural_preflight(path) -> tuple[dict[str, Any], bytes | None]:
     pypdf_logger.addHandler(collector)
     try:
         try:
-            reader = pypdf.PdfReader(io.BytesIO(data))  # bytes already in hand for the hash
-        except Exception as exc:  # malformed beyond pypdf's tolerance
+            reader = pypdf.PdfReader(io.BytesIO(data))
+        except Exception as exc:
             warnings.append(f"parse-error: {exc}")
             return result, data
 
@@ -1123,10 +998,6 @@ def _run_structural_preflight(path) -> tuple[dict[str, Any], bytes | None]:
             pages_node = root["/Pages"]
             pages_obj = pages_node.get_object()
             raw_count = pages_obj["/Count"]
-            # Require an actual PDF integer object. `int()` would coerce a float
-            # /Count 2.7 to 2 (or a text string "2") and then agree with two real
-            # leaves — a malformed page tree must be UNAVAILABLE, not PASS (r2 P1).
-            # pypdf NumberObject subclasses int; FloatObject subclasses float.
             if isinstance(raw_count, bool) or not isinstance(raw_count, int):
                 warnings.append(
                     f"page-tree-unresolvable: /Count is not an integer object "
@@ -1141,13 +1012,11 @@ def _run_structural_preflight(path) -> tuple[dict[str, Any], bytes | None]:
 
         try:
             enumerated = _walk_page_tree(pages_node, set(), NODE_BUDGET)
-        except Exception as exc:  # incl. _TreeProblem — same degradation either way
+        except Exception as exc:
             warnings.append(f"page-tree-walk: {exc}")
             return result, data
         result["enumerated_page_count"] = enumerated
 
-        # The walk above verified the /Kids tree is cycle-free, so flattening the same
-        # tree cannot spin.
         try:
             reader_count = len(reader.pages)
         except Exception as exc:
@@ -1155,16 +1024,6 @@ def _run_structural_preflight(path) -> tuple[dict[str, Any], bytes | None]:
             return result, data
         result["reader_page_count"] = reader_count
 
-        # Xref-coverage check (r2 P1): a malformed incremental update can append new
-        # objects PLUS a syntactically complete startxref that still points at the
-        # PREVIOUS revision's xref, followed by its own %%EOF — the trailing-data
-        # check then sees nothing after the final %%EOF while pypdf silently reads
-        # the old revision. Cross-check: every raw `N M obj` header in the file must
-        # be an object number the parsed xref chain knows about. An unreferenced
-        # object number = a revision the active xref chain cannot see. (Offsets are
-        # deliberately not compared — pypdf normalizes them; object-number coverage
-        # is the stable signal. Best-effort: if pypdf's xref internals are absent,
-        # skip rather than crash.)
         try:
             xref_map = getattr(reader, "xref", None)
             if isinstance(xref_map, dict) and xref_map:
@@ -1175,16 +1034,6 @@ def _run_structural_preflight(path) -> tuple[dict[str, Any], bytes | None]:
                 compressed = getattr(reader, "xref_objStm", None)
                 if isinstance(compressed, dict):
                     known_objs.update(compressed.keys())
-                # Header token separators implement the FULL ISO 32000 lexer model,
-                # not Python's \s and not just whitespace: PDF permits bare-CR line
-                # endings (r4 P1), treats NUL as whitespace (r5 P1), and treats
-                # %-comments-to-end-of-line as token separators (r7 P1) — so
-                # `2 0%note\nobj` is a valid header. Anything the PDF lexer accepts
-                # as a separator must not hide a header from the coverage checks.
-                # Numeric tokens carry the full ISO 32000 integer form too (r8 P1):
-                # an optional sign and any leading-zero padding are valid and
-                # accepted by pypdf's int() coercion, so `+2 0 obj` or
-                # `00000000002 0 obj` must not hide from the scan either.
                 _ws = rb"[\x00\t\n\x0c\r ]"
                 _sep = rb"(?:" + _ws + rb"|%[^\r\n]*[\r\n])"
                 _num = rb"[+-]?0*\d{1,10}"
@@ -1203,14 +1052,6 @@ def _run_structural_preflight(path) -> tuple[dict[str, Any], bytes | None]:
                         "unreachable newer revision)"
                     )
                     trailing_ok = False
-                # Redefined-object variant (r3 P1): a malformed update can append a
-                # REPLACEMENT body for an existing object number plus a stale
-                # startxref — number-membership alone then sees no orphan while
-                # pypdf reads the old copy. The newest raw copy of every directly-
-                # stored object must be the one the active chain references.
-                # Calibration guard: pypdf applies a global delta when a file has
-                # junk before %PDF; if NO active offset matches any raw offset the
-                # comparison is uncalibrated — skip rather than mass-flag.
                 direct_offsets = {}
                 for gen_table in xref_map.values():
                     if isinstance(gen_table, dict):
@@ -1232,13 +1073,6 @@ def _run_structural_preflight(path) -> tuple[dict[str, Any], bytes | None]:
                             "active xref chain references (possible stale startxref)"
                         )
                         trailing_ok = False
-                # Compressed-object variant (r5 P1): the active copy of N lives
-                # inside an object stream (no direct offset in reader.xref), so the
-                # loop above never inspects it — but a direct raw replacement of N
-                # appended AFTER its container, with a stale startxref, is exactly
-                # the unreachable-newer-revision case. A raw copy BEFORE the
-                # container is the legitimate superseded-into-objstm update and is
-                # not flagged.
                 if isinstance(compressed, dict):
                     compressed_superseded = []
                     for objnum, ref in compressed.items():
@@ -1265,13 +1099,10 @@ def _run_structural_preflight(path) -> tuple[dict[str, Any], bytes | None]:
                             "their object-stream container (possible stale startxref)"
                         )
                         trailing_ok = False
-        except Exception as exc:  # best-effort cross-check, never a crash path
+        except Exception as exc:
             warnings.append(f"xref-coverage-skipped: {exc}")
     finally:
         pypdf_logger.removeHandler(collector)
-        # Append captured parser chatter HERE so every early return above (encryption,
-        # unresolvable tree, walk problems) still carries it — the repair warning that
-        # preceded a later structural error is part of the sidecar contract too.
         warnings.extend(f"pypdf: {m}" for m in collector.messages)
 
     if not (declared == enumerated == reader_count):
@@ -1281,8 +1112,6 @@ def _run_structural_preflight(path) -> tuple[dict[str, Any], bytes | None]:
         warnings.append("empty-page-tree: agreeing counts but zero pages")
         return result, data
     if collector.messages or not trailing_ok:
-        # Counts agree, but the parse needed repair or the file carries data after its
-        # final %%EOF — cannot vouch, per the spec.
         return result, data
     result["verdict"] = PASS
     return result, data
@@ -1313,8 +1142,6 @@ def _run_preflight(
 
     page_count = result["reader_page_count"]
     if isinstance(page_count, bool) or not isinstance(page_count, int) or page_count <= 0:
-        # Defensive: PASS already proves this cannot happen, but do not invoke a
-        # native child if that structural invariant ever drifts.
         reason = "STRUCTURAL_NOT_PASS"
         result["content_advisory"] = "STRUCTURAL_UNAVAILABLE"
         result["content_classification"] = _unavailable_content(reason)
@@ -1336,7 +1163,6 @@ def _run_preflight(
 
 
 def run_preflight(path, *, classify_content: bool = False) -> dict[str, Any]:
-    """Return a structural sidecar, optionally with isolated content advisory data."""
     result, _diagnostic_payload = _run_preflight(
         path,
         classify_content=classify_content,
@@ -1379,9 +1205,6 @@ def main(argv=None) -> int:
     ):
         parser.error("--classifier-diagnostics requires POSIX fchmod")
 
-    # File-writing invocations reject conservative spelling, resolved-path, and
-    # existing-inode collisions before structural parsing or worker launch.  The
-    # helper deliberately no-ops for the legacy stdout-only invocation.
     _reject_cli_write_aliases(
         parser,
         input_path=args.pdf,
@@ -1393,8 +1216,6 @@ def main(argv=None) -> int:
     bound_diagnostic: _BoundDiagnosticOutput | None = None
     try:
         if args.output:
-            # Bind the actual parent directory and allocate its private staging
-            # directory before any optional worker starts.
             bound_output = _BoundSidecarOutput.bind(Path(args.output))
         if args.classifier_diagnostics:
             bound_diagnostic = _BoundDiagnosticOutput.bind(

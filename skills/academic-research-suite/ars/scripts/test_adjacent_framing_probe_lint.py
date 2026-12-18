@@ -1,15 +1,3 @@
-"""Lint tests for the opt-in Socratic adjacent-framing probe.
-
-Target spec: docs/design/2026-06-18-socratic-adjacent-framing-probe-spec.md.
-
-File-content lints (read bytes + regex, no LLM runtime, no subprocess fork) against:
-- deep-research/agents/socratic_mentor_agent.md §"Optional Adjacent-Framing Probe Layer"
-
-Pattern matches scripts/test_reading_probe_lint.py.
-
-Run standalone:
-    python -m unittest scripts/test_adjacent_framing_probe_lint.py -v
-"""
 from __future__ import annotations
 
 import re
@@ -19,7 +7,6 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
 MENTOR_AGENT = REPO_ROOT / "deep-research" / "agents" / "socratic_mentor_agent.md"
-# Scoring / pipeline files the probe must NOT leak into:
 COLLABORATION_RUBRIC = REPO_ROOT / "shared" / "collaboration_depth_rubric.md"
 PIPELINE_PROCESS_SUMMARY = REPO_ROOT / "academic-pipeline" / "references" / "process_summary_protocol.md"
 
@@ -39,7 +26,6 @@ def _read(path: Path) -> str:
 
 
 def _extract_probe_section(text: str) -> str:
-    """Return the bytes from PROBE_HEADING up to the next H2 (## ) or EOF."""
     start = text.find(PROBE_HEADING)
     if start == -1:
         return ""
@@ -72,7 +58,6 @@ class TestAdjacentFramingProbeStructure(unittest.TestCase):
             self.section,
             f"Probe layer must be gated by env var {ENV_VAR}",
         )
-        # The "=1" activation discipline must be explicit somewhere in the section.
         self.assertRegex(
             self.section,
             re.escape(ENV_VAR) + r"[^\n]*?(?:=|\bset to\b)[^\n]*?`?1`?",
@@ -87,9 +72,6 @@ class TestAdjacentFramingProbeStructure(unittest.TestCase):
         )
 
     def test_verb_test_terms_named_in_ban(self) -> None:
-        # The Kong L2 verb test must be named in the normative LAW SENTENCE so the
-        # executing agent knows the law — not merely present somewhere in the region
-        # (a table row label like "BAD (rank)" must NOT satisfy this check).
         ban_region = self.section[self.section.find("### Banned Patterns"):]
         law_match = re.search(r"must never\b[^\n]*", ban_region, re.IGNORECASE)
         self.assertIsNotNone(
@@ -105,8 +87,6 @@ class TestAdjacentFramingProbeStructure(unittest.TestCase):
             )
 
     def test_probe_wording_block_has_no_leak_phrases(self) -> None:
-        # The Probe Wording block (the legal probe SURFACE) must not contain
-        # idea-proposing phrasing or mechanism-bearing facet words.
         start = self.section.find("### Probe Wording")
         end = self.section.find("### Response Handling")
         self.assertGreater(start, -1)
@@ -121,7 +101,6 @@ class TestAdjacentFramingProbeStructure(unittest.TestCase):
             )
 
     def test_good_row_facet_is_directionless(self) -> None:
-        # The Banned Patterns GOOD row must not use a mechanism/valenced facet noun.
         ban_region = self.section[self.section.find("### Banned Patterns"):]
         good_line = ""
         for line in ban_region.splitlines():
@@ -136,7 +115,6 @@ class TestAdjacentFramingProbeStructure(unittest.TestCase):
             )
 
     def test_log_tag_format_present(self) -> None:
-        # The exact machine-readable tag prefix must appear verbatim.
         self.assertIn(
             "[ADJACENT-PROBE: surfaced=",
             self.section,
@@ -145,7 +123,6 @@ class TestAdjacentFramingProbeStructure(unittest.TestCase):
         self.assertIn("anchor=internal_knowledge", self.section)
 
     def test_exploratory_gate_not_goal_oriented(self) -> None:
-        # Guard against a copy-paste of the Reading Probe's goal-oriented gate.
         activation = self.section[: self.section.find("### Probe Wording")]
         self.assertIn("exploratory", activation.lower())
         self.assertNotRegex(
@@ -155,9 +132,6 @@ class TestAdjacentFramingProbeStructure(unittest.TestCase):
         )
 
     def test_probe_does_not_leak_into_scoring_files(self) -> None:
-        # The probe tag must not appear in scoring / pipeline-summary files —
-        # it is dialogue-layer only, surfaced for Stage 6 reflection by grep, not
-        # embedded as a scored artifact.
         for path in (COLLABORATION_RUBRIC,):
             if path.exists():
                 self.assertNotIn(

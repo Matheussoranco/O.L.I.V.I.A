@@ -1,4 +1,3 @@
-"""Mutation tests for check_role_scoped_contract.py."""
 from __future__ import annotations
 
 import shutil

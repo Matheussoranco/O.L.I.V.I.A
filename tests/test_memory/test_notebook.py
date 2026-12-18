@@ -1,4 +1,3 @@
-"""Lab notebook — append-only JSON log with keyword search."""
 
 from __future__ import annotations
 
@@ -11,7 +10,7 @@ def test_add_persists_and_reloads():
     assert entry["id"].startswith("note_")
     assert entry["kind"] == "finding"
 
-    reloaded = Notebook()  # same isolated default path
+    reloaded = Notebook()
     assert len(reloaded.entries()) == 1
     assert reloaded.entries()[0]["content"] == "Spacing beats massing."
     assert reloaded.entries()[0]["meta"] == {"cycle": 1}
@@ -33,7 +32,7 @@ def test_search_scores_keywords():
 
     hits = notebook.search("light")
     assert len(hits) == 2
-    assert hits[0]["content"] == "light light light everywhere"  # highest term count first
+    assert hits[0]["content"] == "light light light everywhere"
 
 
 def test_search_matches_words_next_to_punctuation():
@@ -47,7 +46,7 @@ def test_search_requires_all_wanted_tags():
     notebook.add("note", "tagged both", tags=["physics", "Optics"])
     notebook.add("note", "tagged one", tags=["physics"])
 
-    hits = notebook.search(tags=["physics", "optics"])  # tag match is casefolded
+    hits = notebook.search(tags=["physics", "optics"])
     assert [h["content"] for h in hits] == ["tagged both"]
 
 
@@ -70,7 +69,7 @@ def test_corrupt_notebook_starts_empty(tmp_path):
     path.write_text("[{not json", encoding="utf-8")
     notebook = Notebook(path=path)
     assert notebook.entries() == []
-    notebook.add("note", "fresh start")  # and it can write over the corruption
+    notebook.add("note", "fresh start")
     assert len(Notebook(path=path).entries()) == 1
 
 

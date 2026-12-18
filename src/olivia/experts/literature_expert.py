@@ -1,8 +1,3 @@
-"""Literature expert — real retrieval over arXiv/Crossref/S2, cited answers.
-
-Retrieval failure is reported as such (low confidence), never papered over
-with remembered citations the model can't verify.
-"""
 
 from __future__ import annotations
 

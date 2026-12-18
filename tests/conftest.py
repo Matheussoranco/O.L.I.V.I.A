@@ -1,4 +1,3 @@
-"""Shared fixtures — every test runs offline against an isolated data dir."""
 
 from __future__ import annotations
 
@@ -47,7 +46,6 @@ def _isolate_home(tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> Any:
     from olivia.llm.client import get_client
 
     monkeypatch.setattr(settings, "home_dir", tmp_path / "olivia-home")
-    # Paths that resolve get_client() internally must never reach a real API.
     monkeypatch.setattr(settings.llm, "provider", "none")
     cast(Any, get_client).cache_clear()
     import olivia.meta.learner as learner

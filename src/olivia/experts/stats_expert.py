@@ -1,9 +1,3 @@
-"""Statistics expert — power analysis computed, the rest reasoned.
-
-Sample-size questions with an extractable effect size are answered exactly by
-the symbolic power formula; broader statistical questions go to the LLM with
-a quantitative-care addendum.
-"""
 
 from __future__ import annotations
 

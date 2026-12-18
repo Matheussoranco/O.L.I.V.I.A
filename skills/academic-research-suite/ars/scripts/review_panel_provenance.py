@@ -1,15 +1,4 @@
 #!/usr/bin/env python3
-"""Build and replay-validate typed reviewer_full panel provenance.
-
-The artifact deliberately has no binary ``independent`` field.  Role/persona
-separation, context freshness, output blinding, model-family diversity,
-provider diversity, and human-reviewer diversity are separate observations.
-Unknown input observations remain ``"unknown"`` instead of being guessed.
-
-``fresh_context`` is deliberately limited to context-id separation among the
-five seats in one panel attempt.  This runtime receives no prior-attempt
-history and therefore never claims cross-attempt freshness.
-"""
 from __future__ import annotations
 
 import argparse
@@ -99,7 +88,7 @@ UNKNOWN_FAMILY_TEXT = (
 
 
 class ProvenanceError(ValueError):
-    """Raised when a provenance manifest is structurally or semantically invalid."""
+    pass
 
 
 def _canonical_json(value: Any) -> bytes:
@@ -164,7 +153,6 @@ def _parse_json_bytes(raw: bytes, label: str) -> dict[str, Any]:
 
 
 def load_json(path: Path) -> dict[str, Any]:
-    """Load one JSON object and reject duplicate keys."""
 
     try:
         raw = path.read_bytes()
@@ -174,7 +162,6 @@ def load_json(path: Path) -> dict[str, Any]:
 
 
 def _assert_canonical_contract_binding() -> None:
-    """Fail if the pinned reviewer_full contract no longer matches raw bytes."""
 
     try:
         actual = _raw_sha256(FULL_CONTRACT_PATH.read_bytes())
@@ -235,7 +222,6 @@ def _semantic_manifest_errors(seats: Sequence[Mapping[str, Any]]) -> list[str]:
 
 
 def normalize_manifest(manifest: Mapping[str, Any]) -> dict[str, Any]:
-    """Validate and fully populate omitted observations with unknown/null values."""
 
     schema_errors = _schema_errors(manifest, INPUT_SCHEMA_PATH)
     if schema_errors:
@@ -256,12 +242,6 @@ def normalize_manifest(manifest: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def _all_seats_unique(seats: Sequence[Mapping[str, Any]], field: str) -> bool | str:
-    """Compare observations only within this one panel attempt.
-
-    In particular, unique ``context_id`` values do not establish that those
-    identifiers were unused in a previous attempt; no history is accepted by
-    this contract.
-    """
 
     values = [seat[field] for seat in seats]
     known = [value for value in values if value is not None]
@@ -284,12 +264,6 @@ def _blind_axis(seats: Sequence[Mapping[str, Any]]) -> bool | str:
 def _model_distinct_axis(
     seats: Sequence[Mapping[str, Any]], field: str
 ) -> bool | str:
-    """Return whether at least two model identities are proven distinct.
-
-    Two known values prove diversity even when another seat is unknown.  A
-    false value requires at least one model-involved seat, complete observations
-    for all possibly model-involved seats, and only one distinct value.
-    """
 
     model_involved = [
         seat
@@ -309,7 +283,6 @@ def _model_distinct_axis(
 
 
 def _human_distinct_axis(seats: Sequence[Mapping[str, Any]]) -> bool | str:
-    """Return whether at least two distinct human reviewers are proven present."""
 
     known_ids = {
         seat["human_reviewer_id"]
@@ -331,7 +304,6 @@ def _human_distinct_axis(seats: Sequence[Mapping[str, Any]]) -> bool | str:
 
 
 def derive_axes(seats: Sequence[Mapping[str, Any]]) -> dict[str, bool | str]:
-    """Derive the six closed provenance axes from normalized seat evidence."""
 
     return {
         "role_separated": _all_seats_unique(seats, "role_id"),
@@ -346,13 +318,6 @@ def derive_axes(seats: Sequence[Mapping[str, Any]]) -> dict[str, bool | str]:
 def _execution_topology_projection(
     normalized: Mapping[str, Any], axes: Mapping[str, bool | str]
 ) -> dict[str, Any]:
-    """Return the stable configuration projection used for profile matching.
-
-    Invocation context identifiers are intentionally excluded so the key can
-    match the same configuration across attempts. Their within-panel
-    ``fresh_context`` status and fixed scope are retained. This projection does
-    not compare attempts or attest that context ids are new across history.
-    """
 
     seats = normalized["seats"]
     return {
@@ -403,7 +368,6 @@ def _correlated_error_disclosure(
 
 
 def build_artifact(manifest: Mapping[str, Any]) -> dict[str, Any]:
-    """Build the canonical typed provenance artifact from one input manifest."""
 
     normalized = normalize_manifest(manifest)
     seats = normalized["seats"]
@@ -427,13 +391,12 @@ def build_artifact(manifest: Mapping[str, Any]) -> dict[str, Any]:
         ),
     }
     errors = _schema_errors(artifact, ARTIFACT_SCHEMA_PATH)
-    if errors:  # Defensive: a builder/schema drift is a hard failure.
+    if errors:
         raise ProvenanceError("builder emitted invalid artifact: " + "; ".join(errors))
     return artifact
 
 
 def validate_artifact(artifact: Mapping[str, Any]) -> list[str]:
-    """Schema-check and replay every derived field; return deterministic errors."""
 
     errors = _schema_errors(artifact, ARTIFACT_SCHEMA_PATH)
     if errors:
@@ -470,7 +433,6 @@ def _unknown_axes() -> dict[str, str]:
 
 
 def invalid_carrier(reason: str) -> dict[str, Any]:
-    """Return one closed, fail-visible Schema 6 invalid carrier."""
 
     carrier = {
         "schema_version": CARRIER_VERSION,
@@ -514,11 +476,6 @@ def _resolve_artifact_ref(artifact_root: Path, artifact_ref: str) -> Path:
 def build_carrier(
     artifact_path: Path | None, *, artifact_ref: str | None = None
 ) -> dict[str, Any]:
-    """Build a valid carrier or one explicit invalid execution state.
-
-    This helper computes ``artifact_sha256`` from exact raw bytes. It never
-    accepts a caller-asserted digest and never repairs an invalid artifact.
-    """
 
     if artifact_path is None:
         return invalid_carrier("absent")
@@ -558,12 +515,6 @@ def build_carrier(
 def verify_carrier(
     carrier: Any, artifact_root: Path
 ) -> tuple[str | None, list[str]]:
-    """Verify a Schema 6 carrier and classify any fail-visible state.
-
-    ``None`` means the valid branch passed raw-byte, schema, deterministic
-    replay, normalized-manifest, topology, scope, and six-axis comparison.
-    Otherwise the first tuple item is one invalid-union reason.
-    """
 
     schema_errors = _schema_errors(carrier, CARRIER_SCHEMA_PATH)
     if schema_errors:
@@ -616,11 +567,6 @@ def verify_carrier(
 def validate_schema6_binding(
     schema6: Mapping[str, Any], review_mode: str, artifact_root: Path
 ) -> tuple[str | None, list[str]]:
-    """Enforce mode-scoped presence and validate the Schema 6 carrier.
-
-    ``reviewer_full`` requires the field. Every other closed current mode must
-    omit it because this provenance family has no contract for those modes.
-    """
 
     if review_mode not in SCHEMA6_MODES:
         return "schema_invalid", [

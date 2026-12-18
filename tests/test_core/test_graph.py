@@ -1,4 +1,3 @@
-"""Cognitive cycle — ask / research / study end-to-end, fully offline."""
 
 from __future__ import annotations
 
@@ -48,12 +47,11 @@ def test_run_cycle_captures_node_value_errors(monkeypatch):
 def test_run_cycle_research_offline_full_loop():
     state = run_cycle("Does spacing improve retention?", mode="research", client=NullClient())
 
-    # 1 template hypothesis + 2 revision children (max_revisions = 2).
     assert len(state["hypotheses"]) == 3
     assert len(state["experiments"]) == 3
     assert len(state["analyses"]) == 3
     assert state["iteration"] == 2
-    assert state["needs_revision"]  # template designs keep failing the critic
+    assert state["needs_revision"]
 
     parents = [h.parent_id for h in state["hypotheses"]]
     assert parents[0] is None
@@ -85,7 +83,6 @@ def test_run_cycle_study_offline_scaffold():
     state = run_cycle("linear algebra", mode="study", client=NullClient())
     assert state["study_plan"] is not None
     assert "# Study plan: linear algebra" in state["answer"]
-    # Offline with no source content there is honestly nothing to build from.
     assert state["flashcards"] == []
     assert state["quiz"] == []
 
@@ -95,13 +92,13 @@ def test_run_cycle_ask_records_meta_outcome():
 
     run_cycle(_STATS_QUESTION, mode="ask", client=NullClient())
     stats = get_meta_learner().stats()
-    assert "cycle:ask" in stats["by_task"]["ask"]  # the cycle itself
-    assert "stats" in stats["by_task"]["ask_observed"]  # telemetry, not ground truth
+    assert "cycle:ask" in stats["by_task"]["ask"]
+    assert "stats" in stats["by_task"]["ask_observed"]
 
 
 def test_build_graph_optional_langgraph():
     graph = build_graph(client=NullClient())
-    if graph is None:  # langgraph not installed — sequential pipeline is authoritative
+    if graph is None:
         return
     state = graph.invoke(make_initial_state(_STATS_QUESTION, "ask"))
     assert "63" in state["answer"]

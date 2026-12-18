@@ -220,8 +220,6 @@ def test_rule_anchor_uses_shared_github_slug_semantics(
         row["rule_anchor"] = "RULE.md#cli--ide"
     monkeypatch.setattr(probe, "REPO_ROOT", tmp_path)
 
-    # GitHub removes `/` but preserves each surrounding ASCII space, so its
-    # real id has two hyphens.  The former probe-local slug collapsed them.
     probe.validate_assets(mutated, templates)
 
     mutated["scenarios"][0]["rule_anchor"] = "RULE.md#cli-ide"

@@ -1,11 +1,3 @@
-"""Before/after probe for #12 — run with PYTHONPATH pointing at the tree under test.
-
-    PYTHONPATH=<tree>/src python docs/evidence/olivia-12/probe.py [problem ...]
-
-Prints method and final answer per problem, offline (NullClient).  The two
-exponent cases stall origin/main for over a minute, so run those one at a time
-under ``timeout`` there.
-"""
 
 import sys
 
@@ -13,7 +5,6 @@ from olivia.llm.client import NullClient
 from olivia.study.solver import solve_problem
 
 PROBES = [
-    # Acceptance criteria (#12)
     "the system 2x + y = 10 and x - y = 2",
     "solve 2x + y = 10, x - y = 2",
     "x^2 - 5x + 6 = 0",
@@ -29,7 +20,6 @@ PROBES = [
     "solve x + 1 = x + 1",
     "solve 3j = 6",
     "solve 0x + y = 1 and x + 0y = 2",
-    # Must stay with other solvers
     "balance H2 + O2 = H2O",
     "If f(x) = 3x^2 + 2x, what is f'(x)?",
 ]

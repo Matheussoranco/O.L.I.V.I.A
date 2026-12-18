@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Drift guard for the #678 bibliographic-integrity signal contract."""
 from __future__ import annotations
 
 import argparse

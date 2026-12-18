@@ -1,10 +1,4 @@
 #!/usr/bin/env python3
-"""Build and validate #684 review-criteria consumer bindings.
-
-The tool is deterministic and stdlib-only.  It reads only explicitly named
-paths, never invokes a model or network service, and never derives a review
-verdict.
-"""
 from __future__ import annotations
 
 import argparse
@@ -48,11 +42,11 @@ INTENT_STATES = (
 
 
 class BindingError(ValueError):
-    """Raised for malformed, mismatched, or unsafe binding artifacts."""
+    pass
 
 
 class ConflictError(BindingError):
-    """Raised when a stable identity is reused for different content."""
+    pass
 
 
 def _fail(path: str, message: str) -> NoReturn:
@@ -90,7 +84,6 @@ def _reject_pairs(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
 
 
 def _open_nofollow(path: Path, flags: int) -> int:
-    """Open one explicit path without traversing a symlinked component."""
     directory_flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0)
     nofollow = getattr(os, "O_NOFOLLOW", 0)
     parts = path.parts

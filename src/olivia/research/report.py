@@ -1,9 +1,3 @@
-"""Discovery report — deterministic IMRaD-ish markdown, LLM-polished conclusion.
-
-The skeleton is assembled symbolically from the cycle's records, so a report
-always exists offline; when a model is available it contributes only the
-conclusion, open questions, and a calibrated confidence.
-"""
 
 from __future__ import annotations
 
@@ -34,7 +28,7 @@ def _verdicts_by_hypothesis(
     grouped: dict[str, list[bool | None]] = {}
     for analysis in analyses:
         if analysis.basis != "data":
-            continue  # a simulation or an opinion cannot settle a hypothesis
+            continue
         hypothesis_id = by_experiment.get(analysis.experiment_id)
         if hypothesis_id:
             grouped.setdefault(hypothesis_id, []).append(analysis.supports_hypothesis)
@@ -105,7 +99,6 @@ def _simulated_sections(
 
 
 def _as_prose(value: object) -> str:
-    """Coerce an LLM JSON field to clean prose, never dumping raw Python dict reprs."""
     if isinstance(value, str):
         return value.strip()
     if isinstance(value, list):
@@ -264,7 +257,6 @@ def write_report(
     client: LLMClient | None = None,
     literature_synthesis: str = "",
 ) -> DiscoveryReport:
-    """Assemble the end-to-end IMRaD product of one research cycle."""
     client = client or get_client("strong")
     analysed_by_hypothesis = _verdicts_by_hypothesis(analyses, experiments)
     supported = _supported_ids(analysed_by_hypothesis)
@@ -297,8 +289,6 @@ def write_report(
         if h.id not in supported
     ]
 
-    # With no data at all, these sections are fixed text: model prose must not
-    # turn a simulation into a finding.
     no_data = bool(analyses) and not any(a.basis == "data" for a in analyses)
     if no_data:
         methods, discussion, conclusion = _simulated_sections(experiments, analyses)

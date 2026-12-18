@@ -1,11 +1,4 @@
 #!/usr/bin/env python3
-"""Deterministic static integration guard for #673 adjudication activity.
-
-This checker deliberately does not execute the recorder.  It pins the closed
-schemas, exact renderer language, hermetic CLI surface, terminal-first wiring,
-terminal source authority, and the advisory-only/non-consumer boundary that
-could otherwise drift independently of the focused runtime tests.
-"""
 from __future__ import annotations
 
 import argparse
@@ -69,8 +62,6 @@ PYTHON_EXECUTION_WHITELIST = {
     Path("scripts/check_673_adjudication_activity.py"),
     Path("scripts/test_adjudication_activity.py"),
     Path("scripts/test_check_673_adjudication_activity.py"),
-    # Prompt-size regression test names the bounded #673 documentation block;
-    # it neither imports nor executes the activity runtime.
     Path("scripts/test_v3_6_7_phase_6_6.py"),
 }
 
@@ -166,7 +157,7 @@ RUNTIME_IMPORT_RE = re.compile(
 
 
 class DuplicateKeyError(ValueError):
-    """Raised when strict JSON loading observes a duplicate object key."""
+    pass
 
 
 def _pairs(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -192,12 +183,11 @@ def _load_json(path: Path) -> dict[str, Any]:
 
 
 def check_schema_contracts(input_schema: dict[str, Any], store_schema: dict[str, Any]) -> list[str]:
-    """Return closed-schema errors for the cross-file frozen invariants."""
     errors: list[str] = []
     for label, schema in (("input", input_schema), ("store", store_schema)):
         try:
             Draft202012Validator.check_schema(schema)
-        except Exception as exc:  # SchemaError varies across jsonschema releases.
+        except Exception as exc:
             errors.append(f"{label} schema is not Draft 2020-12 valid: {exc}")
         if schema.get("additionalProperties") is not False:
             errors.append(f"{label} schema root is not closed")
@@ -249,7 +239,6 @@ def _call_name(node: ast.Call) -> str | None:
 
 
 def _parser_surface(tree: ast.AST) -> tuple[set[str], dict[str, set[str]]]:
-    """Extract argparse add_parser commands and long options by parser variable."""
     commands: set[str] = set()
     parser_vars: dict[str, str] = {}
     options: dict[str, set[str]] = {}
@@ -297,7 +286,6 @@ def _subscript_key(node: ast.AST) -> str | None:
 def _authority_ast_checks(
     functions: dict[str, ast.FunctionDef | ast.AsyncFunctionDef],
 ) -> list[str]:
-    """Pin the state-inventory read and exact manifest-source comparison."""
     errors: list[str] = []
     validator = functions.get("_validate_manifest_authority")
     if validator is None:
@@ -390,7 +378,6 @@ def _authority_ast_checks(
 
 
 def check_runtime_text(text: str) -> list[str]:
-    """Check the hermetic runtime and exact public surface without executing it."""
     errors: list[str] = []
     try:
         tree = ast.parse(text)
@@ -468,7 +455,6 @@ def _has_all(text: str, needles: tuple[str, ...]) -> bool:
 
 
 def check_spec_text(text: str) -> list[str]:
-    """Pin the three exact public renderer strings in the frozen contract."""
     return [
         f"frozen spec missing exact renderer text: {exact}"
         for exact in (LIMITATION_SENTENCE, ADVISORY_SENTENCE, COVERAGE_LINE)
@@ -477,7 +463,6 @@ def check_spec_text(text: str) -> list[str]:
 
 
 def check_retired_tokens(path: Path, text: str) -> list[str]:
-    """Reject the two retired stage spellings across the production surface."""
     return [
         f"{path}: retired token {token} reappeared"
         for token in ("source_stage", "pipeline_stage_0")
@@ -486,7 +471,6 @@ def check_retired_tokens(path: Path, text: str) -> list[str]:
 
 
 def check_wiring_texts(texts: dict[Path, str]) -> list[str]:
-    """Pin producer, terminal-first, exact-authority, and advisory integration."""
     errors: list[str] = []
     state = texts.get(STATE_TRACKER, "")
     if not _has_all(
@@ -551,7 +535,6 @@ def check_wiring_texts(texts: dict[Path, str]) -> list[str]:
 
 
 def check_non_consumer_text(path: Path, text: str) -> list[str]:
-    """Reject affirmative activity consumers while allowing explicit prohibitions."""
     errors: list[str] = []
     offset = 1
     for paragraph in re.split(r"\n\s*\n", text):
@@ -562,8 +545,6 @@ def check_non_consumer_text(path: Path, text: str) -> list[str]:
             for clause in CLAUSE_SPLIT_RE.split(sentence):
                 if not clause:
                     continue
-            # `build-input` is the closed post-terminal producer command, not
-            # an assertion that the activity artifact is a downstream input.
                 consumer_view = re.sub(
                     r"\bbuild-input\b", "producer-command", clause, flags=re.I
                 )
@@ -580,7 +561,6 @@ def check_non_consumer_text(path: Path, text: str) -> list[str]:
 
 
 def check_execution_surface(path: Path, text: str) -> list[str]:
-    """Reject hidden Python/workflow/shell consumers outside exact owners."""
     feature = bool(FEATURE_RE.search(text))
     runtime_import = bool(RUNTIME_IMPORT_RE.search(text))
     if path.suffix == ".py":

@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Structural guard for the 15-entry venue disclosure policy database."""
 
 from pathlib import Path
 import re

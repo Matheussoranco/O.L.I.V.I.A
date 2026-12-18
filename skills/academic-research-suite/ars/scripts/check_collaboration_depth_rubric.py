@@ -1,9 +1,4 @@
 #!/usr/bin/env python3
-"""Validate the Collaboration Depth Observer artifacts (ARS v3.5).
-
-Usage: python scripts/check_collaboration_depth_rubric.py [--path REPO_ROOT]
-Exit codes: 0 all checks pass; 1 at least one check failed.
-"""
 from __future__ import annotations
 
 import argparse
@@ -27,13 +22,8 @@ CANONICAL_DIMENSIONS = (
 )
 CHECKPOINT_TOKENS = ("FULL checkpoint", "SLIM checkpoint", "checkpoint")
 COMPLETION_TOKENS = ("pipeline completion", "pipeline end", "stage 6")
-# Dispatch verbs + the agent name, matched on the same line (case-insensitive).
-# Keyword presence alone is not enough: the orchestrator must actually say it
-# dispatches the observer at checkpoints and at pipeline completion.
 DISPATCH_VERBS = ("dispatch", "invoke", "invocation", "call", "run")
 _VERBS = "|".join(DISPATCH_VERBS)
-# Dispatch verb and agent name within ~80 chars of each other, either order,
-# allowed to span a line break (writers naturally wrap "dispatch\nagent_name").
 DISPATCH_RE = re.compile(
     rf"(?is)\b(?:{_VERBS})\b.{{0,80}}?\bcollaboration_depth_agent\b"
     rf"|\bcollaboration_depth_agent\b.{{0,80}}?\b(?:{_VERBS})\b"
@@ -85,7 +75,6 @@ def _check_agent_files(root: Path) -> list[str]:
         if fm is None or fm.get("measures") != "collaboration_depth":
             continue
         rel = path.relative_to(root)
-        # rubric_ref is the machine-readable contract. Body text is documentation.
         ref = fm.get("rubric_ref")
         if ref != rubric_path_str:
             errs.append(
@@ -108,10 +97,6 @@ def _check_orchestrator(root: Path) -> list[str]:
     if "collaboration_depth_agent" not in text:
         return [f"{ORCHESTRATOR_PATH}: does not mention 'collaboration_depth_agent'"]
 
-    # Require a real dispatch anchor: a dispatch verb on the same line as the
-    # agent name. Bare keyword presence isn't enough — the orchestrator may
-    # reference the agent in a roster or an anti-pattern paragraph without
-    # actually saying it dispatches the agent at checkpoints.
     if not DISPATCH_RE.search(text):
         return [
             f"{ORCHESTRATOR_PATH}: mentions collaboration_depth_agent but "

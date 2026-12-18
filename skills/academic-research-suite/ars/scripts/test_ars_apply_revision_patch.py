@@ -1,16 +1,3 @@
-"""Tests for ars_apply_revision_patch.py (#89 Item 7 Slice A, spec §8.2 + §8.3).
-
-Covers: per-op positive/negative paths, the two-phase fail-closed
-contract (any failure → whole patch rejected, no artifact), schema
-rejections (incl. the DOC-BODY-START hash-less exemption being the ONLY
-legal hash-less shape), structural-shape triggers + acknowledge flag,
-pure-move detection, atomic-write injected failure, post-apply marker
-uniqueness, and the §8.3 byte-identity property test — the core §4
-claim tested directly over seeded randomized patches.
-
-Run standalone:
-    python -m unittest scripts/test_ars_apply_revision_patch.py -v
-"""
 from __future__ import annotations
 
 import hashlib
@@ -101,7 +88,6 @@ def _json_bytes(value: dict) -> bytes:
 
 
 def _authority_fixture(root: Path, anchored: str, patch: dict) -> dict:
-    """Write a minimal exact #670 review authority chain for structural tests."""
     base_raw = anchored.encode("utf-8")
     manifest = build_manifest(base_raw, parse_document(anchored))
     manifest_raw = _json_bytes(manifest)
@@ -244,7 +230,6 @@ def _authority_fixture(root: Path, anchored: str, patch: dict) -> dict:
 
 
 class ApplyHarness(unittest.TestCase):
-    """Shared helpers: write base+patch to a temp dir and run the apply."""
 
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
@@ -296,7 +281,7 @@ class ApplyHarness(unittest.TestCase):
 class TestReplaceBlock(ApplyHarness):
     def test_replace_keeps_marker_and_preserves_everything_else(self):
         anchored = self.anchored_fixture()
-        target = "B0003"  # "Second paragraph, destined for surgery."
+        target = "B0003"
         patch = _base_patch(
             anchored,
             [
@@ -386,7 +371,6 @@ class TestInsertAfter(ApplyHarness):
             "<!--block:B0009-->\nA new paragraph.\n\n<!--block:B0010-->\nAnd a second new paragraph.\n",
             out,
         )
-        # Anchor content untouched, insertion lands between anchor and next block.
         pos_anchor = out.index("citation.<!--ref:smith2024-->")
         pos_new = out.index("A new paragraph.")
         pos_next = out.index("destined for surgery")
@@ -438,7 +422,7 @@ class TestInsertAfter(ApplyHarness):
 class TestDeleteBlock(ApplyHarness):
     def test_delete_removes_block_and_marker(self):
         anchored = self.anchored_fixture()
-        target = "B0007"  # the blockquote
+        target = "B0007"
         patch = _base_patch(
             anchored,
             [
@@ -674,7 +658,7 @@ class TestPhase1Rejections(ApplyHarness):
             run(
                 self.base_path,
                 self.patch_path,
-                self.base_path,  # --output naming the base
+                self.base_path,
                 self.report_path,
                 acknowledge_structural=False,
                 touched_ratio_threshold=None,
@@ -702,7 +686,7 @@ class TestPhase1Rejections(ApplyHarness):
                 self.base_path,
                 self.patch_path,
                 self.output_path,
-                self.base_path,  # --report-out naming the base
+                self.base_path,
                 acknowledge_structural=False,
                 touched_ratio_threshold=None,
             )
@@ -751,7 +735,7 @@ class TestPhase1Rejections(ApplyHarness):
                 self.base_path,
                 self.patch_path,
                 self.output_path,
-                self.output_path,  # --report-out naming the output
+                self.output_path,
                 acknowledge_structural=False,
                 touched_ratio_threshold=None,
             )
@@ -789,8 +773,6 @@ class TestPhase1Rejections(ApplyHarness):
         self._assert_no_artifacts()
 
     def test_unanchored_base_block_cannot_be_targeted(self):
-        # A base with an unlabeled block parses fine; only labeled blocks
-        # are addressable. (Phase 1 sees the unknown ID.)
         base = "<!--block:B0001-->\nLabeled.\n\nUnlabeled paragraph.\n"
         patch = _base_patch(
             base,
@@ -811,7 +793,7 @@ class TestPhase1Rejections(ApplyHarness):
 
 class TestStructuralTriggers(ApplyHarness):
     def _heading_patch(self, anchored: str) -> dict:
-        target = "B0001"  # "# Introduction"
+        target = "B0001"
         return _base_patch(
             anchored,
             [
@@ -842,10 +824,6 @@ class TestStructuralTriggers(ApplyHarness):
         self.assertIn("# Renamed Introduction", self.output_path.read_text())
 
     def test_insert_after_heading_anchor_exempt_when_no_heading_segments(self):
-        # #424 heading-anchor exemption: an insert_after ANCHORED on a
-        # heading does not flag when its new_text contains no heading —
-        # the heading's bytes are untouched and "insert body text after a
-        # section heading" is the most common legitimate insertion.
         anchored = self.anchored_fixture()
         patch = _base_patch(
             anchored,
@@ -866,8 +844,6 @@ class TestStructuralTriggers(ApplyHarness):
         self.assertFalse(report["structural_flags"]["any"])
 
     def test_insert_after_heading_anchor_with_heading_segments_still_fires(self):
-        # The exemption is anchor-only: heading-bearing new_text flags via
-        # its segments regardless of what the anchor is.
         anchored = self.anchored_fixture()
         patch = _base_patch(
             anchored,
@@ -924,17 +900,12 @@ class TestStructuralTriggers(ApplyHarness):
         self.assertTrue(ctx.exception.flags["touched_ratio_exceeded"])
         self.assertAlmostEqual(ctx.exception.flags["touched_ratio"], 0.75)
 
-        # API-level None: the ratio is recorded but never triggers (kept
-        # for callers that own their own escalation policy; the CLI
-        # default is DEFAULT_TOUCHED_RATIO_THRESHOLD, tested below).
         report = self._run()
         self.assertAlmostEqual(report["structural_flags"]["touched_ratio"], 0.75)
         self.assertFalse(report["structural_flags"]["touched_ratio_exceeded"])
         self.assertIsNone(report["structural_flags"]["touched_ratio_threshold"])
 
     def test_cli_default_threshold_is_the_ship_decision(self):
-        # #424 ship decision: the CLI defaults to 0.6 and the comparator
-        # is strict — 0.75 > 0.6 fires without any flag passed.
         self.assertEqual(DEFAULT_TOUCHED_RATIO_THRESHOLD, 0.6)
         anchored = anchorize_text("One.\n\nTwo.\n\nThree.\n\nFour.\n")
         ops = [
@@ -957,14 +928,9 @@ class TestStructuralTriggers(ApplyHarness):
         ]
         self.assertEqual(main(argv), 3)
         self.assertFalse(self.output_path.exists())
-        # Strict comparator boundary: a threshold equal to the ratio does
-        # not fire ("above a threshold", spec §3.3) — and 1.0 disables.
         self.assertEqual(main(argv + ["--touched-ratio-threshold", "0.75"]), 0)
 
     def test_nonfinite_and_out_of_range_threshold_rejected_at_cli(self):
-        # codex P2: NaN makes `ratio > NaN` silently False (disables the
-        # trigger off the documented 1.0 path); inf disables; negatives
-        # over-trigger. argparse must reject all of them before run().
         anchored = anchorize_text("One.\n\nTwo.\n\nThree.\n\nFour.\n")
         ops = [
             {
@@ -986,7 +952,7 @@ class TestStructuralTriggers(ApplyHarness):
         for bad in ("nan", "inf", "-0.1", "1.5"):
             with self.assertRaises(SystemExit) as ctx:
                 main(argv + ["--touched-ratio-threshold", bad])
-            self.assertEqual(ctx.exception.code, 2)  # argparse usage error
+            self.assertEqual(ctx.exception.code, 2)
             self.assertFalse(self.output_path.exists())
 
 
@@ -1090,12 +1056,6 @@ class TestAtomicityAndSelfCheck(ApplyHarness):
 
 
 class TestReportOutputHash(ApplyHarness):
-    """#576 pre-work: the apply report binds the revised draft it describes.
-
-    Without an output-side hash, a report can be paired with a draft that was
-    rewritten after apply (e.g. a finalizer pass) and nothing detects the swap
-    at the Stage 4 -> 3' handoff.
-    """
 
     def _single_replace_patch(self, anchored: str) -> dict:
         return _base_patch(
@@ -1207,18 +1167,9 @@ class TestCliExitCodes(ApplyHarness):
 
 
 class TestByteIdentityProperty(ApplyHarness):
-    """§8.3: the core §4 claim tested directly, not asserted.
-
-    For seeded randomized patches over fixture drafts, every block not
-    named in ops — including its marker line and, when the neighbor is
-    also untouched with no insertion between them, the separator bytes —
-    is byte-equal between base and apply output.
-    """
 
     def _random_patch(self, anchored: str, rng: random.Random) -> dict:
         doc = parse_document(anchored)
-        # Avoid heading blocks so structural triggers stay quiet: this
-        # property test is about preservation, not escalation.
         candidates = [b for b in doc.blocks if b.kind != "heading" and b.block_id]
         rng.shuffle(candidates)
         ops: list[dict] = []
@@ -1262,15 +1213,11 @@ class TestByteIdentityProperty(ApplyHarness):
         return _base_patch(anchored, ops)
 
     def test_untouched_blocks_byte_identical_across_random_patches(self):
-        # Fixture variants rotate LF / frontmatter / CRLF / no-final-EOL
-        # so newline-byte regressions (CRLF translation, EOF handling)
-        # cannot hide behind text-mode reads: all comparisons run over
-        # translation-free decodes of the raw output bytes.
         variants = [
             anchorize_text(FIXTURE_BODY),
             anchorize_text(FIXTURE_WITH_FRONTMATTER),
             anchorize_text(FIXTURE_BODY.replace("\n", "\r\n")),
-            anchorize_text(FIXTURE_BODY[:-1]),  # final block without EOL
+            anchorize_text(FIXTURE_BODY[:-1]),
         ]
         for seed in range(12):
             rng = random.Random(seed)
@@ -1306,15 +1253,12 @@ class TestByteIdentityProperty(ApplyHarness):
             for i, block in enumerate(base_blocks):
                 if block.block_id in named:
                     continue
-                # Marker line + content bytes byte-equal (§4 row 1).
                 base_unit = anchored[block.full_start : block.span[1]]
                 out_block = out_by_id[block.block_id]
                 out_unit = out_text[out_block.full_start : out_block.span[1]]
                 self.assertEqual(
                     base_unit, out_unit, f"seed {seed}: block {block.block_id} not byte-identical"
                 )
-                # Separator bytes to the next block, when that neighbor is
-                # untouched too and nothing was inserted between them.
                 if i + 1 < len(base_blocks):
                     nxt = base_blocks[i + 1]
                     if (

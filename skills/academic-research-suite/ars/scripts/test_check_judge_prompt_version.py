@@ -1,10 +1,4 @@
 #!/usr/bin/env python3
-"""Tests for check_judge_prompt_version (#361 drift guard).
-
-The clean fixture must PASS; a prompt edit that does not re-pin the hash must
-FAIL (the core #361 backstop); a correct re-pin must PASS again; a removed
-marker must error out (so the guard cannot be silently disabled).
-"""
 from __future__ import annotations
 
 import hashlib
@@ -37,9 +31,6 @@ def _constants_src(pinned_hash: str) -> str:
 
 
 def _hash_of(prompt_body: str) -> str:
-    # Compute the expected hash via the PRODUCTION extraction path, not a shadow
-    # copy of the regex — so an extraction bug fails test_clean_fixture_passes
-    # instead of hiding behind a matching wrong answer on both sides.
     section = lint._extract_prompt_section(_agent_md(prompt_body))
     assert section is not None
     return hashlib.sha256(section.encode("utf-8")).hexdigest()
@@ -61,7 +52,6 @@ class CheckJudgePromptVersionTest(unittest.TestCase):
         self.assertEqual(lint.check(root), 0)
 
     def test_prompt_edit_without_repin_fails(self) -> None:
-        # Prompt changed; pinned hash still points at the OLD prompt → drift → fail.
         root = self._write_root(
             _agent_md(_PROMPT_BODY + "\n> EXTRA LINE that changes behavior"),
             _constants_src(_hash_of(_PROMPT_BODY)),
@@ -69,7 +59,6 @@ class CheckJudgePromptVersionTest(unittest.TestCase):
         self.assertEqual(lint.check(root), 1)
 
     def test_prompt_edit_with_correct_repin_passes(self) -> None:
-        # The correct bump flow: prompt changed AND hash re-pinned → pass.
         new_body = _PROMPT_BODY + "\n> EXTRA LINE that changes behavior"
         root = self._write_root(_agent_md(new_body), _constants_src(_hash_of(new_body)))
         self.assertEqual(lint.check(root), 0)

@@ -1,4 +1,3 @@
-"""Mutation tests for the static #655 Track A integration guard."""
 from __future__ import annotations
 
 import shutil

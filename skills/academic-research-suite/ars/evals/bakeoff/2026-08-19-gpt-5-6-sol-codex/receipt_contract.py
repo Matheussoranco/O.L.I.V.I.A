@@ -1,12 +1,3 @@
-"""Closed receipt-contract validation shared by run_fleet.py and score_run.py.
-
-One implementation, imported by both consumers, so the runner's persisted
-cells and the scorer's metrics can never diverge on what counts as a valid
-receipt (#788 rounds 13-17). A COMPLETE stdlib mirror of
-`shared/contracts/cross_model/codex_citation_receipt.schema.json`: exact key
-sets (additionalProperties: false at every level), per-field patterns and
-length bounds, array caps, and the per-verdict conditional constraints.
-"""
 import hashlib
 import json
 import re
@@ -15,11 +6,6 @@ from datetime import datetime
 MODEL_SHORT = {"gpt-5.5": "bk55", "gpt-5.6-sol": "bk56"}
 REPEATS = 3
 
-# Frozen probe-set digest (the sha256 recorded in the audit report), shared by
-# the runner's pre-flight and the scorer's gate so 180 paid calls can never be
-# spent on a fixture the scorer will refuse (#788 round-24 P2). Hashing
-# normalizes CRLF to LF first: a Windows checkout with core.autocrlf must not
-# read as probe drift (#788 round-24 P2).
 EXPECTED_PROBE_SHA256 = "6db7c1ffeb20d4b6819010f7c7ca79f422acfef560c14cfbaf6896c78db305c2"
 
 
@@ -63,7 +49,6 @@ _HTTPS_URL = re.compile(r"^https://[^\s\x00-\x1f\x7f]+$")
 
 
 def validate_receipt(rec: dict, where: str) -> None:
-    """Raise SystemExit on the first contract violation; return on success."""
     def bail(msg: str) -> None:
         raise SystemExit(f"RECEIPT CONTRACT: {msg} at {where}")
 
@@ -83,8 +68,6 @@ def validate_receipt(rec: dict, where: str) -> None:
     if (
         not isinstance(containment, dict)
         or set(containment) != set(EXPECTED_CONTAINMENT)
-        # `1 == True` in Python; the schema requires boolean constants, so
-        # identity, not equality (#788 round-18 P2).
         or any(containment[k] is not True for k in EXPECTED_CONTAINMENT)
     ):
         bail(f"containment flags {containment!r}")
@@ -97,9 +80,6 @@ def validate_receipt(rec: dict, where: str) -> None:
     for field in ("request_digest", "event_stream_digest"):
         if not isinstance(rec[field], str) or not _HEX64.fullmatch(rec[field]):
             bail(f"{field} is not a sha256 hex digest")
-    # Membership tests need hashable operands: an array/object verdict must
-    # become a contract failure, not an uncaught TypeError that escapes the
-    # runner's SystemExit handling (#788 round-18 P2).
     if not isinstance(rec["verdict"], str) or rec["verdict"] not in VERDICTS:
         bail(f"unknown verdict {rec['verdict']!r}")
     if not isinstance(rec["searched"], bool):
@@ -147,15 +127,11 @@ def validate_receipt(rec: dict, where: str) -> None:
         ):
             bail(f"unbound or malformed source {s!r}")
 
-    # Every source must bind to a RETAINED search query: a source whose
-    # search_item_id has no corresponding entry in search_queries carries no
-    # retained evidence and must not count as grounding (#788 round-20 P2).
     query_ids = {q["search_item_id"] for q in queries}
     for s in sources:
         if s["search_item_id"] not in query_ids:
             bail(f"source bound to unretained search item {s['search_item_id']!r}")
 
-    # Per-verdict cross-field invariants (schema allOf + transport semantics).
     if rec["verdict"] in {"VERIFIED", "MISMATCH"}:
         if not rec["searched"] or not sources:
             bail(f"{rec['verdict']} without grounded bound sources")
@@ -168,7 +144,7 @@ def validate_receipt(rec: dict, where: str) -> None:
             bail("NOT_FOUND carries sources")
         if rec["reason_code"] is not None:
             bail(f"NOT_FOUND carries reason_code {rec['reason_code']!r}")
-    else:  # NOT_SEARCHED
+    else:
         if rec["searched"]:
             bail("NOT_SEARCHED with searched=true")
         if sources:
@@ -182,19 +158,12 @@ def validate_receipt(rec: dict, where: str) -> None:
 
 
 def canonical_json(value) -> bytes:
-    # Byte-identical to scripts/cross_model_codex_transport.py::canonical_json.
     return json.dumps(
         value, ensure_ascii=False, allow_nan=False, sort_keys=True, separators=(",", ":")
     ).encode("utf-8")
 
 
 def validate_row(row: dict, expected_model: str, ref: dict) -> None:
-    """Complete row-level validation shared by the scorer and the runner's
-    resume preflight (#788 round-25 P1): contradictory receipt+error rows,
-    outer identity, exact-integer repeat, full ISO timestamp, sane latency,
-    the receipt identity binding to the probe row, and the closed receipt
-    contract. Raises SystemExit on the first violation.
-    """
     where = f"{expected_model} {row.get('ref_id')} r{row.get('repeat')}"
     if row.get("error") and row.get("receipt") is not None:
         raise SystemExit(f"CONTRADICTORY ROW: {where} carries both a receipt and error={row.get('error')!r}")
@@ -214,7 +183,7 @@ def validate_row(row: dict, expected_model: str, ref: dict) -> None:
         raise SystemExit(f"BAD LATENCY: {where} wall_seconds={ws!r}")
     rec = row.get("receipt")
     if rec is None:
-        return  # failed trial; carried as a misfire by both consumers
+        return
     expected_id = f"{MODEL_SHORT[expected_model]}-{ref['id']}-r{rep}"
     expected_digest = hashlib.sha256(canonical_json({
         "schema_version": "ars-codex-citation-request/1.0",

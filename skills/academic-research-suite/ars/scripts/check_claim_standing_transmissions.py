@@ -1,28 +1,4 @@
 #!/usr/bin/env python3
-"""Transmission-ledger builder/validator for the #655 claim-standing probe.
-
-Implements the design §6 transmission accounting and the §9 gate-14 check:
-every authorized transmission attempt is recorded (recipient, purpose, exact
-content classes, byte count, local hash, time, consent receipt, retention
-disclosure, result state) and every event must stay inside the consented
-content-class allowlist and recipient roster. Retrieval events derive from
-the retained `claim-standing-retrieval-input/1.0` attempts (one transport
-call per attempt); stance events are the runner's transmission records,
-copied field-for-field. Accounting is conservative: an attempt an adapter
-refused before transport (e.g. an unsupported query) still appears with its
-failure result state, so the ledger may overstate, never understate, what
-could have left the session; byte counts are of the consented content class
-(the accepted query text / the exact prompt), not transport framing.
-
-The builder is pure and deterministic: it adds no timestamp, performs no
-network or model call, and fails closed on any unconsented recipient,
-content class, receipt mismatch, off-plan query/index pair, duplicate
-attempt, or stale input digest. A `retrieval_plus_stance` plan must supply
-its stance transmissions explicitly (an empty list is an explicit assertion
-that no stance call ran); passing the stance record cross-checks that every
-row that reached the transport has its event. Partial pre-finalization
-transmissions remain accountable through the same entry points.
-"""
 from __future__ import annotations
 
 import argparse
@@ -33,7 +9,7 @@ from typing import Any
 
 try:
     from scripts import build_claim_standing_candidate_ledger as substrate
-except ImportError:  # direct script execution
+except ImportError:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     import build_claim_standing_candidate_ledger as substrate  # noqa: E402
 
@@ -57,7 +33,7 @@ STANCE_EVENT_FIELDS = (
 
 
 class TransmissionError(Exception):
-    """Fail-closed refusal: the transmissions cannot be honestly accounted."""
+    pass
 
 
 def _fail(message: str) -> None:
@@ -207,13 +183,10 @@ def _stance_events(
     return events
 
 
-# Which event result states can honestly account for a stance-record row.
 _ROW_EVENT_RESULT_STATES = {
-    None: {"performed"},  # performed row (failure_state is null)
+    None: {"performed"},
     "judge_timeout": {"judge_timeout"},
     "judge_error": {"judge_error"},
-    # An oversized judge return is recorded as the row's parse_error with
-    # its own event result state.
     "parse_error": {"parse_error", "oversized_output"},
 }
 
@@ -241,10 +214,6 @@ def _cross_check_stance_record(
         _fail("stance record is not bound to this query plan")
     if identity["consent_receipt_sha256"] != plan["consent"]["receipt_sha256"]:
         _fail("stance record is not bound to this consent receipt")
-    # Every row that reached the transport (everything except an
-    # abstract-missing row, which never builds a prompt) must have its
-    # event, and the event's prompt hash and result state must agree with
-    # the row's retained evidence.
     events_by_family = {
         event["work_family_id"]: event for event in stance_events
     }
@@ -300,10 +269,6 @@ def build_transmission_ledger(
     allowed = set(plan["authorized_content_classes"])
     events = _retrieval_events(plan, retrieval_input)
     try:
-        # The canonical intake's semantic invariants (one initial attempt per
-        # planned query/index pair, retry authorization chains, monotonic
-        # times): a re-sealed input that silently omits a planned attempt is
-        # refused here.
         substrate.validate_input(plan, retrieval_input)
     except substrate.LedgerError as exc:
         raise TransmissionError(f"input is invalid: {exc}") from exc
@@ -355,7 +320,6 @@ def validate_transmission_ledger(
     *,
     stance_record: dict[str, Any] | None = None,
 ) -> None:
-    """Exact deterministic replay: the ledger must equal a fresh build."""
     rebuilt = build_transmission_ledger(
         plan,
         retrieval_input,
@@ -367,7 +331,6 @@ def validate_transmission_ledger(
 
 
 def authorized_transmission_ledger_path(plan: dict[str, Any]) -> Path:
-    """The only writable output path: derived from the hash-bound consent."""
     try:
         return substrate.authorized_export_path(
             plan, TRANSMISSION_LEDGER_SUFFIX

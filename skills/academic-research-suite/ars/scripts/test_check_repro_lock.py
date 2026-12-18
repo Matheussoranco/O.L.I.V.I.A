@@ -1,4 +1,3 @@
-"""Unit tests for check_repro_lock.py."""
 import subprocess
 import unittest
 from pathlib import Path
@@ -60,14 +59,13 @@ class TestReproLock(unittest.TestCase):
             p.write_text(y)
             result = _run(p)
             self.assertEqual(result.returncode, 0)
-            # WARN signal must reach at least stderr; stdout OK line also mentions WARN
             self.assertIn("WARN", result.stderr)
             self.assertIn("with WARN", result.stdout)
 
     def test_missing_key_fails(self) -> None:
         with TemporaryDirectory() as tmp:
             p = Path(tmp) / "passport.yaml"
-            y = _valid_passport_yaml().split("repro_lock:")[0]  # strip the key entirely
+            y = _valid_passport_yaml().split("repro_lock:")[0]
             p.write_text(y)
             result = _run(p)
             self.assertEqual(result.returncode, 1)
@@ -95,7 +93,6 @@ class TestReproLock(unittest.TestCase):
         with TemporaryDirectory() as tmp:
             p = Path(tmp) / "passport.yaml"
             y = _valid_passport_yaml()
-            # Remove the stochasticity_declaration line
             lines = [l for l in y.splitlines() if "stochasticity_declaration" not in l]
             p.write_text("\n".join(lines) + "\n")
             result = _run(p)

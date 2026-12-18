@@ -1,11 +1,3 @@
-"""Unit tests for check_spec_consistency.py.
-
-Pre-#171, check_spec_consistency.py uses module-level ROOT + ERRORS state.
-These tests monkey-patch ROOT into a TemporaryDirectory containing a minimal
-fixture README, drive a specific checker directly, and read ERRORS. When
-#171 lands the schema-driven manifest, these tests rewrite to call the
-manifest runner instead.
-"""
 from __future__ import annotations
 
 import json
@@ -17,7 +9,6 @@ from scripts import check_spec_consistency as csc
 
 
 class TestRelativeMarkdownLinkGrammar(unittest.TestCase):
-    """#794: rendered-link grammar, with the old lint scope retained."""
 
     def setUp(self) -> None:
         self._old_root = csc.ROOT
@@ -62,10 +53,6 @@ class TestRelativeMarkdownLinkGrammar(unittest.TestCase):
         self.assertEqual(errors, [])
 
 
-# Minimal ja-JP README capturing the version-bearing surfaces the lint needs
-# to police: badge, release tag link, three release blocks (current + two
-# prior so the symmetric structure with check_readme_zh_sections is visible),
-# four localized mode headings, four skill-detail headings, and the DOCX line.
 JA_README_TEMPLATE = """\
 # Academic Research Skills
 
@@ -134,11 +121,6 @@ def _write_ja_readme(root: Path, version: str) -> None:
     )
 
 
-# Minimal ko-KR README capturing the version-bearing surfaces check_readme_ko_sections
-# polices: badge, release tag link, the same release-block list as the other locales,
-# four localized mode headings ("N개 모드" with ASCII parens — Korean typographic norm
-# matching English/ja, NOT the full-width zh form), four skill-detail headings (English
-# ASCII-paren form reused verbatim), and the Korean DOCX line.
 KO_README_TEMPLATE = """\
 # Academic Research Skills
 
@@ -206,10 +188,6 @@ def _write_ko_readme(root: Path, version: str) -> None:
     )
 
 
-# Minimal zh-CN README capturing the version-bearing surfaces the lint needs
-# to police via ZH_README_CONFIGS[1]: badge, release tag link, the same
-# release-block list as zh-TW, four Simplified-Chinese localized mode
-# headings, four skill-detail headings, and the Simplified-Chinese DOCX line.
 ZH_CN_README_TEMPLATE = """\
 # Academic Research Skills
 
@@ -273,10 +251,6 @@ def _write_zh_cn_readme(root: Path, version: str) -> None:
     )
 
 
-# zh-TW fixture matching ZH_README_CONFIGS[0]. check_readme_zh_sections
-# iterates BOTH configs, so to test the zh-CN branch in isolation we still
-# need a passing zh-TW companion (or vice versa). The minimal zh-TW fixture
-# below uses the same shape with Traditional-Chinese localized strings.
 ZH_TW_README_TEMPLATE = """\
 # Academic Research Skills
 
@@ -342,8 +316,6 @@ def _write_zh_tw_readme(root: Path, version: str) -> None:
 
 class TestReadmeJaSections(unittest.TestCase):
     def setUp(self) -> None:
-        # check_spec_consistency uses module-level ROOT and ERRORS. Reset and
-        # restore around each test so state does not leak between cases.
         self._orig_root = csc.ROOT
         self._orig_errors = list(csc.ERRORS)
         csc.ERRORS.clear()
@@ -354,8 +326,6 @@ class TestReadmeJaSections(unittest.TestCase):
         csc.ERRORS.extend(self._orig_errors)
 
     def test_aligned_ja_readme_passes(self) -> None:
-        """A README.ja-JP.md whose badge / tag link / release headings all
-        agree with the suite version v3.9.4.2 must pass without errors."""
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
             csc.ROOT = root
@@ -369,16 +339,9 @@ class TestReadmeJaSections(unittest.TestCase):
             )
 
     def test_stale_ja_badge_fails(self) -> None:
-        """Regression for #170: if README.ja-JP.md keeps a stale v3.9.4.0
-        badge while CHANGELOG has moved to v3.9.4.2, the lint must surface
-        the drift instead of silently passing (pre-fix behavior: this file
-        was outside the lint's needle list and the drift never surfaced)."""
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
             csc.ROOT = root
-            # Write the "current" v3.9.4.2 release block but downgrade only
-            # the badge and tag link to v3.9.4.0. This is the realistic shape
-            # of drift when one place gets forgotten during a release.
             stale = JA_README_TEMPLATE.format(ver="3.21.1").replace(
                 "version-v3.21.1-blue", "version-v3.9.4.0-blue"
             ).replace(
@@ -396,8 +359,6 @@ class TestReadmeJaSections(unittest.TestCase):
 
 class TestReadmeKoSections(unittest.TestCase):
     def setUp(self) -> None:
-        # check_spec_consistency uses module-level ROOT and ERRORS. Reset and
-        # restore around each test so state does not leak between cases.
         self._orig_root = csc.ROOT
         self._orig_errors = list(csc.ERRORS)
         csc.ERRORS.clear()
@@ -408,8 +369,6 @@ class TestReadmeKoSections(unittest.TestCase):
         csc.ERRORS.extend(self._orig_errors)
 
     def test_aligned_ko_readme_passes(self) -> None:
-        """A README.ko-KR.md whose badge / tag link / release headings / Korean
-        mode + skill headings all agree with the suite version must pass."""
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
             csc.ROOT = root
@@ -423,8 +382,6 @@ class TestReadmeKoSections(unittest.TestCase):
             )
 
     def test_stale_ko_badge_fails(self) -> None:
-        """Symmetric to the ja drift regression: a stale badge / tag link on
-        README.ko-KR.md must surface the drift rather than silently passing."""
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
             csc.ROOT = root
@@ -443,9 +400,6 @@ class TestReadmeKoSections(unittest.TestCase):
             )
 
     def test_missing_korean_mode_heading_fails(self) -> None:
-        """If a localized mode heading is dropped (e.g. the "N개 모드" form is
-        accidentally written in the English "(8 modes)" shape), the lint must
-        catch it — proving the heading checks are load-bearing, not vacuous."""
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
             csc.ROOT = root
@@ -462,7 +416,6 @@ class TestReadmeKoSections(unittest.TestCase):
             )
 
     def test_full_width_korean_changelog_parentheses_fail(self) -> None:
-        """Korean changelog headings use ASCII parentheses, not full-width forms."""
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
             csc.ROOT = root
@@ -485,9 +438,6 @@ class TestReadmeKoSections(unittest.TestCase):
 
 
 class TestReadmeZhSections(unittest.TestCase):
-    """Coverage for the ZH_README_CONFIGS tuple branch added when zh-CN
-    joined zh-TW under check_readme_zh_sections. check_readme_zh_sections
-    iterates both configs, so both fixtures must exist on every test path."""
 
     def setUp(self) -> None:
         self._orig_root = csc.ROOT
@@ -500,8 +450,6 @@ class TestReadmeZhSections(unittest.TestCase):
         csc.ERRORS.extend(self._orig_errors)
 
     def test_aligned_zh_cn_readme_passes(self) -> None:
-        """Both zh-TW and zh-CN fixtures aligned to v3.9.4.2 produce no
-        lint errors. Locks the new ZH_README_CONFIGS[1] branch."""
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
             csc.ROOT = root
@@ -516,9 +464,6 @@ class TestReadmeZhSections(unittest.TestCase):
             )
 
     def test_stale_zh_cn_badge_fails(self) -> None:
-        """Regression symmetric with #170 ja-JP: if README.zh-CN.md keeps
-        a stale v3.9.4.0 badge while the rest of the file moved to v3.9.4.2,
-        the lint must surface the drift on the zh-CN branch specifically."""
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
             csc.ROOT = root
@@ -538,12 +483,6 @@ class TestReadmeZhSections(unittest.TestCase):
             )
 
 
-# Minimal docs/ARCHITECTURE.md fixture carrying the THREE marker kinds the invariant-4 check (#345)
-# must distinguish: current-component markers (mermaid node + component/stage rows, which MUST equal
-# the suite version), a feature-history timeline marker (`vX.Y.Z : <feature>`, which must NOT be
-# policed), and a prose mention of `academic-pipeline vX.Y.Z` (provenance narrative, which must also
-# NOT be policed — it is excluded by the table-row anchor). `{comp}` = current-component version;
-# `{hist}` = timeline version; `{prose}` = the version named in the narrative provenance line.
 ARCHITECTURE_TEMPLATE = """\
 # Architecture
 
@@ -574,11 +513,6 @@ timeline
 def _write_architecture_fixture(
     root: Path, *, suite: str, comp: str, hist: str, prose: str | None = None
 ) -> None:
-    """Write `.claude/CLAUDE.md` (suite version source) + a docs/ARCHITECTURE.md fixture.
-
-    `prose` defaults to the suite version so the narrative line is innocuous unless a test
-    deliberately sets it to a stale version to assert the prose mention is not policed.
-    """
     (root / ".claude").mkdir(parents=True, exist_ok=True)
     (root / ".claude" / "CLAUDE.md").write_text(
         f"# ARS\n\n- **Suite version**: {suite} (per CHANGELOG.md)\n", encoding="utf-8"
@@ -591,7 +525,6 @@ def _write_architecture_fixture(
 
 
 class TestArchitectureComponentVersion(unittest.TestCase):
-    """#345: invariant-4 lint for docs/ARCHITECTURE.md current-component version markers."""
 
     def setUp(self) -> None:
         self._orig_root = csc.ROOT
@@ -604,8 +537,6 @@ class TestArchitectureComponentVersion(unittest.TestCase):
         csc.ERRORS.extend(self._orig_errors)
 
     def test_aligned_passes(self) -> None:
-        """All component markers at the suite version → no errors (timeline at an older version
-        is fine — it records history)."""
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
             csc.ROOT = root
@@ -618,8 +549,6 @@ class TestArchitectureComponentVersion(unittest.TestCase):
             )
 
     def test_stale_component_marker_fails(self) -> None:
-        """A current-component marker left at the prior version (the exact #343/#344 drift) must
-        fail — both the mermaid node and the rows carry the stale version here."""
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
             csc.ROOT = root
@@ -633,13 +562,9 @@ class TestArchitectureComponentVersion(unittest.TestCase):
             )
 
     def test_stale_timeline_marker_does_not_fail(self) -> None:
-        """The critical distinction: a timeline `vX.Y.Z : <feature>` node at a DIFFERENT version
-        from the suite must NOT fail — it records which version shipped a feature, and a
-        naive `v3.x` scan would wrongly flag it. Component markers are aligned here."""
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
             csc.ROOT = root
-            # Component markers all at the suite version; only the timeline records an old version.
             _write_architecture_fixture(root, suite="3.11.1", comp="3.11.1", hist="3.9.4")
 
             csc.check_architecture_component_version()
@@ -650,8 +575,6 @@ class TestArchitectureComponentVersion(unittest.TestCase):
             )
 
     def test_missing_component_marker_fails(self) -> None:
-        """If the component markers vanish entirely (e.g. a refactor removes them), the check must
-        surface that rather than silently passing on an empty match."""
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
             csc.ROOT = root
@@ -672,9 +595,6 @@ class TestArchitectureComponentVersion(unittest.TestCase):
             )
 
     def test_four_component_aligned_passes(self) -> None:
-        """#352 P2: the repo's own grammar ships 4-component versions (v3.9.4.2). A suite and
-        component markers both at a 4-component version must pass — the version regex must capture
-        the FULL token, not truncate to three components."""
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
             csc.ROOT = root
@@ -688,10 +608,6 @@ class TestArchitectureComponentVersion(unittest.TestCase):
             )
 
     def test_four_component_marker_against_three_component_suite_fails(self) -> None:
-        """#352 P2 (the silent-pass this fix closes): suite is the 3-component `3.9.4` but a
-        component marker carries the 4-component `3.9.4.2`. A truncating `\\d+\\.\\d+\\.\\d+`
-        would capture `3.9.4` from the marker and falsely pass (3.9.4 == 3.9.4). The full-token
-        capture must instead see `3.9.4.2` and fail it against the suite."""
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
             csc.ROOT = root
@@ -699,18 +615,12 @@ class TestArchitectureComponentVersion(unittest.TestCase):
 
             csc.check_architecture_component_version()
 
-            # The error must name the FULL 4-component marker as != the 3-component suite. Asserting
-            # on `!= suite v3.9.4` (not just substring `3.9.4`, which is contained in `3.9.4.2`)
-            # proves the captured marker was the full `3.9.4.2`, i.e. the truncation was closed.
             self.assertTrue(
                 any("v3.9.4.2" in e and "!= suite v3.9.4 " in e for e in csc.ERRORS),
                 msg=f"expected 4-vs-3-component drift error in: {csc.ERRORS!r}",
             )
 
     def test_prose_provenance_mention_does_not_fail(self) -> None:
-        """#352 P3: a narrative line naming `academic-pipeline v<old>` (feature provenance) must
-        NOT be policed against the suite version — only markdown table-row component cells are.
-        Component markers + timeline are aligned/innocuous; only the prose line is stale."""
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
             csc.ROOT = root
@@ -726,11 +636,7 @@ class TestArchitectureComponentVersion(unittest.TestCase):
             )
 
 
-# --- #377: SKILL.md frontmatter↔table consistency (all 4) + suite-skill date sanity ---
 
-# Minimal SKILL.md carrying the version-bearing surfaces the #377 check polices: a
-# `metadata:` frontmatter block with `version` / `last_updated`, and a Version-Info table
-# with `| Skill Version |` / `| Last Updated |` rows. Mirrors the real four SKILL.md shape.
 SKILL_TEMPLATE = """\
 ---
 name: {name}
@@ -751,8 +657,6 @@ Body.
 | Last Updated | {tbl_date} |
 """
 
-# The four SKILL.md paths the generalized check must cover, with their real independent
-# versions/dates. `academic-pipeline` tracks the suite; the other three move independently.
 _SKILL_FIXTURES = {
     "academic-pipeline": ("3.12.0", "2026-06-08"),
     "academic-paper": ("3.2.0", "2026-06-01"),
@@ -762,8 +666,6 @@ _SKILL_FIXTURES = {
 
 
 def _write_skill_fixtures(root: Path, overrides: dict | None = None) -> None:
-    """Write all four SKILL.md with frontmatter == table by default. `overrides` maps a
-    skill dir to a partial dict of {fm_ver, fm_date, tbl_ver, tbl_date} to introduce drift."""
     overrides = overrides or {}
     for skill, (ver, date) in _SKILL_FIXTURES.items():
         fields = {"fm_ver": ver, "fm_date": date, "tbl_ver": ver, "tbl_date": date}
@@ -777,7 +679,6 @@ def _write_skill_fixtures(root: Path, overrides: dict | None = None) -> None:
 def _write_codex_source_manifest(
     root: Path, source_repositories: list[dict[str, object]]
 ) -> None:
-    """Create the adjacent manifest that authorizes the WORKFLOW.md overlay."""
     root.parent.mkdir(parents=True, exist_ok=True)
     (root.parent / "manifest.json").write_text(
         json.dumps(
@@ -791,8 +692,6 @@ def _write_codex_source_manifest(
 
 
 class TestSkillVersionTableConsistency(unittest.TestCase):
-    """#377(a): frontmatter version/last_updated ↔ Version-Info table for ALL FOUR SKILL.md
-    (pre-#377 only academic-paper-reviewer was checked)."""
 
     def setUp(self) -> None:
         self._orig_root = csc.ROOT
@@ -805,8 +704,6 @@ class TestSkillVersionTableConsistency(unittest.TestCase):
         csc.ERRORS.extend(self._orig_errors)
 
     def test_skill_paths_follow_the_active_root(self) -> None:
-        """#809: paths derive from ROOT at call time, so a fixture tree with a
-        different skill set is policed on ITS skills, never the checkout's."""
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
             csc.ROOT = root
@@ -822,8 +719,6 @@ class TestSkillVersionTableConsistency(unittest.TestCase):
             )
 
     def test_skill_paths_retain_codex_workflow_entry_names(self) -> None:
-        """The production overlay is discovered dynamically without rewriting
-        its WORKFLOW.md entry names back to nonexistent SKILL.md paths."""
         csc.ROOT = self._orig_root
         paths = csc._skill_version_paths()
 
@@ -837,7 +732,6 @@ class TestSkillVersionTableConsistency(unittest.TestCase):
         )
 
     def test_codex_external_source_excludes_only_its_owned_workflow(self) -> None:
-        """A disjoint experiment-agent source stays outside suite version checks."""
         with TemporaryDirectory() as tmp:
             root = Path(tmp) / "package" / "ars"
             root.mkdir(parents=True)
@@ -875,7 +769,6 @@ class TestSkillVersionTableConsistency(unittest.TestCase):
             self.assertEqual(csc.ERRORS, [])
 
     def test_conflicting_external_source_cannot_hide_core_workflow(self) -> None:
-        """Ambiguous ownership fails and retains the core path for version linting."""
         with TemporaryDirectory() as tmp:
             root = Path(tmp) / "package" / "ars"
             root.mkdir(parents=True)
@@ -914,7 +807,6 @@ class TestSkillVersionTableConsistency(unittest.TestCase):
             self.assertIn("other-source[1]", csc.ERRORS[0])
 
     def test_all_four_aligned_passes(self) -> None:
-        """All four SKILL.md with frontmatter matching their table → no errors."""
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
             csc.ROOT = root
@@ -927,9 +819,6 @@ class TestSkillVersionTableConsistency(unittest.TestCase):
             )
 
     def test_table_date_drift_in_non_reviewer_skill_fails(self) -> None:
-        """The exact #377 root cause: a SKILL whose frontmatter date is bumped but whose table
-        date is left stale must fail — and crucially for a skill OTHER than reviewer (which is
-        the only one the pre-#377 check covered)."""
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
             csc.ROOT = root
@@ -948,8 +837,6 @@ class TestSkillVersionTableConsistency(unittest.TestCase):
             )
 
     def test_table_version_drift_fails(self) -> None:
-        """A version (not date) drift between frontmatter and table also fails — for a third
-        skill (deep-research) to prove the check is not reviewer-specific."""
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
             csc.ROOT = root
@@ -968,8 +855,6 @@ class TestSkillVersionTableConsistency(unittest.TestCase):
             )
 
     def test_missing_table_rows_fails(self) -> None:
-        """A SKILL.md that loses its Version-Info table rows must surface rather than silently
-        pass on an empty match."""
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
             csc.ROOT = root
@@ -988,9 +873,6 @@ class TestSkillVersionTableConsistency(unittest.TestCase):
             )
 
 
-# Minimal CHANGELOG whose latest entry date is the parameter; the suite-date-sanity check
-# compares academic-pipeline/SKILL.md last_updated against this. Two prior entries so the
-# "latest" selection (first `## [X.Y.Z]` after [Unreleased]) is exercised, not just sole-entry.
 CHANGELOG_TEMPLATE = """\
 # Changelog
 
@@ -1007,8 +889,6 @@ CHANGELOG_TEMPLATE = """\
 def _write_date_sanity_fixtures(
     root: Path, *, changelog_date: str, pipeline_date: str, changelog_ver: str = "3.12.0"
 ) -> None:
-    """Write a CHANGELOG with a known latest-entry date + four SKILL.md where only
-    academic-pipeline's last_updated is the variable under test."""
     (root / "CHANGELOG.md").write_text(
         CHANGELOG_TEMPLATE.format(latest_ver=changelog_ver, latest_date=changelog_date),
         encoding="utf-8",
@@ -1022,8 +902,6 @@ def _write_date_sanity_fixtures(
 
 
 class TestSuiteSkillDateSanity(unittest.TestCase):
-    """#377(b): academic-pipeline/SKILL.md last_updated must be >= the latest CHANGELOG entry
-    date. The other three SKILL.md version independently and are NOT date-policed here."""
 
     def setUp(self) -> None:
         self._orig_root = csc.ROOT
@@ -1036,7 +914,6 @@ class TestSuiteSkillDateSanity(unittest.TestCase):
         csc.ERRORS.extend(self._orig_errors)
 
     def test_pipeline_date_equal_to_changelog_passes(self) -> None:
-        """last_updated == latest CHANGELOG date → fine (the normal aligned-release case)."""
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
             csc.ROOT = root
@@ -1051,8 +928,6 @@ class TestSuiteSkillDateSanity(unittest.TestCase):
             )
 
     def test_pipeline_date_after_changelog_passes(self) -> None:
-        """last_updated strictly AFTER the latest CHANGELOG date is allowed — a post-release
-        doc touch legitimately advances the date past the release entry."""
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
             csc.ROOT = root
@@ -1067,8 +942,6 @@ class TestSuiteSkillDateSanity(unittest.TestCase):
             )
 
     def test_pipeline_date_before_changelog_fails(self) -> None:
-        """The exact v3.12.0 drift: suite version bumped, last_updated left at the prior release
-        date (earlier than the latest CHANGELOG entry) → must fail."""
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
             csc.ROOT = root
@@ -1089,16 +962,6 @@ class TestSuiteSkillDateSanity(unittest.TestCase):
             )
 
     def test_date_check_is_bound_to_suite_path_only(self) -> None:
-        """Out-of-scope guard (#377): the date check polices ONLY `_SUITE_SKILL_PATH`. To prove
-        this is genuine scoping and not a vacuous pass, the test demonstrates that the SAME early
-        date is ignored when carried by an independent skill but flagged when carried by whatever
-        path `_SUITE_SKILL_PATH` names — i.e. repointing the constant repoints the policing.
-
-        Fixture: pipeline date is current (2026-06-08, == CHANGELOG); academic-paper carries an
-        early date (2026-06-01 < CHANGELOG). With the real constant the early academic-paper date
-        is NOT flagged; after repointing the constant AT academic-paper, that exact same early
-        date IS flagged. If the check ever fanned out across all four skills, the first assertion
-        would already fail."""
         orig_suite_path = csc._SUITE_SKILL_PATH
         try:
             with TemporaryDirectory() as tmp:
@@ -1107,16 +970,13 @@ class TestSuiteSkillDateSanity(unittest.TestCase):
                 _write_date_sanity_fixtures(
                     root, changelog_date="2026-06-08", pipeline_date="2026-06-08"
                 )
-                # academic-paper keeps its default early date (2026-06-01) from _write_skill_fixtures.
 
-                # Real constant → only pipeline policed; academic-paper's early date is ignored.
                 csc.check_suite_skill_date_sanity()
                 self.assertEqual(
                     csc.ERRORS, [],
                     msg=f"independent-skill early date must not be policed, got: {csc.ERRORS!r}",
                 )
 
-                # Repoint the constant at academic-paper → its early date is now the policed one.
                 csc.ERRORS.clear()
                 csc._SUITE_SKILL_PATH = "academic-paper/SKILL.md"
                 csc.check_suite_skill_date_sanity()
@@ -1131,16 +991,12 @@ class TestSuiteSkillDateSanity(unittest.TestCase):
             csc._SUITE_SKILL_PATH = orig_suite_path
 
     def test_malformed_suite_skill_does_not_double_report(self) -> None:
-        """When the suite SKILL.md is unparseable, check_skill_version_blocks() already records the
-        error; check_suite_skill_date_sanity() must NOT re-report the same root cause from its own
-        re-parse. Drives both checks in order (as main() does) and asserts a single pipeline error."""
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
             csc.ROOT = root
             _write_date_sanity_fixtures(
                 root, changelog_date="2026-06-08", pipeline_date="2026-06-08"
             )
-            # Strip the suite SKILL's Version-Info table rows so it fails to parse.
             pipeline_skill = root / "academic-pipeline" / "SKILL.md"
             text = pipeline_skill.read_text(encoding="utf-8")
             pipeline_skill.write_text(
@@ -1161,10 +1017,6 @@ class TestSuiteSkillDateSanity(unittest.TestCase):
 
 
 class RebuttalAuditGuardTest(unittest.TestCase):
-    """check_rebuttal_audit_guard() must enforce the integrity-boundary language
-    in the academic-paper Rebuttal-Audit Mode section. Mutation tests prove the
-    guard actually fails when the suppression language is dropped — otherwise the
-    check would be a vacuous pass that lets the false-certification risk back in."""
 
     _GOOD = (
         "## Rebuttal-Audit Mode\n\n"

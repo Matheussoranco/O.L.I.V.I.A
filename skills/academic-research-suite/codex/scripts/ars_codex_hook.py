@@ -1,9 +1,4 @@
 #!/usr/bin/env python3
-"""Safe Codex hook wrapper for ARS.
-
-The wrapper is read-only by design. It prints adapter metadata and does not
-inspect environment variables, network, shell history, or user files.
-"""
 
 from __future__ import annotations
 

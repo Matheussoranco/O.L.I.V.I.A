@@ -1,46 +1,4 @@
 #!/usr/bin/env python3
-"""verify_submission_package CLI — deterministic submission-package verifier
-(#394; slices 1-2 shipped: Family C reference integrity + Family B venue
-limits).
-
-    python scripts/verify_submission_package.py <package_dir> \
-        [--passport passport.yaml] [--join-map map.yaml] \
-        [--venue-profile profile.yaml] [--report-out path]
-
-Reads the files in an output package and runs the Family C two-way reference
-integrity check (in-text citation keys <-> reference-list entries) plus the
-Family B venue-limits checks (B1-B5, against a scholar-declared venue profile —
-without one they report NOT-CHECKED, never a guess from the journal name),
-writing `submission_verification_report.json` (validating against
-shared/contracts/submission/submission_verification_report.schema.json) plus a
-human-readable summary to stdout.
-
-Design contract (spec docs/design/2026-06-10-394-submission-package-verifier-spec.md):
-
-- Detection is unconditional; terminality is the policy evaluator's job. This
-  script NEVER reads `terminal_policies` (§5.3) — `policy_slug` is emitted null.
-- The joined marker path is deterministic; it needs a real prose-reference join
-  (§3.3): the run's `citation_verification_summary[]` (via --passport), an
-  explicit scholar-supplied join map (--join-map), or a package `.bib` whose
-  keys map to slugs by the documented identity relation (draft_writer_agent.md:
-  the slug IS the corpus `citation_key`). Markers with NO join source report
-  `not_checked(missing prose-reference join)` — never a guessed comparison,
-  and a slug an explicit join source does not cover is reported as unjoined,
-  never identity-guessed.
-- Fallback extraction (`\\cite{}` for LaTeX, author-year regex for Markdown
-  text) is heuristic-classed: advisory-only, `strict_eligible: false`, header
-  `extraction_path: best_effort` (§3.3).
-- Every check reports pass | fail | warn | not_checked; `not_checked` is
-  surfaced in the header count, never folded into pass (§1.4).
-- `package_fingerprint` reuses the audit-snapshot manifest convention
-  (scripts/audit_snapshot.py; spec §10 open item 3, adjudicated at slice 1):
-  `<relative-path>:<sha256>` lines, byte-sorted, trailing newline, fingerprint
-  = SHA-256 of the manifest text. The report file itself is excluded.
-
-Exit codes: 0 = no fail (warns allowed) and everything checked; 1 = >=1 fail;
-2 = usage/IO error; 3 = no fail but >=1 not_checked ("passed what was
-checkable", §8).
-"""
 from __future__ import annotations
 
 import argparse
@@ -61,105 +19,62 @@ except ImportError:  # pragma: no cover - dual-path import
 
 try:
     import pypdf
-except ImportError:  # the A1 PDF scan reports NOT-CHECKED without it (§1.4)
+except ImportError:
     pypdf = None
 
 try:
-    # Hardened XML parsing (XML-bomb/XXE protection) when available; the
-    # stdlib fallback does not fetch external entities but is exposed to
-    # entity-expansion DoS — acceptable only because the input is the
-    # scholar's own package, and requirements-dev installs the hardened path.
     from defusedxml.ElementTree import fromstring as _xml_fromstring
     from defusedxml.common import DefusedXmlException as _DefusedXmlException
 except ImportError:
     _xml_fromstring = ET.fromstring
 
     class _DefusedXmlException(Exception):
-        """Placeholder when defusedxml is absent — never raised."""
+        pass
 
 
-# A hardened-parser rejection (entity/DOCTYPE tricks) is an unreadable
-# artifact, reported as NOT-CHECKED — it must not crash the scan.
 _XML_READ_ERRORS = (zipfile.BadZipFile, ET.ParseError, OSError, KeyError,
                     ValueError, _DefusedXmlException)
 
-# Zip-bomb guards for the raw DOCX part reads (read-only scan, no extraction
-# — path traversal is not exposed, memory is).
 _MAX_XML_PART_BYTES = 50 * 1024 * 1024
 _MAX_ZIP_ENTRIES = 10_000
 
 REPORT_BASENAME = "submission_verification_report.json"
 
-# Files scanned for in-text citations. provenance_summary.md is an advisory
-# carrier that legitimately repeats ref_slugs / citation_keys (#333) — scanning
-# it would manufacture false in-text hits.
 _MANUSCRIPT_SUFFIXES = {".md", ".tex", ".txt"}
 _SCAN_EXCLUDED_NAMES = {"provenance_summary.md", REPORT_BASENAME}
 
-# Files excluded from the package fingerprint (slice 4). Same two names as
-# _SCAN_EXCLUDED_NAMES today, but DELIBERATELY a separate constant — the two
-# sets answer different questions (scan: "is this manuscript prose?";
-# fingerprint: "can this file change without invalidating the report?") and a
-# future entry in one does not automatically belong in the other. The report
-# cannot fingerprint its own bytes; provenance_summary.md is appended to by
-# the formatter AFTER the report is stamped (the advisories section), so
-# fingerprinting it would self-stale every evaluated report.
 _FINGERPRINT_EXCLUDED_NAMES = frozenset({REPORT_BASENAME,
                                          "provenance_summary.md"})
 
-# v3.7.1+ marker grammar with the canonical slug charset (the lint-side
-# REF_PATTERN in check_v3_7_3_three_layer_citation.py). The suffix handling is
-# deliberately broader than REF_PATTERN's `[^-]*?` status group: a finalized
-# package carries `LOW-WARN` / `CONTAMINATED-*` suffix tokens (formatter
-# pass-through allowlist) that REF_PATTERN does not match, and missing those
-# markers here would fabricate orphans. Anchor markers (`<!--anchor:...-->`)
-# are a different grammar and never match.
 _REF_MARKER_RE = re.compile(r"<!--ref:([A-Za-z][A-Za-z0-9_:-]*)(?:\s[^>]*)?-->")
 
-# BibTeX entry heads after an `^@` split: `article{key,`. @comment/@preamble/
-# @string carry no citation key and are excluded.
 _BIB_ENTRY_HEAD_RE = re.compile(
     r"(?!comment|preamble|string)[A-Za-z]+\s*\{\s*([^,\s}]+)\s*,",
     re.IGNORECASE,
 )
 
-_LOCATION_CAP = 5  # findings listed per check detail before truncation
+_LOCATION_CAP = 5
 
-# Check registry mirroring the spec §3 family tables: id -> (family,
-# fail_capable, fixed_signal_class). strict_eligible = fail_capable AND
-# deterministic signal (§3.1 separate axes; a warn-only check is never
-# policy-promotable, §5.3). fixed_signal_class None = path-dependent (Family
-# C: deterministic on the joined marker path, heuristic on the fallback); a
-# non-None class is bound HERE and wins over the call site, so a
-# structurally-heuristic check (slice 3's A5/A6) is excluded from strict by
-# CLASS, never "defaulted out of it" (§3.1) — a forgotten kwarg cannot
-# fail open. build_report enforces the roster: a runner that silently omits
-# a registered check cannot emit a report (the §1.4/#349 fail-open guard).
 _CHECK_REGISTRY = {
-    "A1": ("blind_review_residue", True, "deterministic"),  # PDF metadata authors
-    "A2": ("blind_review_residue", True, "deterministic"),  # DOCX metadata authors
-    "A3": ("blind_review_residue", True, "deterministic"),  # DOCX revision/comment authors
-    "A4": ("blind_review_residue", True, "deterministic"),  # acknowledgments in blind variant (strict only by profile declaration, §3.1)
-    "A5": ("blind_review_residue", True, "heuristic"),      # self-citation phrasing
-    "A6": ("blind_review_residue", True, "heuristic"),      # filename leakage
-    "A7": ("blind_review_residue", True, "deterministic"),  # blind variant missing under declared double-blind
-    "B1": ("venue_limits", True, "deterministic"),   # manuscript word count
-    "B2": ("venue_limits", True, "deterministic"),   # abstract word count
-    "B3": ("venue_limits", True, "deterministic"),   # keyword count range
-    "B4": ("venue_limits", True, "deterministic"),   # required sections
-    "B5": ("venue_limits", True, "deterministic"),   # reference count ceiling
+    "A1": ("blind_review_residue", True, "deterministic"),
+    "A2": ("blind_review_residue", True, "deterministic"),
+    "A3": ("blind_review_residue", True, "deterministic"),
+    "A4": ("blind_review_residue", True, "deterministic"),
+    "A5": ("blind_review_residue", True, "heuristic"),
+    "A6": ("blind_review_residue", True, "heuristic"),
+    "A7": ("blind_review_residue", True, "deterministic"),
+    "B1": ("venue_limits", True, "deterministic"),
+    "B2": ("venue_limits", True, "deterministic"),
+    "B3": ("venue_limits", True, "deterministic"),
+    "B4": ("venue_limits", True, "deterministic"),
+    "B5": ("venue_limits", True, "deterministic"),
     "C1": ("reference_integrity", True, None),
     "C2": ("reference_integrity", False, None),
 }
 
-# --- Fallback (best-effort) extraction grammar (§3.3, heuristic-classed) -----
 
-# \cite / \citep / \citet / \citealp / starred forms, up to two optional args.
 _LATEX_CITE_RE = re.compile(r"\\cite[a-zA-Z]*\*?(?:\[[^\]]*\]){0,2}\{([^}]*)\}")
 
-# Reference-list section titles — the single source for BOTH the fallback
-# prose-scan boundary (Family C) and the B1 body_only word-count scope; one
-# list so the two checks can never disagree about where the references start.
 _REFS_TITLES = ("references", "bibliography", "參考文獻")
 _REFS_HEADING_RE = re.compile(
     r"^#{0,6}\s*(?:" + "|".join(_REFS_TITLES) + r")\s*$",
@@ -167,14 +82,9 @@ _REFS_HEADING_RE = re.compile(
 )
 
 _NAME = r"[A-Z][\w'’-]+"
-# Narrative: `Smith (2024)`, `Smith et al. (2024)`, `Smith and Chen (2024)`,
-# with an optional page-locator tail: `Smith (2024, p. 12)`.
 _NARRATIVE_CITE_RE = re.compile(
     r"(" + _NAME + r")(?:\s+et al\.?|\s+(?:and|&)\s+" + _NAME + r")?"
     r"\s+\((\d{4})[a-z]?(?:\s*,\s*pp?\.?[^)]*)?\)")
-# Parenthetical group content is split on `;` and each segment matched:
-# `(Smith, 2024)`, `(Chen & Lee, 2023)`, `(Smith et al., 2024a)`,
-# `(Chen & Lee, 2023, pp. 45–67)`.
 _PAREN_GROUP_RE = re.compile(r"\(([^()]+)\)")
 _PAREN_SEGMENT_RE = re.compile(
     r"^\s*(" + _NAME + r")[^\d]*?(\d{4})[a-z]?(?:\s*,\s*pp?\.?[^;]*)?\s*$")
@@ -182,17 +92,6 @@ _PAREN_SEGMENT_RE = re.compile(
 
 def compute_package_fingerprint(package_dir: Path,
                                 report_relpath: Optional[str] = None) -> str:
-    """Audit-snapshot manifest convention over the package files (§10 item 3):
-    one `<package-relative-path>:<sha256>` line per file, LC_ALL=C byte-sorted,
-    trailing newline; fingerprint = SHA-256 of the manifest text. The report
-    file is excluded — the report cannot fingerprint its own bytes — including
-    a custom --report-out path inside the package (report_relpath, as a
-    package-relative posix path), or reruns would self-reference.
-    provenance_summary.md is excluded too (slice 4): it is the pipeline's own
-    advisory carrier — the formatter appends the Submission Package Advisories
-    section AFTER the report is stamped, which would otherwise immediately
-    stale the very report whose findings it carries. The freshness guard's
-    threat model is manuscript/package drift, not the advisory carrier."""
     excluded = _FINGERPRINT_EXCLUDED_NAMES | {report_relpath}
     lines = []
     for path in package_dir.rglob("*"):
@@ -202,7 +101,7 @@ def compute_package_fingerprint(package_dir: Path,
         if rel in excluded:
             continue
         lines.append(f"{rel}:{sha256_hex(path.read_bytes())}")
-    lines.sort()  # byte sort over the composed line, matching audit_snapshot
+    lines.sort()
     manifest_text = "\n".join(lines) + "\n"
     return sha256_hex(manifest_text.encode("utf-8"))
 
@@ -210,12 +109,6 @@ def compute_package_fingerprint(package_dir: Path,
 def compute_inputs_fingerprint(venue_profile_path: Optional[str],
                                join_map_path: Optional[str],
                                passport_path: Optional[str]) -> str:
-    """SHA-256 over the external-inputs manifest (gate-2 review P1): one
-    `<name>:<sha256-of-file-bytes|absent>` line per input, sorted by name,
-    trailing newline. Family B/C verdicts depend on these inputs, so the
-    freshness guard must see them — the package fingerprint alone cannot
-    (the inputs live outside the package). An absent input hashes as the
-    literal token `absent`, so declared→absent is a visible change."""
     lines = []
     for name, raw in (("join_map", join_map_path),
                       ("passport", passport_path),
@@ -228,7 +121,6 @@ def compute_inputs_fingerprint(venue_profile_path: Optional[str],
 
 def _collect_package_texts(package_dir: Path
                            ) -> tuple[dict[str, str], dict[str, str]]:
-    """One walk, one read per file: ({manuscript rel: text}, {bib rel: text})."""
     manuscripts: dict[str, str] = {}
     bibs: dict[str, str] = {}
     for path in sorted(package_dir.rglob("*")):
@@ -244,7 +136,6 @@ def _collect_package_texts(package_dir: Path
 
 
 def extract_ref_markers(manuscripts: dict[str, str]) -> dict[str, str]:
-    """{slug: first-seen package-relative location} from <!--ref:slug--> markers."""
     found: dict[str, str] = {}
     for rel in sorted(manuscripts):
         for m in _REF_MARKER_RE.finditer(manuscripts[rel]):
@@ -253,9 +144,6 @@ def extract_ref_markers(manuscripts: dict[str, str]) -> dict[str, str]:
 
 
 def _iter_bib_entries(bibs: dict[str, str]) -> Iterator[tuple[str, str]]:
-    """Yield (citation_key, raw entry body) per BibTeX entry across the
-    package's .bib files — the single entry-head grammar both the key set and
-    the author-year metadata derive from, so they cannot drift."""
     for rel in sorted(bibs):
         for chunk in re.split(r"(?m)^\s*@", bibs[rel])[1:]:
             head = _BIB_ENTRY_HEAD_RE.match(chunk)
@@ -268,9 +156,6 @@ def parse_bib_keys(bibs: dict[str, str]) -> set[str]:
 
 
 def _parse_bib_metadata(bibs: dict[str, str]) -> dict[tuple, set]:
-    """{(first-author-surname-lower, year): {citation_key, ...}} from package
-    .bib entries, for author-year fallback matching. Best-effort field parsing
-    — the whole fallback path is heuristic-classed anyway (§3.3)."""
     metadata: dict[tuple, set] = {}
     for key, body in _iter_bib_entries(bibs):
         author = re.search(r"author\s*=\s*[{\"]([^}\"]+)", body, re.IGNORECASE)
@@ -313,11 +198,6 @@ def _strip_reference_section(text: str) -> str:
 def _extract_fallback(manuscripts: dict[str, str],
                       metadata: dict[tuple, set]
                       ) -> tuple[dict[str, str], dict[str, str]]:
-    """Best-effort in-text extraction (§3.3 fallback path): \\cite{} keys from
-    .tex, author-year hits from .md/.txt matched against reference metadata.
-    Returns (in_text {citation_key: location}, unresolved {display token:
-    location}) — unresolved hits stay out of the citation-key namespace so a
-    key that textually equals the token never silently merges."""
     in_text: dict[str, str] = {}
     unresolved: dict[str, str] = {}
     for rel in sorted(manuscripts):
@@ -353,12 +233,9 @@ def _check(check_id: str, status: str, detail: str, *,
            strict_eligible: Optional[bool] = None) -> dict[str, Any]:
     family, fail_capable, fixed_class = _CHECK_REGISTRY[check_id]
     if fixed_class is not None:
-        signal_class = fixed_class  # registry-bound class wins (§3.1)
+        signal_class = fixed_class
     eligible = fail_capable and signal_class == "deterministic"
     if strict_eligible is not None:
-        # Downward-only override: a call site can RESTRICT eligibility (A4 is
-        # advisory unless the venue profile declares acknowledgments must be
-        # removed, §3.1) but can never promote past the class rule above.
         eligible = eligible and strict_eligible
     return {
         "id": check_id,
@@ -394,13 +271,6 @@ def _compare_sets(in_text: dict[str, str], reference_keys: set[str],
                   unjoined_label: str = ("with no join entry in the supplied "
                                          "join source")
                   ) -> list[dict[str, Any]]:
-    """Two-way set check (§3.3): orphan in-text citation = fail (C1); uncited
-    reference entry = warn (C2 — some venues allow further-reading entries).
-    `unjoined` carries in-text hits that cannot be placed in the citation-key
-    namespace (marker slugs the join source does not cover; fallback hits with
-    no metadata match): they are a C1 fail in their own right — NEVER compared
-    via an identity guess (§3.3), which would silently pass a slug that
-    coincidentally equals a citation_key."""
     unjoined = unjoined or {}
     orphans = {k for k in in_text if k not in reference_keys}
     uncited = reference_keys - set(in_text)
@@ -450,9 +320,6 @@ def _load_yaml(path: Path) -> dict[str, Any]:
 
 
 def _join_from_passport(passport: dict[str, Any]) -> dict[str, str]:
-    """{ref_slug: citation_key} from the passport's
-    citation_verification_summary[] rows (the per-citation prose join the
-    Stage 4->5 run already established, §3.3)."""
     join: dict[str, str] = {}
     for row in passport.get("citation_verification_summary") or []:
         slug = row.get("ref_slug")
@@ -480,9 +347,6 @@ _NO_MANUSCRIPT_REASON = (
 def _reference_list(bib_keys: set[str],
                     passport: Optional[dict[str, Any]]
                     ) -> tuple[set[str], str]:
-    """The machine-readable reference list both Family C and B5 compare
-    against: package .bib keys, or the passport's declared
-    literature_corpus[] keys. Empty set + empty label = no source."""
     if bib_keys:
         return bib_keys, "the package .bib reference list"
     corpus_keys = _corpus_keys(passport) if passport else set()
@@ -497,8 +361,6 @@ def run_family_c(manuscripts: dict[str, str], bibs: dict[str, str],
                  passport: Optional[dict[str, Any]] = None,
                  join_map: Optional[dict[str, str]] = None
                  ) -> tuple[list[dict[str, Any]], str]:
-    """Run Family C over the collected package texts.
-    Returns (checks, extraction_path)."""
     if not manuscripts:
         return _not_checked_pair(_NO_MANUSCRIPT_REASON), "none"
 
@@ -509,17 +371,11 @@ def run_family_c(manuscripts: dict[str, str], bibs: dict[str, str],
         return _not_checked_pair(_NO_REFERENCE_LIST_REASON), "none"
 
     if markers:
-        # Joined marker path (deterministic). Join precedence: explicit
-        # scholar-supplied map > the run's citation_verification_summary[] >
-        # .bib identity relation.
         if join_map is not None:
             join: Optional[dict[str, str]] = dict(join_map)
         elif summary_join:
             join = summary_join
         elif bib_keys:
-            # Documented identity relation (draft_writer_agent.md: the slug IS
-            # the corpus citation_key): every marker slug joins to itself, so
-            # a slug that is not a .bib key is simply an orphan.
             join = None
         else:
             return _not_checked_pair(
@@ -527,13 +383,9 @@ def run_family_c(manuscripts: dict[str, str], bibs: dict[str, str],
                 "but no citation_verification_summary, --join-map, or package "
                 ".bib supplies the slug->citation_key join (§3.3 — never a "
                 "guessed comparison)"), "none"
-        if join is None:  # .bib identity relation
+        if join is None:
             in_text, unjoined = dict(markers), {}
         else:
-            # An explicit join source (summary / --join-map) must cover every
-            # cited slug; a slug it does not cover is reported as such — NEVER
-            # compared via an identity guess, which would silently pass a slug
-            # that coincidentally equals a citation_key (§3.3).
             in_text, unjoined = {}, {}
             for slug, loc in markers.items():
                 if slug in join:
@@ -545,8 +397,6 @@ def run_family_c(manuscripts: dict[str, str], bibs: dict[str, str],
             in_text_label="joined marker path",
             reference_label=reference_label, unjoined=unjoined), "joined_marker"
 
-    # Fallback path (§3.3): no markers — non-ARS or post-converted source.
-    # Format-aware best-effort extraction, heuristic-classed (advisory-only).
     metadata = _parse_bib_metadata(bibs)
     if passport:
         for k, v in _corpus_metadata(passport).items():
@@ -564,7 +414,7 @@ _FAMILY_B_IDS = tuple(
     cid for cid, (fam, _fc, _sc) in sorted(_CHECK_REGISTRY.items())
     if fam == "venue_limits")
 
-_WORD_COUNT_TOLERANCE = 1.02  # §3.2: ±2% before fail (format-conversion noise)
+_WORD_COUNT_TOLERANCE = 1.02
 
 _MD_HEADING_RE = re.compile(r"^(#{1,6})\s+(.+?)\s*#*\s*$", re.MULTILINE)
 _KEYWORDS_LINE_RE = re.compile(
@@ -581,12 +431,10 @@ _HTML_COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
 
 
 def _word_count(text: str) -> int:
-    """Canonical whitespace-split (shared/references/word_count_conventions.md)."""
     return len(text.split())
 
 
 def _md_sections(text: str) -> list[tuple[str, int, int]]:
-    """[(heading title, content start, content end)] per markdown section."""
     heads = list(_MD_HEADING_RE.finditer(text))
     return [(m.group(2).strip(),
              m.end(),
@@ -603,8 +451,6 @@ def _is_refs_title(title: str) -> bool:
 
 
 def _md_drop_sections(text: str, title_predicates) -> str:
-    """Remove every section (heading included) whose title matches any
-    predicate."""
     heads = list(_MD_HEADING_RE.finditer(text))
     keep, cursor = [], 0
     for i, m in enumerate(heads):
@@ -617,16 +463,12 @@ def _md_drop_sections(text: str, title_predicates) -> str:
 
 
 def _detex(text: str) -> str:
-    """Naive detex (§10 item 4, adjudicated at slice 2: naive detex +
-    whitespace-split, the method is DECLARED in the report and never promised
-    venue-exact): drop comments and \\commands, unwrap braces/brackets."""
     text = re.sub(r"(?<!\\)%.*", " ", text)
     text = re.sub(r"\\[a-zA-Z]+\*?", " ", text)
     return re.sub(r"[{}\[\]]", " ", text)
 
 
 def _countable_body(rel: str, text: str, scope: str) -> tuple[str, str]:
-    """(countable text, human description of what was counted) for B1."""
     if rel.lower().endswith(".tex"):
         if scope == "body_only":
             return (_detex(_TEX_BIBLIO_RE.sub(
@@ -645,8 +487,6 @@ def _countable_body(rel: str, text: str, scope: str) -> tuple[str, str]:
         return (_md_drop_sections(_KEYWORDS_LINE_RE.sub(" ", text),
                                   (_is_abstract_title,)),
                 "abstract + keywords line excluded")
-    # `all` counts everything the author wrote — only the ARS tool markers
-    # (HTML comments) are stripped, and that is declared.
     return text, "everything counted (tool markers stripped)"
 
 
@@ -681,13 +521,6 @@ _NON_MANUSCRIPT_PREFIXES = (
 
 def _primary_manuscript(manuscripts: dict[str, str]
                         ) -> tuple[Optional[str], Optional[str], Optional[str]]:
-    """(rel, text, blocked_reason) — the manuscript the limits are checked
-    against; rel/text are None iff blocked_reason says why. Canonical
-    filenames (paper/manuscript/main) win; known package-document names
-    (cover letters, response letters, READMEs) are excluded; with several
-    remaining non-canonical candidates the verifier reports ambiguity instead
-    of silently picking the wordiest (it could be an appendix or a response
-    letter). Which file was counted is declared in every detail string."""
     if not manuscripts:
         return None, None, _NO_MANUSCRIPT_REASON
     candidates = {
@@ -721,10 +554,6 @@ def run_family_b(manuscripts: dict[str, str],
                  reference_keys: set[str], reference_label: str,
                  profile: Optional[dict[str, Any]]
                  ) -> list[dict[str, Any]]:
-    """Family B: venue-declared limits vs actuals (§3.2). Without a profile,
-    every check is NOT-CHECKED — limits are never guessed from the journal
-    name (R-L3-2-D mirror). A partially-declared profile runs the checks it
-    can and NOT-CHECKEDs the rest (§4)."""
     if profile is None:
         return [_check(i, "not_checked",
                        "no venue profile declared — limits are never guessed "
@@ -738,7 +567,6 @@ def run_family_b(manuscripts: dict[str, str],
         return _check(check_id, "not_checked",
                       f"{field} not declared in venue profile")
 
-    # B1 — manuscript word count vs word_limit (±2%, §3.2)
     word_limit = profile.get("word_limit")
     if word_limit is None:
         checks.append(not_declared("B1", "word_limit"))
@@ -755,7 +583,6 @@ def run_family_b(manuscripts: dict[str, str],
             f"shared/references/word_count_conventions.md)",
             location=rel, tolerance=_WORD_COUNT_TOLERANCE))
 
-    # B2 — abstract word count vs abstract_word_limit (±2%)
     abstract_limit = profile.get("abstract_word_limit")
     if abstract_limit is None:
         checks.append(not_declared("B2", "abstract_word_limit"))
@@ -773,7 +600,6 @@ def run_family_b(manuscripts: dict[str, str],
                 f"abstract word count of {rel} (whitespace-split)",
                 location=rel, tolerance=_WORD_COUNT_TOLERANCE))
 
-    # B3 — keyword count vs keyword_range (exact)
     keyword_range = profile.get("keyword_range")
     if keyword_range is None:
         checks.append(not_declared("B3", "keyword_range"))
@@ -793,7 +619,6 @@ def run_family_b(manuscripts: dict[str, str],
                 f"keyword count of {rel}: {len(keywords)} vs declared range "
                 f"{lo}–{hi}", location=rel))
 
-    # B4 — required sections present (set comparison)
     required = profile.get("required_sections")
     if required is None:
         checks.append(not_declared("B4", "required_sections"))
@@ -814,7 +639,6 @@ def run_family_b(manuscripts: dict[str, str],
                 f"all {len(required)} required section(s) present in {rel}",
                 location=rel))
 
-    # B5 — reference count vs reference_limit (exact)
     reference_limit = profile.get("reference_limit")
     if reference_limit is None:
         checks.append(not_declared("B5", "reference_limit"))
@@ -835,9 +659,6 @@ _profile_schema_cache: Optional[dict[str, Any]] = None
 
 
 def _profile_schema() -> dict[str, Any]:
-    """The formal venue-profile contract, loaded once. The validator derives
-    its allowed-field set and enums FROM the schema file so the contract has
-    one source of truth (a schema edit cannot silently desync the CLI gate)."""
     global _profile_schema_cache
     if _profile_schema_cache is None:
         _profile_schema_cache = json.loads(
@@ -851,16 +672,10 @@ def _schema_enum(field: str) -> tuple:
 
 
 def _is_int(v: Any) -> bool:
-    """A real integer — bool is an int subclass and must not pass as one."""
     return isinstance(v, int) and not isinstance(v, bool)
 
 
 def _validate_venue_profile(raw: dict[str, Any]) -> dict[str, Any]:
-    """Shape validation for a --venue-profile file. The allowed-field set and
-    enums are derived from the formal contract
-    (shared/contracts/submission/venue_profile.schema.json,
-    additionalProperties false included) so a malformed or typoed profile is a
-    usage error, never a silently-skewed or silently-skipped comparison."""
     allowed = set(_profile_schema()["properties"])
     unknown = set(raw) - allowed
     if unknown:
@@ -914,26 +729,16 @@ def _validate_venue_profile(raw: dict[str, Any]) -> dict[str, Any]:
     return raw
 
 
-# --- Family A: blind-review residue (§3.1) -----------------------------------
 
 _FAMILY_A_IDS = tuple(
     cid for cid, (fam, _fc, _sc) in sorted(_CHECK_REGISTRY.items())
     if fam == "blind_review_residue")
-_SCAN_A_IDS = ("A1", "A2", "A3", "A4", "A5", "A6")  # the variant-scanning subset
+_SCAN_A_IDS = ("A1", "A2", "A3", "A4", "A5", "A6")
 
-# Filename convention for the anonymized (blind-review) variant: a stem token
-# match, so `paper_anonymized.docx` / `manuscript-blind.pdf` classify but
-# `canonical.md` does not.
 _BLIND_STEM_TOKENS = frozenset(
     {"anonymized", "anonymised", "anonymous", "anon", "blind", "blinded"})
-# Only manuscript-class artifacts count as "the blind variant" — a
-# blind-named ancillary file (blind_survey.csv) is not a blind manuscript
-# and must not satisfy A7 under a declared double-blind venue.
 _VARIANT_SUFFIXES = (".md", ".tex", ".txt", ".docx", ".pdf")
 
-# A5 self-citation phrasing (§3.1 — heuristic by class). zh-TW list curated
-# by the maintainer (#394 follow-up, 2026-06-10). 本文作者先前 is anchored on
-# the 本文 prefix because bare 作者先前 matches 該作者先前 (a third party).
 _SELF_CITATION_PHRASES = (
     "our previous work", "our earlier study", "our prior work",
     "we previously showed", "we have previously", "in our previous",
@@ -952,11 +757,6 @@ def _is_anonymized_name(rel: str) -> bool:
 
 
 def _a4_strict(profile: Optional[dict[str, Any]]) -> bool:
-    """A4 is strict-eligible ONLY when the venue profile explicitly declares
-    acknowledgments must be removed from the blind version (§3.1 load-bearing
-    — the deterministic signal stays advisory otherwise because the
-    de-anonymization judgment is the scholar's). Single definition so EVERY
-    A4 emission path (pass/fail/not_checked/not_applicable) agrees."""
     return bool(profile) and (
         profile.get("acknowledgments_forbidden_in_blind") is True)
 
@@ -971,9 +771,6 @@ def _package_files(package_dir: Path) -> list[str]:
 def _blanket_family_a(ids, status: str, reason: str,
                       profile: Optional[dict[str, Any]]
                       ) -> list[dict[str, Any]]:
-    """One emitter for every whole-family blanket path (untriggered
-    not_applicable / no-variant not_checked), so A4's profile-conditional
-    eligibility cannot diverge between them."""
     return [_check(i, status, reason,
                    strict_eligible=_a4_strict(profile) if i == "A4" else None)
             for i in ids]
@@ -982,10 +779,6 @@ def _blanket_family_a(ids, status: str, reason: str,
 def run_family_a(package_dir: Path, manuscripts: dict[str, str],
                  profile: Optional[dict[str, Any]]
                  ) -> list[dict[str, Any]]:
-    """Family A: blind-review residue scan (§3.1). Trigger is
-    presence-or-declaration: an anonymized variant in the package, or a
-    declared double-blind venue. Untriggered = not_applicable (the package
-    has no blind submission set to protect)."""
     declared_double = bool(profile) and profile.get("blind_review") == "double"
     all_rels = _package_files(package_dir)
     anon_rels = [r for r in all_rels if _is_anonymized_name(r)]
@@ -1023,7 +816,6 @@ def _scan_blind_set(package_dir: Path, manuscripts: dict[str, str],
                     all_rels: list[str], anon_rels: list[str],
                     profile: Optional[dict[str, Any]]
                     ) -> list[dict[str, Any]]:
-    """A1-A6 over the blind submission set (the anonymized variants)."""
     checks: list[dict[str, Any]] = []
     pdf_rels = [r for r in anon_rels if r.lower().endswith(".pdf")]
     docx_rels = [r for r in anon_rels if r.lower().endswith(".docx")]
@@ -1038,9 +830,6 @@ def _scan_blind_set(package_dir: Path, manuscripts: dict[str, str],
 
 def _residue_verdict(check_id: str, findings: "list[tuple[str, str]]",
                      unreadable: list[str], what: str) -> dict[str, Any]:
-    """fail on any (rel, message) finding; otherwise not_checked if any
-    artifact was unreadable (incompleteness is never folded into pass, §1.4);
-    else pass."""
     if findings:
         listed = "; ".join(f"{rel}: {msg}"
                            for rel, msg in findings[:_LOCATION_CAP])
@@ -1056,7 +845,6 @@ def _residue_verdict(check_id: str, findings: "list[tuple[str, str]]",
 
 def _pdf_metadata_checks(package_dir: Path,
                          pdf_rels: list[str]) -> list[dict[str, Any]]:
-    """A1: PDF info dict /Author + XMP dc:creator non-empty (§3.1)."""
     if not pdf_rels:
         return [_check("A1", "not_applicable",
                        "no PDF in the blind submission set")]
@@ -1076,9 +864,6 @@ def _pdf_metadata_checks(package_dir: Path,
                 creators = [c for c in (xmp.dc_creator or []) if str(c).strip()
                             ] if xmp else []
             except Exception:
-                # A malformed XMP stream means HALF of A1's signal could not
-                # be read — incompleteness, not a silent pass (§1.4). The
-                # info-dict half still contributes findings if present.
                 unreadable.append(f"{rel} (XMP stream)")
         except Exception:
             unreadable.append(rel)
@@ -1092,24 +877,17 @@ def _pdf_metadata_checks(package_dir: Path,
 
 
 def _pdf_info_author(reader) -> str:
-    """The PDF info-dict /Author — the one definition A1 and the A6 token
-    harvest share."""
     meta = reader.metadata
     return str(meta.get("/Author") or "").strip() if meta else ""
 
 
 def _read_zip_part(z: "zipfile.ZipFile", name: str) -> bytes:
-    """Bounded read of one zip part (the zip-bomb guard): the declared
-    uncompressed size must stay under _MAX_XML_PART_BYTES."""
     if z.getinfo(name).file_size > _MAX_XML_PART_BYTES:
         raise ValueError(f"zip part {name} over the size limit")
     return z.read(name)
 
 
 def _open_docx_guarded(path: Path) -> "zipfile.ZipFile":
-    """Open a .docx with the zip-bomb entry-count guard applied — the one
-    opening path for every DOCX reader (A2/A3 and the A6 token harvest), so
-    the guards cannot drift apart."""
     z = zipfile.ZipFile(path)
     if len(z.namelist()) > _MAX_ZIP_ENTRIES:
         z.close()
@@ -1118,8 +896,6 @@ def _open_docx_guarded(path: Path) -> "zipfile.ZipFile":
 
 
 def _docx_core_author_fields(z: "zipfile.ZipFile") -> "list[tuple[str, str]]":
-    """[(label, value)] for the non-empty author fields of docProps/core.xml
-    — the one extraction A2 and the A6 token harvest share."""
     if "docProps/core.xml" not in set(z.namelist()):
         return []
     root = _xml_fromstring(_read_zip_part(z, "docProps/core.xml"))
@@ -1132,12 +908,6 @@ def _docx_core_author_fields(z: "zipfile.ZipFile") -> "list[tuple[str, str]]":
     return fields
 
 
-# OOXML namespaces for the raw-structure DOCX scan. Read with stdlib
-# zipfile+ElementTree rather than python-docx: the parts we need
-# (docProps/core.xml, word/*.xml author attributes) are plain XML, and a
-# stdlib reader means the DOCX residue class has NO missing-parser
-# NOT-CHECKED hole at all (§1.3/§1.4; recorded as a spec §9 slice-3
-# refinement — pypdf remains the only new dependency).
 _NS_DC = "{http://purl.org/dc/elements/1.1/}"
 _NS_CP = ("{http://schemas.openxmlformats.org/package/2006/"
           "metadata/core-properties}")
@@ -1146,8 +916,6 @@ _NS_W = ("{http://schemas.openxmlformats.org/wordprocessingml/2006/main}")
 
 def _docx_residue_checks(package_dir: Path,
                          docx_rels: list[str]) -> list[dict[str, Any]]:
-    """A2: docProps/core.xml creator/lastModifiedBy non-empty. A3: w:ins /
-    w:del / w:comment author attributes in document parts (§3.1)."""
     if not docx_rels:
         return [_check("A2", "not_applicable",
                        "no DOCX in the blind submission set"),
@@ -1186,14 +954,9 @@ def _docx_residue_checks(package_dir: Path,
 def _text_residue_checks(manuscripts: dict[str, str], text_rels: list[str],
                          profile: Optional[dict[str, Any]]
                          ) -> list[dict[str, Any]]:
-    """A4 (acknowledgments section) + A5 (self-citation phrasing) over the
-    text-form anonymized variants."""
     checks: list[dict[str, Any]] = []
     a4_strict = _a4_strict(profile)
     if not text_rels:
-        # The blind variant exists but only in a form we cannot read headings
-        # from — the scan SHOULD run and cannot: not_checked honesty (§1.4),
-        # never a not_applicable masquerade.
         checks.append(_check(
             "A4", "not_checked",
             "acknowledgments scan requires a text-form (md/tex/txt) "
@@ -1249,10 +1012,6 @@ def _text_residue_checks(manuscripts: dict[str, str], text_rels: list[str],
 
 def _author_metadata_strings(package_dir: Path,
                              rels: list[str]) -> list[str]:
-    """Author strings from PDF /Author + DOCX core.xml creator/lastModifiedBy
-    of the given artifacts — the SAME extraction (and zip guards) as A1/A2,
-    consumed best-effort (A6 is heuristic by class, so unreadable artifacts
-    are simply skipped here)."""
     authors: list[str] = []
     for rel in rels:
         low = rel.lower()
@@ -1273,10 +1032,6 @@ def _author_metadata_strings(package_dir: Path,
 
 def _filename_leakage_check(package_dir: Path, all_rels: list[str],
                             anon_rels: list[str]) -> dict[str, Any]:
-    """A6 (§3.1): author-name tokens from the NON-anonymized variant's
-    metadata appearing in package filenames. Heuristic by class (coincidental
-    name tokens false-positive). The metadata-source originals themselves are
-    not scanned — their identified filenames are expected."""
     anon = set(anon_rels)
     original_rels = [r for r in all_rels
                      if r not in anon
@@ -1287,9 +1042,6 @@ def _filename_leakage_check(package_dir: Path, all_rels: list[str],
             "A6", "not_checked",
             "no author metadata available on the non-anonymized artifacts to "
             "derive name tokens from")
-    # NOTE: not `\w` — underscore is a word char, and `smith_appendix` must
-    # split into tokens. Token-to-token comparison under one delimiter model:
-    # `smith` flags `smith_appendix.csv` but never `blacksmith_notes.md`.
     def name_tokens(s: str) -> set:
         return {t for t in re.split(r"[^a-z0-9]+", s.lower()) if t}
 
@@ -1317,8 +1069,6 @@ def run_checks(package_dir: Path,
                join_map: Optional[dict[str, str]] = None,
                venue_profile: Optional[dict[str, Any]] = None
                ) -> tuple[list[dict[str, Any]], str]:
-    """Collect the package texts once and run every check family.
-    Returns (checks sorted by id, extraction_path)."""
     manuscripts, bibs = _collect_package_texts(package_dir)
     bib_keys = parse_bib_keys(bibs)
     reference_keys, reference_label = _reference_list(bib_keys, passport)
@@ -1334,11 +1084,6 @@ def run_checks(package_dir: Path,
 
 def _report_relpath(package_dir: Path,
                     report_path: Optional[Path]) -> Optional[str]:
-    """Package-relative posix path of the report file, or None when the
-    report lives outside the package (nothing extra to exclude from the
-    fingerprint). Single home for the resolve-relative logic so the
-    stamping side (build_report) and the freshness side (check_freshness)
-    can never drift apart on what they exclude."""
     if report_path is None:
         return None
     try:
@@ -1355,8 +1100,6 @@ def build_report(package_dir: Path, checks: list[dict[str, Any]],
                  inputs_fingerprint: Optional[str] = None) -> dict[str, Any]:
     emitted = {c["id"] for c in checks}
     if emitted != set(_CHECK_REGISTRY):
-        # Roster guard (§1.4/#349): a runner that silently omits a registered
-        # check would read as "covered"; fail loud instead.
         raise ValueError(
             f"check roster mismatch: emitted {sorted(emitted)}, "
             f"registered {sorted(_CHECK_REGISTRY)}")
@@ -1368,16 +1111,9 @@ def build_report(package_dir: Path, checks: list[dict[str, Any]],
                 1 for c in checks if c["status"] == "not_checked"),
             "package_fingerprint": compute_package_fingerprint(
                 package_dir, report_relpath),
-            # Gate-2 P1: external inputs (venue profile / passport / join
-            # map) shape Family B/C verdicts; the freshness guard compares
-            # this against the reusing invocation's inputs.
             "inputs_fingerprint": (inputs_fingerprint
                                    or compute_inputs_fingerprint(
                                        None, None, None)),
-            # §5.2/§5.3: the value handed down by the policy evaluator via
-            # --policy; None = standalone unevaluated run (the argparse
-            # default is None, never "advisory" — a null-stamped report can
-            # never satisfy pipeline freshness).
             "policy_slug": policy_slug,
         },
         "checks": checks,
@@ -1406,24 +1142,12 @@ def exit_code_for(report: dict[str, Any]) -> int:
     if "fail" in statuses:
         return 1
     if "not_checked" in statuses:
-        return 3  # "passed what was checkable" (§8) — distinct from a full pass
+        return 3
     return 0
 
 
 def evaluate_policy(report: dict[str, Any],
                     policy: Optional[str]) -> tuple[Optional[str], int]:
-    """Slice-4 policy evaluation (§5.2/§5.3, applied with an
-    already-resolved policy value — the orchestrator selects the policy,
-    this is its deterministic tooling). The advisory/strict divergence
-    lives HERE, not at the call site: any policy other than "strict"
-    (advisory or None/standalone) is byte-equivalent slice-3 behavior.
-
-    Returns (terminal_token_line | None, exit_code). Terminal signals are
-    the STDOUT TOKENS, never raw exit codes: exit 1 also covers nonterminal
-    heuristic fails (no token), so automation MUST key on the token. The
-    evaluator keys on STATUS (fail / not_checked) gated by strict_eligible;
-    not_applicable is neither, so an untriggered family can never compose
-    into a block or an incompleteness verdict (the slice-3 schema pin)."""
     if policy != "strict":
         return None, exit_code_for(report)
     strict_fails = sorted(
@@ -1439,8 +1163,6 @@ def evaluate_policy(report: dict[str, Any],
         c["id"] for c in report["checks"]
         if c["strict_eligible"] and c["status"] == "not_checked")
     if incomplete:
-        # Fail-closed (§5.2): a missing parser/profile must not silently
-        # waive the one check class the scholar opted into blocking on.
         return (
             "VERIFICATION-INCOMPLETE "
             f"strict_eligible_not_checked={','.join(incomplete)}",
@@ -1452,22 +1174,6 @@ def evaluate_policy(report: dict[str, Any],
 def check_freshness(package_dir: Path, report_path: Path,
                     expected_policy: str,
                     expected_inputs_fingerprint: str) -> tuple[str, int]:
-    """Slice-4 freshness guard (§5.2): the orchestrator MUST run this before
-    ever reusing a report. Does NOT re-run checks and never writes; it
-    recomputes the package fingerprint with the SAME exclusion set used at
-    write time (report file + provenance_summary.md) and compares
-    fingerprint + inputs fingerprint + policy_slug against what the reusing
-    invocation carries. A null-stamped (standalone, unevaluated) report
-    never satisfies freshness.
-
-    A FRESH report re-emits its policy verdict (gate-2 review P1): freshness
-    alone means "the report is trustworthy", not "the package passed" — a
-    fresh strict report that recorded a blocking fail prints its terminal
-    token again and exits accordingly, so a verdict can never evaporate
-    across a resume/reuse.
-
-    Returns (message, exit_code): exit 5 stale; fresh returns the
-    re-evaluated verdict's exit code (0/1/3/4)."""
     if not report_path.is_file():
         return "STALE-REPORT reason=missing_report", 5
     try:
@@ -1480,17 +1186,12 @@ def check_freshness(package_dir: Path, report_path: Path,
     if stamped_slug is None:
         return "STALE-REPORT reason=null_policy_slug", 5
     if stamped_slug != expected_policy:
-        # !r: the slug comes from the report FILE (untrusted bytes under the
-        # freshness threat model) — repr collapses embedded newlines so a
-        # forged slug cannot inject a fake second token line into stdout.
         return (
             f"STALE-REPORT reason=policy_mismatch stamped={stamped_slug!r} "
             f"expected={expected_policy}",
             5,
         )
     if header.get("inputs_fingerprint") != expected_inputs_fingerprint:
-        # Covers a changed/added/dropped venue profile, passport, or join
-        # map, AND a legacy report predating the field (gets None).
         return "STALE-REPORT reason=inputs_mismatch", 5
     current = compute_package_fingerprint(
         package_dir, _report_relpath(package_dir, report_path))
@@ -1501,11 +1202,6 @@ def check_freshness(package_dir: Path, report_path: Path,
     except (KeyError, TypeError):
         return "STALE-REPORT reason=unreadable_report", 5
     if emitted != set(_CHECK_REGISTRY):
-        # Roster guard on REUSE (same rule build_report enforces at write
-        # time): the report file is excluded from the package fingerprint,
-        # so a hand-edited report (e.g. checks: []) would otherwise read as
-        # fresh and re-evaluate to a clean exit — a strict verdict must not
-        # evaporate through a thinned-out roster (final-round review).
         return "STALE-REPORT reason=roster_mismatch", 5
     try:
         token, code = evaluate_policy(report, expected_policy)

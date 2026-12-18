@@ -1,9 +1,3 @@
-"""Native bridge to the vendored Academic Research Suite (ARS-Codex).
-
-The bridge is intentionally a router, not a second research implementation:
-it resolves a request to one of the five audited ARS workflows and exposes the
-local prompt recipe for an explicitly chosen workflow.
-"""
 
 from __future__ import annotations
 
@@ -15,7 +9,6 @@ from pathlib import Path
 
 @dataclass(frozen=True)
 class WorkflowRoute:
-    """A deterministic route into the vendored ARS workflow recipes."""
 
     workflow: str
     mode: str
@@ -46,12 +39,10 @@ _ALIASES = {
 
 
 def skill_root() -> Path:
-    """Return the repository-vendored ARS skill root."""
     return Path(__file__).resolve().parents[2] / "skills" / "academic-research-suite"
 
 
 def manifest() -> dict:
-    """Load the vendored manifest and fail clearly if the integration is absent."""
     path = skill_root() / "manifest.json"
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
@@ -70,7 +61,6 @@ def _workflow_path(workflow: str) -> Path:
 
 
 def route_request(request: str, workflow: str | None = None) -> WorkflowRoute:
-    """Route an explicit alias or infer a conservative workflow from the request."""
     text = request.strip()
     requested = (workflow or "").strip().lower()
     if requested:
@@ -94,5 +84,4 @@ def route_request(request: str, workflow: str | None = None) -> WorkflowRoute:
 
 
 def workflow_text(route: WorkflowRoute) -> str:
-    """Read a workflow recipe only after the caller has selected its route."""
     return route.recipe.read_text(encoding="utf-8")

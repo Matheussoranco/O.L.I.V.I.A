@@ -1,47 +1,4 @@
 #!/usr/bin/env python3
-"""Validate, replay, and durably publish inquiry-branch-ledger/1.0 (#743).
-
-The ledger is an opt-in, event-sourced user-project artifact.  This module is
-deliberately manuscript-blind and model-free: callers supply exact profile
-documents, timestamps, event payloads, workspace paths, and project identity.
-It never infers a research family, branch, condition, or author decision.
-
-Runtime interpretations needed to make the frozen design executable:
-
-* profile bindings are resolved only through an explicit catalog of fully
-  validated research-workflow-profile/1.0 documents.  A digest is not a
-  branch budget, and the current shipped fallback is never substituted for an
-  unresolved historical binding;
-* a non-null parent_id must already exist when a branch is introduced;
-* downstream_refs are identifier lists, so duplicates are rejected.  This
-  makes "one stale event per identifier" and merge/supersession order unique;
-* a newly emitted reopen-condition signal must name a condition still present
-  on a non-terminal branch.  Removed condition ids remain retired and can be
-  resolved in historical events, but cannot motivate a new event;
-* a branch_reopened event is followed immediately, in current downstream-ref
-  order, by exactly one system artifact_marked_stale event per identifier.
-  A missing, delayed, reordered, or orphan system event fails replay;
-* repeated supersession resolutions for distinct stale causes of the same
-  artifact must name the same replacement.  Replacing an identifier with
-  itself is not a replacement;
-* persisted publication requires at least two introduced branches, matching
-  the frozen rule that the ledger/pointer do not materialize on the simple
-  zero-or-one-branch path.  In-memory replay remains available before that;
-* ledger_path is an explicitly workspace-relative POSIX path and the ledger
-  must be beside the passport.  No path is resolved relative to the process
-  working directory;
-* two stable filesystem paths cannot be renamed atomically together.  A
-  shared passport-domain sidecar lock, full-byte compare-and-swap checks, and
-  a durable recovery journal make the two-file update atomic for cooperating
-  ARS readers.  Without a valid recoverable journal, an unreadable/mismatched
-  pointer is surfaced as
-  LEDGER-BINDING-BROKEN and is never silently continued.
-
-The hash chain is tamper-evident relative to the separately trusted passport
-pointer.  It is not authentication: a party able to rewrite both artifacts
-can recompute both hashes, just as the design's within-session author labels
-do not authenticate a human identity.
-"""
 from __future__ import annotations
 
 import argparse
@@ -62,12 +19,12 @@ from datetime import datetime
 from pathlib import Path, PurePosixPath
 from typing import Any, Callable, Iterable, Iterator, Mapping, NoReturn, Sequence
 
-try:  # POSIX is the supported durable-publication platform for this alpha.
+try:
     import fcntl
 except ImportError:  # pragma: no cover - exercised only on non-POSIX hosts
     fcntl = None  # type: ignore[assignment]
 
-try:  # Dual-path import: script invocation vs package import under pytest.
+try:
     from research_workflow_profile import (
         JCS_SAFE_INTEGER_MAX,
         ContractError as ProfileContractError,
@@ -196,18 +153,16 @@ _FORBIDDEN_PATH_CHARS_RE = re.compile(
 
 
 class ContractError(ValueError):
-    """Raised when ledger input or replay violates the frozen contract."""
+    pass
 
 
 class LedgerBindingError(ContractError):
-    """Raised for the design's visible LEDGER-BINDING-BROKEN load state."""
 
     def __init__(self, message: str):
         super().__init__(f"LEDGER-BINDING-BROKEN: {message}")
 
 
 class TransactionRecoveryError(ContractError):
-    """Raised when a durable journal exists but cannot be safely recovered."""
 
     def __init__(self, message: str):
         super().__init__(f"LEDGER-TRANSACTION-RECOVERY-REQUIRED: {message}")
@@ -218,7 +173,6 @@ def _fail(path: str, message: str) -> NoReturn:
 
 
 def canonical_bytes(value: Any) -> bytes:
-    """Restricted JCS bytes shared byte-for-byte with the #742 runtime."""
 
     try:
         return _profile_canonical_bytes(value)
@@ -258,7 +212,6 @@ def _parse_json_bytes(raw: bytes, *, source: str) -> dict[str, Any]:
 
 
 def load_ledger(path: Path | str, *, require_canonical: bool = True) -> dict[str, Any]:
-    """Load a ledger with duplicate-key rejection and exact canonical storage."""
 
     ledger_path = Path(path)
     try:
@@ -587,7 +540,6 @@ def _validate_event_shape(raw_event: Any, path: str) -> None:
 
 
 def validate_ledger_shape(ledger: Mapping[str, Any]) -> None:
-    """Validate only the closed document/event shapes (not replay semantics)."""
 
     value = _object(ledger, "ledger", _LEDGER_FIELDS)
     if value["schema_version"] != LEDGER_SCHEMA_VERSION:
@@ -612,7 +564,6 @@ def _binding_key(binding: Mapping[str, Any]) -> tuple[str, str, str]:
 def build_profile_catalog(
     profiles: Iterable[Mapping[str, Any]] | Mapping[Any, Mapping[str, Any]],
 ) -> dict[tuple[str, str, str], Mapping[str, Any]]:
-    """Build an exact-binding catalog; never supplies an implicit fallback."""
 
     if isinstance(profiles, Mapping) and "schema_version" in profiles:
         candidates: Iterable[Mapping[str, Any]] = [profiles]
@@ -710,10 +661,6 @@ def replay_ledger(
     expected_project_ref: str | None = None,
     require_materialized: bool = False,
 ) -> dict[str, Any]:
-    """Purely replay a ledger and return its deterministic projection.
-
-    No file, environment, clock, model, or network state is consulted.
-    """
 
     validate_ledger_shape(ledger)
     if expected_project_ref is not None:
@@ -1084,7 +1031,6 @@ def replay_ledger(
 def new_ledger(
     project_ref: str, initial_profile: Mapping[str, Any]
 ) -> dict[str, Any]:
-    """Create an in-memory empty ledger; publication waits for branch two."""
 
     _text(project_ref, "project_ref")
     try:
@@ -1111,8 +1057,6 @@ def _complete_event(
         if not events
         else hashlib.sha256(canonical_bytes(events[-1])).hexdigest()
     )
-    # Put fields into one stable human-readable order. Canonical serialization
-    # itself sorts keys, but stable insertion order keeps replay output tidy.
     result = {
         "event_id": completed["event_id"],
         "recorded_at": completed["recorded_at"],
@@ -1133,12 +1077,6 @@ def append_event(
     *,
     expected_project_ref: str | None = None,
 ) -> dict[str, Any]:
-    """Append one author/AI event and mechanically append reopen stale marks.
-
-    ``event`` is the five-field pre-chain shape: recorded_at, actor, kind,
-    branch_id, payload.  Direct system stale-mark appends are refused because
-    those events are emitted only as part of a branch_reopened operation.
-    """
 
     _object(event, "event", _EVENT_INPUT_FIELDS)
     catalog = build_profile_catalog(profiles)
@@ -1162,8 +1100,6 @@ def append_event(
             None,
         )
         if branch is None:
-            # Final replay would fail too; this gives a local, comprehensible
-            # error before trying to derive system events from unknown state.
             _fail("event.branch_id", "unknown branch_id")
         for artifact_ref in branch["downstream_refs"]:
             stale_input = {
@@ -1184,14 +1120,12 @@ def append_event(
 
 
 def inquiry_ledger_enabled(env: Mapping[str, str] | None = None) -> bool:
-    """The alpha is enabled only by the exact value ``ARS_INQUIRY_LEDGER=1``."""
 
     source = os.environ if env is None else env
     return source.get(ENV_FLAG) == "1"
 
 
 def _summary_text(value: Any, path: str) -> str:
-    """Return one bounded line of inert Markdown-safe display text."""
 
     text = _text(value, path)
     collapsed = " ".join(text.split())
@@ -1217,7 +1151,6 @@ def _summary_text(value: Any, path: str) -> str:
 def render_summary(
     projection: Mapping[str, Any], *, signal_event_id: int | None = None
 ) -> str:
-    """Render the compact, provenance-labelled branch summary."""
 
     branches = projection.get("branches")
     if not isinstance(branches, list):
@@ -1378,7 +1311,6 @@ def checkpoint_summary(
     env: Mapping[str, str] | None = None,
     signal_event_id: int | None = None,
 ) -> str | None:
-    """Return a summary only at the frozen moments and only when opt-in is on."""
 
     _enum(moment, "moment", SUMMARY_MOMENTS)
     if not inquiry_ledger_enabled(env):
@@ -1424,8 +1356,6 @@ def _workspace_relative_path(value: Any, path: str) -> str:
     normalized = pure.as_posix()
     if normalized != text or "//" in text or text.endswith("/"):
         _fail(path, "must be a normalized relative POSIX path")
-    # PurePosixPath treats ``C:/x`` as relative; it is absolute on Windows and
-    # remains forbidden even though durable publication is POSIX-only.
     if re.match(r"^[A-Za-z]:", text):
         _fail(path, "must not be a platform-absolute path")
     return text
@@ -1447,7 +1377,6 @@ def _workspace_root(path: Path | str) -> Path:
 def _authoritative_passport_path(
     path: Path | str, root: Path
 ) -> tuple[str, Path]:
-    """Resolve a passport without erasing evidence of a symlinked parent."""
 
     raw = Path(path)
     if raw.is_absolute():
@@ -1489,9 +1418,6 @@ def _relative_to_workspace(path: Path | str, root: Path, field: str) -> str:
     candidate = Path(path)
     if candidate.is_absolute():
         try:
-            # Preserve the caller's lexical target. Resolving here would erase
-            # a final-component or parent symlink before the non-symlink and
-            # beside-passport checks have a chance to reject it.
             relative = candidate.relative_to(root).as_posix()
         except ValueError:
             _fail(field, "is outside workspace_root")
@@ -1503,7 +1429,6 @@ def _relative_to_workspace(path: Path | str, root: Path, field: str) -> str:
 def default_ledger_relative_path(
     passport_path: Path | str, workspace_root: Path | str
 ) -> str:
-    """Return the deterministic beside-passport orphan-discovery candidate."""
 
     root = _workspace_root(workspace_root)
     passport_relative = _relative_to_workspace(passport_path, root, "passport_path")
@@ -1622,15 +1547,11 @@ def _write_exclusive_durable(path: Path, data: bytes, *, mode: int = 0o600) -> N
 def _sidecars(passport: Path) -> dict[str, Path]:
     feature_base = f".{passport.name}.inquiry-ledger"
     return {
-        # The lock is deliberately feature-neutral: every passport writer,
-        # including future companion transactions, shares this domain.
         "lock": passport.parent / f".{passport.name}.lock",
         "journal": passport.parent / f"{feature_base}.transaction.json",
         "journal_temp": passport.parent / f"{feature_base}.transaction.tmp",
         "passport_temp": passport.parent / f"{feature_base}.passport.tmp",
         "ledger_temp": passport.parent / f"{feature_base}.ledger.tmp",
-        # Reserved now so a pre-#744 ledger can never occupy the companion
-        # register transaction's deterministic staged pathname.
         "register_temp": passport.parent / f"{feature_base}.register.tmp",
     }
 
@@ -1643,9 +1564,6 @@ def _ledger_temp(ledger: Path, passport: Path) -> Path:
 
 def _assert_safe_ledger_target(passport: Path, ledger: Path) -> None:
     def name_key(path: Path) -> str:
-        # APFS and HFS+ commonly compare names case-insensitively and with
-        # canonical-equivalence folding. Reject those aliases conservatively
-        # even when the current test filesystem happens to be case-sensitive.
         return unicodedata.normalize("NFD", path.name).casefold()
 
     ledger_key = name_key(ledger)
@@ -1960,8 +1878,6 @@ def _recover_transaction_locked(passport: Path, root: Path) -> bool:
             "live passport is neither the recorded old nor new byte generation"
         )
 
-    # All journal relations, sources, and live generations are valid before
-    # recovery advances either member of the pair.
     if publish_ledger:
         if _path_digest(ledger, field="ledger target CAS") != old_digest:
             raise TransactionRecoveryError("ledger target changed during recovery")
@@ -2030,7 +1946,6 @@ def recover_ledger_transaction(
     *,
     lock_timeout: float = 30.0,
 ) -> bool:
-    """Recover one interrupted two-file transaction, if a journal exists."""
 
     root = _workspace_root(workspace_root)
     _, passport = _authoritative_passport_path(passport_path, root)
@@ -2121,7 +2036,6 @@ def load_bound_ledger(
     recover: bool = True,
     lock_timeout: float = 30.0,
 ) -> dict[str, Any]:
-    """Load the passport-authoritative ledger binding under the stable lock."""
 
     root = _workspace_root(workspace_root)
     expected = _text(expected_project_ref, "expected_project_ref")
@@ -2170,13 +2084,6 @@ def commit_ledger_transaction(
     lock_timeout: float = 30.0,
     crash_hook: Callable[[str], None] | None = None,
 ) -> dict[str, str]:
-    """Durably publish ledger bytes and their passport pointer as one transaction.
-
-    ``crash_hook`` is a deterministic test seam called after these durable
-    boundaries: ``temps_durable``, ``journal_durable``, ``ledger_published``,
-    ``passport_published``, and ``journal_cleared``.  Raising at or after
-    ``journal_durable`` deliberately leaves recovery state intact.
-    """
 
     root = _workspace_root(workspace_root)
     expected_project_ref = _text(project_ref, "expected_project_ref")
@@ -2355,7 +2262,6 @@ def commit_ledger_transaction(
             _fsync_directory(passport.parent)
             hook("passport_published")
 
-            # Verify the committed pair before deleting its recovery witness.
             committed_raw, committed_document = _recovery_passport_snapshot(
                 passport, "committed passport"
             )
@@ -2373,10 +2279,6 @@ def commit_ledger_transaction(
             _fsync_directory(passport.parent)
             hook("journal_cleared")
         except BaseException:
-            # os.replace(journal_temp, journal) may have succeeded before a
-            # directory-fsync error was reported.  If the journal name is
-            # visible, preserve both staged generations for recovery instead
-            # of converting a recoverable transaction into a broken one.
             journal_durable = journal_durable or sidecars["journal"].exists()
             if not journal_durable:
                 for temp in (

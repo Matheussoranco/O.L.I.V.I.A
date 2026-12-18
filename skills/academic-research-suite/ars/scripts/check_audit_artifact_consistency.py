@@ -1,44 +1,4 @@
 #!/usr/bin/env python3
-"""check_audit_artifact_consistency.py — ARS v3.6.7 Step 6 Phase 6.3 lint.
-
-Implements every row of spec §3.7 invariant families A-F (cross-artifact
-contract for the audit-artifact lifecycle). Reads a proposal/persisted entry
-plus its companion JSONL / sidecar / verdict files (and optionally the
-passport for D1/D3/E2/E6 ledger-level checks) and aggregates findings.
-
-CLI modes:
-  --mode proposal             — proposal-state entry validation (oneOf.proposal)
-  --mode persisted            — persisted-state entry validation (oneOf.persisted)
-  --mode jsonl-stream         — A7 stream-shape pairing only (orchestrator §5.2 L2-5)
-  --example-validation-harness — F4: walk docs/design/*.md, validate spec example
-                                 payloads against the audit/* schemas
-
-Exit codes:
-  0   no findings
-  1   lint findings (printed to stdout, one per line)
-  2   internal error (exception, missing file the rule cannot ignore)
-  64  EX_USAGE — bad CLI arguments
-
-Lifecycle ownership notes (E8/E9 — discipline rules with no lint surface):
-  E8 — proposal entry file is the LAST file the wrapper writes (after JSONL +
-       sidecar + verdict are all on disk). This is wrapper-side atomicity
-       discipline; orchestrator has no lint signal beyond "proposal entry
-       exists" (a partial wrapper write is invisible from the entry alone).
-  E9 — wrapper is NOT invoked from an in-LLM Bash tool call from the same
-       session producing the deliverable (deployment discipline; spec §4.7).
-       A same-session in-LLM call is undetectable from artifact evidence;
-       defense lives at deployment-level (CI / SubagentStop / out-of-band
-       human terminal).
-
-Reuse:
-  - tests/test_helpers.load_json_schema / build_schema_validator (FORMAT_CHECKER)
-  - scripts/_next_verified_at_ms.next_verified_at_ms (D3 monotonic helper)
-  - audit_snapshot is the Phase 6.1 reference for argparse subcommand pattern.
-
-The spec §3.7 table is the source of truth; this script is the executable
-mirror. Each rule function is annotated with its rule id and one-line summary
-so reviewers can grep both directions.
-"""
 from __future__ import annotations
 
 import argparse
@@ -58,10 +18,6 @@ except ImportError as e:  # pragma: no cover
     print(f"Missing dependency: {e}. Install with: pip install pyyaml", file=sys.stderr)
     sys.exit(2)
 
-# ---------------------------------------------------------------------------
-# Constants — mirror the schema regexes so we don't depend on a JSON Schema
-# load just to get a pattern. Keep regex pair in sync with shared/contracts/.
-# ---------------------------------------------------------------------------
 
 RUN_ID_RE = re.compile(
     r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}-[0-9]{2}-[0-9]{2}Z-[0-9a-f]{4}$"
@@ -83,25 +39,10 @@ JSONL_SCHEMA_PATH = AUDIT_SCHEMAS / "audit_jsonl.schema.json"
 SIDECAR_SCHEMA_PATH = AUDIT_SCHEMAS / "audit_sidecar.schema.json"
 VERDICT_SCHEMA_PATH = AUDIT_SCHEMAS / "audit_verdict.schema.json"
 
-# audit template path is a const in the sidecar schema — used by B3 to know
-# which file is the "template" role in the bundle manifest computation.
 AUDIT_TEMPLATE_PATH = "shared/templates/codex_audit_multifile_template.md"
 
 
 def _load_parse_audit_verdict():
-    """Load parse_audit_verdict module by file path via importlib.
-
-    Codex round 5 P2 closure: a bare `from parse_audit_verdict import …`
-    only resolves when scripts/ is on sys.path (typical for the CLI
-    invocation `python scripts/check_audit_artifact_consistency.py …`).
-    A package-style invocation `python -m
-    scripts.check_audit_artifact_consistency` or import-from-package
-    usage leaves scripts/ off sys.path, the import fails, and the
-    fallback silently disabled the L2-3/L2-4 stream-shape gate. Loading
-    by absolute file path via importlib makes the gate work in every
-    invocation context. The module is co-located by repo convention; if
-    it ever moves, this helper raises rather than degrading the gate.
-    """
     import importlib.util as _ilu
 
     here = Path(__file__).resolve().parent
@@ -119,26 +60,13 @@ def _load_parse_audit_verdict():
 
 
 def _load_stream_shape_validator():
-    """Backwards-compatible accessor returning (validate_stream_shape, ParseError)."""
     module = _load_parse_audit_verdict()
     return module.validate_stream_shape, module.ParseError
 
 
-# ---------------------------------------------------------------------------
-# Data structures
-# ---------------------------------------------------------------------------
 
 @dataclass
 class LintError:
-    """One finding from a rule check.
-
-    rule_id  — stable handle from spec §3.7 (e.g., "A1", "B7", "F2").
-    message  — human-readable finding; should name the offending value.
-    location — file path or logical location (e.g., "<entry>", "<jsonl>:row=12").
-    severity — "error" (default; counts toward exit code 1) or "info"
-               (printed to stderr but does not fail the run; used by the
-               F4 harness for `...` placeholder rows that are intentional).
-    """
 
     rule_id: str
     message: str
@@ -152,15 +80,8 @@ class LintError:
 
 @dataclass
 class LintContext:
-    """Bundle of artifacts a check might want to read.
 
-    Members are Optional because some modes don't need every artifact (e.g.,
-    jsonl-stream mode only sees the JSONL). Each rule guards against the
-    missing pieces it needs and skips silently if irrelevant; that lets the
-    aggregator run every rule it can without short-circuiting.
-    """
-
-    mode: str  # "proposal" | "persisted" | "jsonl-stream" | "harness"
+    mode: str
     entry: dict[str, Any] | None = None
     entry_path: Path | None = None
     sidecar: dict[str, Any] | None = None
@@ -175,13 +96,9 @@ class LintContext:
     repo_root: Path = field(default_factory=lambda: REPO_ROOT)
 
 
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
 
 
 def _sha256_file(path: Path) -> str | None:
-    """SHA-256 hex of a file (None if unreadable)."""
     try:
         h = hashlib.sha256()
         with path.open("rb") as f:
@@ -193,7 +110,6 @@ def _sha256_file(path: Path) -> str | None:
 
 
 def _safe_get(d: Any, *path: str) -> Any:
-    """Dotted-path get on a dict tree; returns None if any segment missing."""
     for key in path:
         if not isinstance(d, dict):
             return None
@@ -204,15 +120,6 @@ def _safe_get(d: Any, *path: str) -> Any:
 
 
 def _load_yaml_or_json(path: Path) -> Any:
-    """Parse YAML/JSON keeping RFC 3339 timestamps as strings.
-
-    PyYAML's safe_load auto-casts unquoted ISO-8601 datetimes to datetime
-    objects (which fails our string-typed schema). We use a custom loader
-    that disables the timestamp constructor so timestamps stay strings,
-    while still parsing ints/floats/bools as native types — BaseLoader's
-    str-only output broke C1 mirror checks comparing verdict_file (loaded
-    as YAML, all-string) against entry (loaded as JSON, typed).
-    """
     text = path.read_text(encoding="utf-8")
     if path.suffix.lower() == ".json":
         return json.loads(text)
@@ -220,12 +127,7 @@ def _load_yaml_or_json(path: Path) -> Any:
 
 
 class _StrTimestampSafeLoader(yaml.SafeLoader):
-    """SafeLoader variant that keeps timestamps as strings.
-
-    Otherwise PyYAML auto-converts `2026-04-30T15:22:04.123Z` into a
-    datetime object, which breaks string-typed schema validation and the
-    C1 mirror equality check (entry side reads as str via JSON).
-    """
+    pass
 
 
 def _yaml_str_timestamp_constructor(loader: yaml.Loader, node: yaml.Node) -> str:
@@ -255,45 +157,26 @@ def _load_jsonl(path: Path) -> list[dict[str, Any]]:
 
 
 def _bare_run_id_from_basename(filename: str, ext: str) -> str | None:
-    """Strip a known extension and return the bare <run_id>, or None on mismatch.
-
-    We avoid Path.stem / .name parsing tricks to keep the rule legible: a
-    sidecar named `2026-04-30T15-22-04Z-d8f3.meta.json` returns
-    `2026-04-30T15-22-04Z-d8f3` only when ext='.meta.json'.
-    """
     if not filename.endswith(ext):
         return None
     return filename[: -len(ext)]
 
 
-# ---------------------------------------------------------------------------
-# Family A — Per-artifact cross-field rules
-# ---------------------------------------------------------------------------
 
 
 def check_a1(entry: dict[str, Any] | None, verdict: dict[str, Any] | None,
              location: str = "<entry>") -> list[LintError]:
-    """A1 — verdict.status agrees with finding_counts and failure_reason.
-
-    Applies to BOTH the entry's verdict block and the verdict file. We
-    check whichever is provided. Spec rules:
-      PASS:           p1==0 AND p2==0 AND p3==0 AND failure_reason absent
-      MINOR:          p1==0 AND p2==0 AND p3<=3 AND failure_reason absent
-      MATERIAL:       (p1>0 OR p2>0 OR p3>3) AND failure_reason absent
-      AUDIT_FAILED:   p1==0 AND p2==0 AND p3==0 AND failure_reason set non-empty
-    """
     findings: list[LintError] = []
     for label, doc in (("entry.verdict", _safe_get(entry, "verdict")), ("verdict_file", verdict)):
         if doc is None:
             continue
-        # verdict file uses verdict_status; entry.verdict uses status
         status = doc.get("status") if "status" in doc else doc.get("verdict_status")
         counts = doc.get("finding_counts") or {}
         p1 = counts.get("p1")
         p2 = counts.get("p2")
         p3 = counts.get("p3")
         if status is None or not all(isinstance(x, int) for x in (p1, p2, p3)):
-            continue  # schema-level rejection; not A1's surface
+            continue
         failure_reason = doc.get("failure_reason")
         has_failure = isinstance(failure_reason, str) and len(failure_reason) > 0
 
@@ -306,15 +189,6 @@ def check_a1(entry: dict[str, Any] | None, verdict: dict[str, Any] | None,
                 findings.append(LintError("A1",
                     "PASS forbids failure_reason", loc))
         elif status == "MINOR":
-            # Codex round 10 P2 closure: spec §3.2 cross-field rule for MINOR
-            # is "p1==0 AND p2==0 AND p3<=3" — but PASS already covers
-            # p3==0 case, and the wrapper / parse_audit_verdict.py classifies
-            # zero findings as PASS not MINOR. A MINOR verdict with
-            # p1=p2=p3=0 is malformed (status disagrees with the parser's
-            # classification) and would let an inconsistent verdict file
-            # send the orchestrator down the MINOR escalation path with
-            # no findings to show. Require p3>=1 for MINOR — the lower
-            # bound that distinguishes MINOR from PASS.
             if not (p1 == 0 and p2 == 0 and 1 <= p3 <= 3):
                 findings.append(LintError("A1",
                     f"MINOR requires p1==0 AND p2==0 AND 1<=p3<=3 (got p1={p1},p2={p2},p3={p3}); "
@@ -342,11 +216,6 @@ def check_a1(entry: dict[str, Any] | None, verdict: dict[str, Any] | None,
 
 def check_a2(entry: dict[str, Any] | None, verdict: dict[str, Any] | None,
              location: str = "<entry>") -> list[LintError]:
-    """A2 — failure_reason required iff status == AUDIT_FAILED.
-
-    Mostly redundant with A1 when both sides provide a status, but A2
-    surfaces the rule independently so partial documents still get flagged.
-    """
     findings: list[LintError] = []
     for label, doc in (("entry.verdict", _safe_get(entry, "verdict")), ("verdict_file", verdict)):
         if doc is None:
@@ -368,7 +237,6 @@ def check_a2(entry: dict[str, Any] | None, verdict: dict[str, Any] | None,
 
 def check_a3(entry: dict[str, Any] | None, verdict: dict[str, Any] | None,
              location: str = "<entry>") -> list[LintError]:
-    """A3 — round <= target_rounds (entry-side and verdict-file)."""
     findings: list[LintError] = []
     for label, doc in (("entry.verdict", _safe_get(entry, "verdict")), ("verdict_file", verdict)):
         if doc is None:
@@ -385,11 +253,6 @@ def check_a3(entry: dict[str, Any] | None, verdict: dict[str, Any] | None,
 
 def check_a4(entry: dict[str, Any] | None, mode: str,
              location: str = "<entry>") -> list[LintError]:
-    """A4 — acknowledgement allowed only on persisted MATERIAL entries.
-
-    Proposal arm forbids acknowledgement entirely (per JSON Schema sketch).
-    Persisted PASS / MINOR with acknowledgement → reject.
-    """
     if entry is None:
         return []
     if "acknowledgement" not in entry:
@@ -410,10 +273,6 @@ def check_a4(entry: dict[str, Any] | None, mode: str,
 
 def check_a5(verdict: dict[str, Any] | None,
              location: str = "<verdict>") -> list[LintError]:
-    """A5 — verdict file's finding_counts.pN == count(findings[severity == PN]).
-
-    Verdict-file rule only (entry's verdict block is a counts-only mirror per C1).
-    """
     if verdict is None:
         return []
     counts = verdict.get("finding_counts") or {}
@@ -438,7 +297,6 @@ def check_a5(verdict: dict[str, Any] | None,
 
 def check_a6(verdict: dict[str, Any] | None,
              location: str = "<verdict>") -> list[LintError]:
-    """A6 — when verdict_status==AUDIT_FAILED, findings == []."""
     if verdict is None:
         return []
     status = verdict.get("verdict_status")
@@ -452,21 +310,12 @@ def check_a6(verdict: dict[str, Any] | None,
 
 def check_a7(events: list[dict[str, Any]] | None,
              location: str = "<jsonl>") -> list[LintError]:
-    """A7 — JSONL stream tool-event pairing.
-
-    For every NON-agent_message item.started, exactly one matching
-    item.completed with same item.id, completed-row > started-row, each id
-    at most once on each side. agent_message item.completed events are
-    EXEMPT from prior-item.started requirement (they don't have one).
-    Orphan completions (non-agent_message item.completed without prior
-    item.started) are rejected.
-    """
     if events is None:
         return []
     findings: list[LintError] = []
-    started: dict[str, int] = {}      # item.id -> row
+    started: dict[str, int] = {}
     started_dups: list[tuple[str, int]] = []
-    completed: dict[str, int] = {}    # item.id -> row (non-agent_message only)
+    completed: dict[str, int] = {}
     completed_dups: list[tuple[str, int]] = []
 
     for idx, ev in enumerate(events):
@@ -477,7 +326,6 @@ def check_a7(events: list[dict[str, Any]] | None,
             itype = item.get("type")
             if not isinstance(iid, str):
                 continue
-            # agent_message starts shouldn't happen but be conservative
             if itype == "agent_message":
                 continue
             if iid in started:
@@ -491,13 +339,12 @@ def check_a7(events: list[dict[str, Any]] | None,
             if not isinstance(iid, str):
                 continue
             if itype == "agent_message":
-                continue  # exempt
+                continue
             if iid in completed:
                 completed_dups.append((iid, idx))
             else:
                 completed[iid] = idx
 
-    # Duplicates
     for iid, row in started_dups:
         findings.append(LintError("A7",
             f"duplicate item.started for item.id={iid!r} at row {row}", location))
@@ -505,21 +352,18 @@ def check_a7(events: list[dict[str, Any]] | None,
         findings.append(LintError("A7",
             f"duplicate item.completed for item.id={iid!r} at row {row}", location))
 
-    # Orphan completions (no prior started)
     for iid, row in completed.items():
         if iid not in started:
             findings.append(LintError("A7",
                 f"orphan item.completed for item.id={iid!r} at row {row} (no prior item.started)",
                 location))
 
-    # Unmatched starts (no completion)
     for iid, row in started.items():
         if iid not in completed:
             findings.append(LintError("A7",
                 f"unmatched item.started for item.id={iid!r} at row {row} (no item.completed)",
                 location))
         else:
-            # ordering — completed-row must exceed started-row
             crow = completed[iid]
             srow = started[iid]
             if crow <= srow:
@@ -529,28 +373,17 @@ def check_a7(events: list[dict[str, Any]] | None,
     return findings
 
 
-# ---------------------------------------------------------------------------
-# Family B — Cross-file rules (Layer 3)
-# ---------------------------------------------------------------------------
 
 
 def check_b1(sidecar: dict[str, Any] | None, events: list[dict[str, Any]] | None,
              verdict: dict[str, Any] | None, location: str = "<sidecar/jsonl>") -> list[LintError]:
-    """B1 — sidecar.stream.jsonl_thread_id matches JSONL's thread.started.thread_id.
-
-    SUSPENDED when companion verdict.verdict_status == AUDIT_FAILED (per
-    §3.4 conditional — empty string permitted there).
-    """
     if sidecar is None or events is None:
         return []
     side_tid = _safe_get(sidecar, "stream", "jsonl_thread_id")
-    # AUDIT_FAILED suspension
     v_status = (_safe_get(verdict, "verdict_status")
                 if verdict is not None else None)
     if v_status == "AUDIT_FAILED":
-        # rule suspended; empty string allowed
         return []
-    # find first thread.started event
     jsonl_tid = None
     for ev in events:
         if ev.get("type") == "thread.started":
@@ -569,8 +402,6 @@ def check_b1(sidecar: dict[str, Any] | None, events: list[dict[str, Any]] | None
 
 def check_b2(entry: dict[str, Any] | None, sidecar: dict[str, Any] | None,
              repo_root: Path, location: str = "<entry/sidecar>") -> list[LintError]:
-    """B2 — entry.deliverable_sha == sidecar's matching primary sha
-    == current SHA-256 of deliverable file on disk."""
     if entry is None or sidecar is None:
         return []
     findings: list[LintError] = []
@@ -590,7 +421,6 @@ def check_b2(entry: dict[str, Any] | None, sidecar: dict[str, Any] | None,
         findings.append(LintError("B2",
             f"entry.deliverable_sha={entry_sha!r} != sidecar primary[{deliv_path!r}].sha={side_sha!r}",
             location))
-    # Verify against on-disk file
     if isinstance(deliv_path, str):
         disk_path = repo_root / deliv_path
         if disk_path.exists():
@@ -599,9 +429,6 @@ def check_b2(entry: dict[str, Any] | None, sidecar: dict[str, Any] | None,
                 findings.append(LintError("B2",
                     f"current_file_SHA256({deliv_path!r})={disk_sha!r} != entry.deliverable_sha={entry_sha!r}",
                     location))
-        # Missing file is not a B2 failure if entry/sidecar agree — caller
-        # may be running against synthetic fixtures. Spec allows lint to
-        # detect mutation; absence of file is a separate concern.
     return findings
 
 
@@ -609,11 +436,6 @@ def compute_bundle_manifest(primary: list[dict[str, Any]],
                             supporting: list[dict[str, Any]],
                             template_path: str,
                             template_sha: str) -> tuple[str, str]:
-    """Compute (manifest_text, manifest_sha) per spec §3.6.
-
-    Manifest format: '<role>:<path>:<sha>' lines, sorted lex by (role, path),
-    LF separator, trailing LF, then SHA-256 of UTF-8 bytes.
-    """
     lines: list[tuple[str, str, str]] = []
     for p in primary:
         if isinstance(p, dict) and "path" in p and "sha" in p:
@@ -630,18 +452,6 @@ def compute_bundle_manifest(primary: list[dict[str, Any]],
 
 def check_b3(sidecar: dict[str, Any] | None, repo_root: Path,
              location: str = "<sidecar>") -> list[LintError]:
-    """B3 — sidecar.prompt.bundle.bundle_manifest_sha == recomputed_sha.
-
-    Recomputes over the CURRENT on-disk SHA-256 of every primary +
-    supporting + template file (per §3.6 manifest format).
-
-    NOTE: this rule needs the actual files on disk. When fixtures use fake
-    paths, we recompute using the SHAs the sidecar declared (so the rule
-    still catches the case where the manifest_sha doesn't agree with the
-    declared per-file SHAs even before live-disk verification). When the
-    files DO exist on disk, we additionally verify that the live SHAs
-    agree, raising the more specific finding if they don't.
-    """
     if sidecar is None:
         return []
     bundle = _safe_get(sidecar, "prompt", "bundle")
@@ -656,7 +466,6 @@ def check_b3(sidecar: dict[str, Any] | None, repo_root: Path,
         return [LintError("B3",
             "sidecar.prompt.audit_template_sha missing", location)]
 
-    # Step 1 — recompute against the SHAs the sidecar itself declares.
     _, sha_from_declared = compute_bundle_manifest(primary, supporting, template_path, template_sha)
     findings: list[LintError] = []
     if declared_sha != sha_from_declared:
@@ -664,16 +473,8 @@ def check_b3(sidecar: dict[str, Any] | None, repo_root: Path,
             f"declared bundle_manifest_sha={declared_sha!r} disagrees with manifest of declared file SHAs (computed={sha_from_declared!r})",
             location))
 
-    # Step 2 — verify against live disk SHAs. Codex round 2 P2 closure:
-    # a missing bundle file must NOT fall back to the sidecar-declared SHA
-    # (that would let a deleted/moved file silently pass B3 because the
-    # recomputed manifest would still match). Treat missing as
-    # stale/unverifiable: emit B3 finding and skip live-manifest comparison
-    # (no live manifest exists when files are gone). When repo_root has no
-    # .git/ marker (synthetic fixtures in tmp_path), skip the live check
-    # entirely — same convention as B4.
     if not (repo_root / ".git").exists():
-        return findings  # Step 1 already ran; Step 2 needs a real repo
+        return findings
 
     live_primary: list[dict[str, Any]] = []
     live_supporting: list[dict[str, Any]] = []
@@ -699,15 +500,12 @@ def check_b3(sidecar: dict[str, Any] | None, repo_root: Path,
         live_template_sha = template_sha
 
     if missing_bundle_files:
-        # File-level mutation evidence (deletion / move) — flag explicitly so
-        # the auditor sees which file is gone, not just a manifest SHA mismatch.
         findings.append(LintError("B3",
             f"bundle file(s) missing on disk; cannot verify live manifest: "
             f"{missing_bundle_files} — treat as stale/unverifiable",
             location))
         return findings
 
-    # All files present — recompute live manifest and compare.
     _, sha_live = compute_bundle_manifest(live_primary, live_supporting, template_path, live_template_sha)
     if declared_sha != sha_live:
         findings.append(LintError("B3",
@@ -718,7 +516,6 @@ def check_b3(sidecar: dict[str, Any] | None, repo_root: Path,
 
 def check_b4(sidecar: dict[str, Any] | None, repo_root: Path,
              location: str = "<sidecar>") -> list[LintError]:
-    """B4 — sidecar.runner.git_sha resolves to a real commit."""
     if sidecar is None:
         return []
     git_sha = _safe_get(sidecar, "runner", "git_sha")
@@ -729,10 +526,6 @@ def check_b4(sidecar: dict[str, Any] | None, repo_root: Path,
         or (repo_root / "scripts" / "check_audit_artifact_consistency.py").is_file()
     ):
         return []
-    # Skip live-git check when not inside a real git worktree (allows
-    # synthetic fixtures with valid-looking but fictitious SHAs to pass B4
-    # without false positive). Use git itself instead of repo_root/.git so
-    # nested vendored roots inside a larger checkout are still checked.
     inside = subprocess.run(
         ["git", "-C", str(repo_root), "rev-parse", "--is-inside-work-tree"],
         capture_output=True, text=True, timeout=10,
@@ -749,7 +542,6 @@ def check_b4(sidecar: dict[str, Any] | None, repo_root: Path,
                 f"runner.git_sha={git_sha!r} does not resolve to a real commit",
                 location)]
     except (subprocess.SubprocessError, OSError) as e:
-        # Internal — don't fail the whole lint over a git error
         return [LintError("B4",
             f"git resolve failed for {git_sha!r}: {e}", location)]
     return []
@@ -757,7 +549,6 @@ def check_b4(sidecar: dict[str, Any] | None, repo_root: Path,
 
 def check_b5(sidecar: dict[str, Any] | None,
              location: str = "<sidecar>") -> list[LintError]:
-    """B5 — ended_at - started_at == duration_seconds (±1s)."""
     if sidecar is None:
         return []
     timing = sidecar.get("timing") or {}
@@ -771,10 +562,7 @@ def check_b5(sidecar: dict[str, Any] | None,
     except (TypeError, ValueError):
         return [LintError("B5",
             f"duration_seconds not numeric: {duration_raw!r}", location)]
-    # Parse RFC3339 ms strings
     if not (RFC3339_MS_RE.match(started) and RFC3339_MS_RE.match(ended)):
-        # Schema-level rejection territory; B5 still flags arithmetic mismatch
-        # but only if we can parse. Skip non-RFC3339-ms here.
         return []
     from datetime import datetime, timezone
     fmt = "%Y-%m-%dT%H:%M:%S.%fZ"
@@ -793,10 +581,6 @@ def check_b5(sidecar: dict[str, Any] | None,
 
 def check_b6(sidecar: dict[str, Any] | None, verdict: dict[str, Any] | None,
              location: str = "<sidecar/verdict>") -> list[LintError]:
-    """B6 — sidecar.process.exit_code == 0 for non-AUDIT_FAILED entries.
-
-    Non-zero exit_code allowed only when verdict_status == AUDIT_FAILED.
-    """
     if sidecar is None:
         return []
     exit_code = _safe_get(sidecar, "process", "exit_code")
@@ -808,8 +592,6 @@ def check_b6(sidecar: dict[str, Any] | None, verdict: dict[str, Any] | None,
             f"process.exit_code={exit_code} non-zero with verdict_status={v_status!r} (only AUDIT_FAILED permits non-zero exit)",
             location)]
     if exit_code == 0 and v_status == "AUDIT_FAILED":
-        # Spec doesn't strictly forbid; AUDIT_FAILED can come from JSONL parse
-        # error even when codex exited 0. Don't flag.
         pass
     return []
 
@@ -820,25 +602,6 @@ def check_b7(entry: dict[str, Any] | None, sidecar: dict[str, Any] | None,
              mode: str, location: str = "<artifacts>",
              repo_root: Path | None = None,
              verdict: dict[str, Any] | None = None) -> list[LintError]:
-    """B7 — entry.run_id == sidecar.run_id == verdict.run_id == bare basename of every co-located file.
-
-    Proposal mode: 4 files (jsonl + meta.json + verdict.yaml + entry.json).
-    Persisted mode: 3 files (entry consumed; not file-checked here).
-
-    repo_root enables the round-8 P2 closure: cross-check that entry's
-    recorded artifact_paths actually resolve to (and equal) the CLI-loaded
-    files. Without this, an entry could record artifact_paths pointing at
-    a missing or wrong directory while the CLI loads valid evidence from
-    --output-dir; the orchestrator later follows the recorded paths.
-
-    `verdict` enables the round-15 P1 closure: cross-check the verdict
-    file's internal `run_id` field against entry+sidecar+basename. C1
-    mirrors only the nested verdict block (status/round/counts/...) and
-    skips the verdict-file-level run_id; without this check, swapping a
-    valid verdict.yaml from a different run into the canonical filename
-    slot would pass B7 (basenames match), C1 (counts mirror entry), and
-    the rest of the gate as long as PASS/MINOR/MATERIAL counts agree.
-    """
     if entry is None or sidecar is None:
         return []
     findings: list[LintError] = []
@@ -848,7 +611,6 @@ def check_b7(entry: dict[str, Any] | None, sidecar: dict[str, Any] | None,
         findings.append(LintError("B7",
             f"entry.run_id={entry_run_id!r} != sidecar.run_id={side_run_id!r}",
             location))
-    # Codex round 15 P1 closure: also verify verdict.run_id matches.
     if verdict is not None:
         v_run_id = verdict.get("run_id")
         if v_run_id is not None and v_run_id != side_run_id:
@@ -859,7 +621,6 @@ def check_b7(entry: dict[str, Any] | None, sidecar: dict[str, Any] | None,
                 f"different run)",
                 location))
 
-    # File basename checks (only when we have actual paths)
     canonical = side_run_id if isinstance(side_run_id, str) else entry_run_id
     if not isinstance(canonical, str):
         return findings
@@ -885,13 +646,6 @@ def check_b7(entry: dict[str, Any] | None, sidecar: dict[str, Any] | None,
                 f"{role} file basename stem={bare!r} != canonical run_id={canonical!r}",
                 location))
 
-    # Codex round 4 P2 closure: entry["artifact_paths"] is the contract the
-    # orchestrator follows post-merge. A hand-edited entry that points its
-    # artifact_paths at a different run's files (jsonl/sidecar/verdict)
-    # would forge the swap-one-artifact-file attack seam (§3.7 B7). The
-    # B7 cross-file check above only inspects the paths supplied to the
-    # CLI; an explicit basename validation of the recorded artifact_paths
-    # closes the gap regardless of how the lint was invoked.
     artifact_paths = entry.get("artifact_paths") if isinstance(entry, dict) else None
     cli_loaded_paths = {
         "jsonl": jsonl_path,
@@ -904,7 +658,7 @@ def check_b7(entry: dict[str, Any] | None, sidecar: dict[str, Any] | None,
                          ("verdict", ".verdict.yaml")):
             recorded = artifact_paths.get(key)
             if not isinstance(recorded, str) or not recorded:
-                continue  # schema validation already covers missing/non-str
+                continue
             recorded_basename = recorded.rsplit("/", 1)[-1]
             bare = _bare_run_id_from_basename(recorded_basename, ext)
             if bare is None:
@@ -918,12 +672,6 @@ def check_b7(entry: dict[str, Any] | None, sidecar: dict[str, Any] | None,
                     f"!= canonical run_id={canonical!r} (artifact-paths forgery seam)",
                     location))
                 continue
-            # Codex round 8 P2 closure: basename match alone leaves the path
-            # forgery seam open — entry can record paths pointing at a
-            # missing or wrong directory while CLI loads valid files from
-            # elsewhere. Resolve the recorded path against repo_root and
-            # confirm (a) the file actually exists at that location, and
-            # (b) it matches the CLI-loaded artifact for that role.
             if repo_root is not None:
                 resolved = (repo_root / recorded).resolve()
                 if not resolved.exists():
@@ -948,7 +696,6 @@ def check_b7(entry: dict[str, Any] | None, sidecar: dict[str, Any] | None,
 
 def check_b8(entry: dict[str, Any] | None, mode: str,
              location: str = "<entry>") -> list[LintError]:
-    """B8 — persisted ack: verdict.verified_at == acknowledgement.acknowledged_at."""
     if entry is None or mode != "persisted":
         return []
     ack = entry.get("acknowledgement")
@@ -965,7 +712,6 @@ def check_b8(entry: dict[str, Any] | None, mode: str,
 
 def check_b9(entry: dict[str, Any] | None, sidecar: dict[str, Any] | None,
              location: str = "<entry/sidecar>") -> list[LintError]:
-    """B9 — when entry.bundle_id present, equals sidecar.prompt.bundle.bundle_id."""
     if entry is None or sidecar is None:
         return []
     if "bundle_id" not in entry:
@@ -981,8 +727,6 @@ def check_b9(entry: dict[str, Any] | None, sidecar: dict[str, Any] | None,
 
 def check_b10(entry: dict[str, Any] | None, verdict: dict[str, Any] | None,
               mode: str, location: str = "<entry/verdict>") -> list[LintError]:
-    """B10 — persisted ack acknowledgement.finding_ids: non-empty, all exist
-    in verdict.findings[].id, full coverage (set equality)."""
     if entry is None or verdict is None or mode != "persisted":
         return []
     ack = entry.get("acknowledgement")
@@ -1013,15 +757,10 @@ def check_b10(entry: dict[str, Any] | None, verdict: dict[str, Any] | None,
     return out
 
 
-# ---------------------------------------------------------------------------
-# Family C — Mirror rules
-# ---------------------------------------------------------------------------
 
 
 def check_c1(entry: dict[str, Any] | None, verdict: dict[str, Any] | None,
              location: str = "<entry/verdict>") -> list[LintError]:
-    """C1 — entry.verdict.{status, round, target_rounds, finding_counts, failure_reason}
-    mirrors verdict file's matching fields (verdict file wins)."""
     if entry is None or verdict is None:
         return []
     ev = entry.get("verdict") or {}
@@ -1037,8 +776,6 @@ def check_c1(entry: dict[str, Any] | None, verdict: dict[str, Any] | None,
     for entry_key, vfile_key in pairs:
         ev_val = ev.get(entry_key)
         vf_val = verdict.get(vfile_key)
-        # failure_reason is conditional — present-or-absent on each side; we
-        # compare presence consistency too.
         if entry_key == "failure_reason":
             if (ev_val is None) != (vf_val is None):
                 findings.append(LintError("C1",
@@ -1058,7 +795,6 @@ def check_c1(entry: dict[str, Any] | None, verdict: dict[str, Any] | None,
 
 def check_c2(entry: dict[str, Any] | None, sidecar: dict[str, Any] | None,
              location: str = "<entry/sidecar>") -> list[LintError]:
-    """C2 — entry.bundle_manifest_sha == sidecar.prompt.bundle.bundle_manifest_sha."""
     if entry is None or sidecar is None:
         return []
     e_sha = entry.get("bundle_manifest_sha")
@@ -1072,12 +808,6 @@ def check_c2(entry: dict[str, Any] | None, sidecar: dict[str, Any] | None,
 
 def check_c3(new_entry: dict[str, Any] | None, prior_entry: dict[str, Any] | None,
              location: str = "<entry/prior>") -> list[LintError]:
-    """C3 — Acknowledgement append entry copies prior entry's
-    (stage, agent, deliverable_path, deliverable_sha, run_id,
-     bundle_manifest_sha, artifact_paths) AND inner verdict shape
-    (status, round, target_rounds, finding_counts, failure_reason)
-    byte-for-byte. verified_at and verified_by are FRESHLY set, NOT copied.
-    """
     if new_entry is None or prior_entry is None:
         return []
     findings: list[LintError] = []
@@ -1088,7 +818,6 @@ def check_c3(new_entry: dict[str, Any] | None, prior_entry: dict[str, Any] | Non
             findings.append(LintError("C3",
                 f"ack entry must copy {f} byte-for-byte: prior={prior_entry.get(f)!r}, new={new_entry.get(f)!r}",
                 location))
-    # Inner verdict shape
     new_v = new_entry.get("verdict") or {}
     prior_v = prior_entry.get("verdict") or {}
     inner_fields = ("status", "round", "target_rounds", "finding_counts", "failure_reason")
@@ -1097,7 +826,6 @@ def check_c3(new_entry: dict[str, Any] | None, prior_entry: dict[str, Any] | Non
             findings.append(LintError("C3",
                 f"ack entry must copy verdict.{f} byte-for-byte: prior={prior_v.get(f)!r}, new={new_v.get(f)!r}",
                 location))
-    # verified_at must be FRESHLY SET (different from prior).
     if (new_v.get("verified_at") is not None and
         new_v.get("verified_at") == prior_v.get("verified_at")):
         findings.append(LintError("C3",
@@ -1108,9 +836,6 @@ def check_c3(new_entry: dict[str, Any] | None, prior_entry: dict[str, Any] | Non
 
 def check_c4(entry: dict[str, Any] | None, sidecar: dict[str, Any] | None,
              location: str = "<entry/sidecar>") -> list[LintError]:
-    """C4 — entry.deliverable_sha == sidecar primary_deliverables[].sha
-    for matching primary deliverable (entry-side half of B2)."""
-    # We reuse the same check as B2 minus the disk verification; emit C4 not B2.
     if entry is None or sidecar is None:
         return []
     findings: list[LintError] = []
@@ -1133,19 +858,10 @@ def check_c4(entry: dict[str, Any] | None, sidecar: dict[str, Any] | None,
     return findings
 
 
-# ---------------------------------------------------------------------------
-# Family D — Ordering rules
-# ---------------------------------------------------------------------------
 
 
 def check_d1(passport_audit_artifacts: list[dict[str, Any]] | None,
              location: str = "<passport>") -> list[LintError]:
-    """D1 — Latest persisted entry by max(verdict.verified_at) per (stage, agent,
-    deliverable_sha) tuple. Lint flags duplicate verified_at within group as
-    ordering ambiguity (D3 should make this impossible).
-
-    We report duplicates; selection logic itself isn't a runtime check.
-    """
     if not passport_audit_artifacts:
         return []
     findings: list[LintError] = []
@@ -1169,12 +885,6 @@ def check_d1(passport_audit_artifacts: list[dict[str, Any]] | None,
 
 def check_d2(proposals: list[dict[str, Any]] | None,
              location: str = "<output-dir>") -> list[LintError]:
-    """D2 — Path B proposal selection determinism check.
-
-    Lint surface: detect proposals sharing identical sidecar.timing.started_at
-    where run_id lex-max would be the only tie-breaker (legitimate but worth
-    surfacing as ambiguity warning).
-    """
     if not proposals:
         return []
     findings: list[LintError] = []
@@ -1195,14 +905,6 @@ def check_d2(proposals: list[dict[str, Any]] | None,
 
 def check_d3(passport_audit_artifacts: list[dict[str, Any]] | None,
              location: str = "<passport>") -> list[LintError]:
-    """D3 — every persisted verified_at strictly greater than every prior.
-
-    Validates monotonicity over the ledger as ordered. A correctly-running
-    orchestrator (using _next_verified_at_ms) emits monotonic verified_at;
-    if the ledger is not in append order we instead check lex-max property:
-    no entry's verified_at is < a later-indexed entry's verified_at.
-    Strictly: each entry's verified_at must be > all earlier entries'.
-    """
     if not passport_audit_artifacts:
         return []
     findings: list[LintError] = []
@@ -1225,17 +927,6 @@ def check_d3(passport_audit_artifacts: list[dict[str, Any]] | None,
 
 def check_d4(persisted_round: int | None, proposal_round: int | None,
              location: str = "<entry>") -> list[LintError]:
-    """D4 — higher-round unmerged proposals supersede lower-round persisted entries.
-
-    Lint surface: when an unmerged proposal exists alongside a persisted
-    entry for the same (stage, agent, deliverable_sha) tuple AND the
-    proposal's round is greater than the persisted round, surface the
-    supersession requirement (spec §3.7 family D row D4 + §5.6 A1.5).
-    The orchestrator must preempt Path A and run Path B with
-    supersession_required=true; persisted-mode lint flagging this lets
-    the caller see the supersession before the orchestrator processes
-    the artifacts.
-    """
     if persisted_round is None or proposal_round is None:
         return []
     if proposal_round > persisted_round:
@@ -1246,19 +937,10 @@ def check_d4(persisted_round: int | None, proposal_round: int | None,
     return []
 
 
-# ---------------------------------------------------------------------------
-# Family E — Lifecycle ownership
-# ---------------------------------------------------------------------------
 
 
 def check_e1_e2_e6(passport_audit_artifacts: list[dict[str, Any]] | None,
                    location: str = "<passport>") -> list[LintError]:
-    """E1/E2/E6 — post-hoc passport-shape checks.
-
-    Detect non-orchestrator-emitted entries by looking for entries that lack
-    the orchestrator-set fields (verified_at / verified_by). Also detect
-    AUDIT_FAILED entries in the passport (E5/E2 — never persisted).
-    """
     if not passport_audit_artifacts:
         return []
     findings: list[LintError] = []
@@ -1281,13 +963,6 @@ def check_e1_e2_e6(passport_audit_artifacts: list[dict[str, Any]] | None,
             findings.append(LintError("E1/E2/E6",
                 f"audit_artifact[{idx}].verdict.verified_by={verdict.get('verified_by')!r} not 'pipeline_orchestrator_agent'",
                 location))
-        # Codex round 3 P2 closure: §3.2 lifecycle-conditional table
-        # excludes AUDIT_FAILED from the persisted arm. A hand-edited
-        # passport entry with verified_at + verified_by + AUDIT_FAILED
-        # status would otherwise pass E1/E2/E6's verified_at + verified_by
-        # checks above (E5 lives at schema level for CLI modes via the
-        # persisted oneOf arm; passport scan needs the same enforcement
-        # because AUDIT_FAILED entries are forbidden in `audit_artifact[]`).
         if verdict.get("status") == "AUDIT_FAILED":
             findings.append(LintError("E5",
                 f"audit_artifact[{idx}].verdict.status='AUDIT_FAILED' is forbidden in "
@@ -1299,10 +974,6 @@ def check_e1_e2_e6(passport_audit_artifacts: list[dict[str, Any]] | None,
 
 def check_e3_e4(entry: dict[str, Any] | None, mode: str,
                 location: str = "<entry>") -> list[LintError]:
-    """E3/E4 — wrapper-emitted proposals carrying verified_at/verified_by are rejected.
-
-    Defense-in-depth on top of schema oneOf.proposal arm.
-    """
     if entry is None or mode != "proposal":
         return []
     findings: list[LintError] = []
@@ -1320,7 +991,6 @@ def check_e3_e4(entry: dict[str, Any] | None, mode: str,
 
 def check_e5(entry: dict[str, Any] | None, mode: str,
              location: str = "<entry>") -> list[LintError]:
-    """E5 — --mode persisted rejects AUDIT_FAILED status."""
     if entry is None or mode != "persisted":
         return []
     status = _safe_get(entry, "verdict", "status")
@@ -1332,8 +1002,6 @@ def check_e5(entry: dict[str, Any] | None, mode: str,
 
 
 def check_e7(entry: dict[str, Any] | None, location: str = "<entry>") -> list[LintError]:
-    """E7 — ack entry's verdict.status remains MATERIAL (not synthetic
-    'MATERIAL_ACKNOWLEDGED' or similar)."""
     if entry is None:
         return []
     if "acknowledgement" not in entry:
@@ -1346,13 +1014,9 @@ def check_e7(entry: dict[str, Any] | None, location: str = "<entry>") -> list[Li
     return []
 
 
-# ---------------------------------------------------------------------------
-# Family F — Naming conventions
-# ---------------------------------------------------------------------------
 
 
 def check_f1(run_id: Any, location: str = "<entry>") -> list[LintError]:
-    """F1 — run_id format <ISO-8601-Z>-<4-hex>."""
     if not isinstance(run_id, str):
         return [LintError("F1",
             f"run_id missing or not string (got {type(run_id).__name__})",
@@ -1367,10 +1031,6 @@ def check_f1(run_id: Any, location: str = "<entry>") -> list[LintError]:
 def check_f2(jsonl_path: Path | None, sidecar_path: Path | None,
              verdict_path: Path | None, entry_path: Path | None,
              mode: str, location: str = "<artifacts>") -> list[LintError]:
-    """F2 — 4 (proposal) or 3 (persisted) artifact basenames use bare run_id stem with
-    extensions .jsonl / .meta.json / .verdict.yaml / .audit_artifact_entry.json.
-    No stage/agent/deliverable prefix.
-    """
     findings: list[LintError] = []
     expectations: list[tuple[Path | None, str, str]] = [
         (jsonl_path, ".jsonl", "jsonl"),
@@ -1398,7 +1058,6 @@ def check_f2(jsonl_path: Path | None, sidecar_path: Path | None,
 
 def check_f3(sidecar: dict[str, Any] | None, sidecar_path: Path | None,
              location: str = "<sidecar>") -> list[LintError]:
-    """F3 — sidecar.run_id == file basename (with .meta.json stripped)."""
     if sidecar is None or sidecar_path is None:
         return []
     side_run_id = sidecar.get("run_id")
@@ -1414,13 +1073,9 @@ def check_f3(sidecar: dict[str, Any] | None, sidecar_path: Path | None,
     return []
 
 
-# ---------------------------------------------------------------------------
-# Aggregation per mode
-# ---------------------------------------------------------------------------
 
 
 def run_checks(ctx: LintContext) -> list[LintError]:
-    """Run every applicable rule for the given mode."""
     findings: list[LintError] = []
     mode = ctx.mode
 
@@ -1428,12 +1083,10 @@ def run_checks(ctx: LintContext) -> list[LintError]:
         findings.extend(check_a7(ctx.jsonl_events, location=str(ctx.jsonl_path or "<jsonl>")))
         return findings
 
-    # Proposal / persisted modes — full sweep
     entry_loc = str(ctx.entry_path or "<entry>")
     verdict_loc = str(ctx.verdict_path or "<verdict>")
     sidecar_loc = str(ctx.sidecar_path or "<sidecar>")
 
-    # Family A
     findings.extend(check_a1(ctx.entry, ctx.verdict, location=entry_loc))
     findings.extend(check_a2(ctx.entry, ctx.verdict, location=entry_loc))
     findings.extend(check_a3(ctx.entry, ctx.verdict, location=entry_loc))
@@ -1441,37 +1094,11 @@ def run_checks(ctx: LintContext) -> list[LintError]:
     findings.extend(check_a5(ctx.verdict, location=verdict_loc))
     findings.extend(check_a6(ctx.verdict, location=verdict_loc))
     if ctx.jsonl_events is not None:
-        # Codex round 6 P2 closure: A7 tool-event pairing is suspended for
-        # AUDIT_FAILED bundles. A failed audit's stream is legitimately
-        # truncated — codex may be killed after an item.started but before
-        # the matching item.completed — so unmatched starts are expected
-        # evidence, not pairing violations. §3.4 suspends Layer 3 cross-
-        # file rules for AUDIT_FAILED; the symmetric Layer 2 suspension
-        # for stream-shape (round 3 closure) applies to A7 too.
         v_status_for_a7 = (ctx.verdict or {}).get("verdict_status")
         if v_status_for_a7 != "AUDIT_FAILED":
             findings.extend(check_a7(ctx.jsonl_events, location=str(ctx.jsonl_path or "<jsonl>")))
-        # Codex round 3 P1 closure: A7 alone does not reject a JSONL that
-        # ends after `thread.started + turn.started` (no item.started, so
-        # no pairing violation). Phase 6.1's parse_audit_verdict.validate_
-        # stream_shape covers L2-3/L2-4 stream-shape gates: exactly one
-        # thread.started, second event is turn.started, exactly one
-        # terminal turn.completed strictly after the last agent_message,
-        # turn.completed.usage all integers >= 0 with input_tokens > 0,
-        # canonical UUID thread_id, no error events. Reuse it here so a
-        # truncated stream is rejected before the rest of the gate runs.
-        # AUDIT_FAILED bundles legitimately have malformed streams (codex
-        # was killed mid-run); §3.4 already suspends Layer 3 cross-file
-        # rules for them, and we apply the same suspension here.
         v_status = (ctx.verdict or {}).get("verdict_status")
         if v_status != "AUDIT_FAILED":
-            # Codex round 5 P2 closure: load parse_audit_verdict by file path
-            # via importlib so the stream-shape gate runs regardless of how
-            # this checker is invoked (CLI on sys.path, `python -m
-            # scripts.check_audit_artifact_consistency`, or imported as
-            # `scripts.check_audit_artifact_consistency` from elsewhere).
-            # Silent ImportError degrade was hiding the gate from package
-            # callers and letting truncated streams pass.
             module = _load_parse_audit_verdict()
             ParseError = module.ParseError
             try:
@@ -1485,18 +1112,6 @@ def run_checks(ctx: LintContext) -> list[LintError]:
                     str(ctx.jsonl_path or "<jsonl>"),
                 ))
             else:
-                # Codex round 8 P1 closure: stream-shape alone validates
-                # ordering / usage / canonical UUID but does NOT verify the
-                # last agent_message contains a parseable Section 6 verdict.
-                # A bundle whose JSONL ends with arbitrary text or no
-                # verdict at all could pass stream-shape and exit 0 as long
-                # as the separate verdict.yaml mirrored the entry. L2-4 in
-                # spec §5.2 is `parse_audit_verdict.py --probe` — extract
-                # the last agent_message and parse_section6 on its text.
-                # cmd_probe in parse_audit_verdict already chains all three
-                # checks; we replicate that chain here without invoking
-                # the module's CLI (avoids subprocess overhead in lint
-                # path) and capture each layer as its own LintError.
                 try:
                     verdict_text = module.extract_verdict_text(ctx.jsonl_events)
                 except ParseError as e:
@@ -1508,9 +1123,6 @@ def run_checks(ctx: LintContext) -> list[LintError]:
                     ))
                 else:
                     try:
-                        # Probe-style: pass current_round=None to accept any
-                        # parseable summary; cross-field count validation is
-                        # already covered by A5 against the verdict.yaml.
                         module.parse_section6(verdict_text, current_round=None)
                     except ParseError as e:
                         findings.append(LintError(
@@ -1521,21 +1133,8 @@ def run_checks(ctx: LintContext) -> list[LintError]:
                             str(ctx.jsonl_path or "<jsonl>"),
                         ))
 
-    # Codex round 9 P2 closure: §3.4 + §5.6 Path B5 + §3.7 family B note say
-    # "Layer 3 verification is suspended for AUDIT_FAILED" — the orchestrator
-    # short-circuits to BLOCK with failure_reason without running L3-2..L3-8
-    # gates. A failed audit caused by bundle mutation legitimately has a
-    # different live deliverable SHA from the recorded audit-time SHA;
-    # treating that as a B2/B3 violation would reject the failure-signaling
-    # artifact instead of letting the orchestrator surface failure_reason.
-    # Same suspension extends to B4 git_sha, B5 timing arithmetic, B7
-    # cross-file basename / path resolution: all are Layer 3 cross-file
-    # verification rules that don't apply when the audit boundary itself
-    # failed. B6 is suspended internally by its own AUDIT_FAILED branch
-    # (spec §3.4 rule 6 + F-027); B1 has its own conditional handling.
     is_audit_failed = (ctx.verdict or {}).get("verdict_status") == "AUDIT_FAILED"
 
-    # Family B
     findings.extend(check_b1(ctx.sidecar, ctx.jsonl_events, ctx.verdict, location=sidecar_loc))
     if not is_audit_failed:
         findings.extend(check_b2(ctx.entry, ctx.sidecar, ctx.repo_root, location=entry_loc))
@@ -1551,24 +1150,13 @@ def run_checks(ctx: LintContext) -> list[LintError]:
     findings.extend(check_b9(ctx.entry, ctx.sidecar, location=entry_loc))
     findings.extend(check_b10(ctx.entry, ctx.verdict, mode, location=entry_loc))
 
-    # Family C
     findings.extend(check_c1(ctx.entry, ctx.verdict, location=entry_loc))
     findings.extend(check_c2(ctx.entry, ctx.sidecar, location=entry_loc))
-    # C3 needs prior_entry (passport scan) — skipped in single-entry mode unless
-    # the caller passes a passport. For ack entries we'd compare against the latest
-    # MATERIAL non-ack entry of the same (stage, agent, deliverable_sha).
     if mode == "persisted" and ctx.passport_audit_artifacts is not None and ctx.entry is not None:
         if "acknowledgement" in ctx.entry:
             prior = _find_latest_material_entry_for_ack(
                 ctx.passport_audit_artifacts, ctx.entry)
             if prior is None:
-                # Codex round 5 P1 closure: an ack entry without a prior
-                # MATERIAL entry of the same (stage, agent, deliverable_sha,
-                # run_id) tuple violates C3's copy contract by construction
-                # — there is nothing to copy from. A standalone ack or one
-                # whose copied fields were altered to break the tuple match
-                # would silently pass C3 if `prior is None` skipped the
-                # check. Surface as C3 finding.
                 findings.append(LintError(
                     "C3",
                     f"acknowledgement entry has no prior MATERIAL entry to copy "
@@ -1584,21 +1172,11 @@ def run_checks(ctx: LintContext) -> list[LintError]:
                 findings.extend(check_c3(ctx.entry, prior, location=entry_loc))
     findings.extend(check_c4(ctx.entry, ctx.sidecar, location=entry_loc))
 
-    # Family D
     if ctx.passport_audit_artifacts is not None:
         findings.extend(check_d1(ctx.passport_audit_artifacts, location=str(ctx.passport_path or "<passport>")))
         findings.extend(check_d3(ctx.passport_audit_artifacts, location=str(ctx.passport_path or "<passport>")))
         findings.extend(check_e1_e2_e6(ctx.passport_audit_artifacts, location=str(ctx.passport_path or "<passport>")))
 
-    # Codex round 13 P2 closure: D2/D4 supersession is only meaningful in
-    # persisted mode (proposal mode is itself the unmerged proposal). When
-    # --mode persisted runs with --output-dir present, scan the dir for
-    # OTHER unmerged proposal entries matching the same (stage, agent,
-    # deliverable_sha) tuple, then run:
-    #   - D2: detect ambiguous proposal selection (proposals sharing
-    #     started_at where run_id lex-max would be the only tie-breaker)
-    #   - D4: detect supersession requirement — a higher-round unmerged
-    #     proposal preempts the persisted entry's Path A selection
     if mode == "persisted" and ctx.output_dir is not None and ctx.output_dir.is_dir() and ctx.entry is not None:
         proposals = _scan_unmerged_proposals(ctx.output_dir, ctx.entry,
                                               exclude_path=ctx.entry_path)
@@ -1613,12 +1191,10 @@ def run_checks(ctx: LintContext) -> list[LintError]:
                     location=str(p.get("entry_path") or "<proposal-entry>"),
                 ))
 
-    # Family E
     findings.extend(check_e3_e4(ctx.entry, mode, location=entry_loc))
     findings.extend(check_e5(ctx.entry, mode, location=entry_loc))
     findings.extend(check_e7(ctx.entry, location=entry_loc))
 
-    # Family F
     if ctx.entry is not None:
         findings.extend(check_f1(ctx.entry.get("run_id"), location=entry_loc))
     findings.extend(check_f2(ctx.jsonl_path, ctx.sidecar_path, ctx.verdict_path,
@@ -1631,8 +1207,6 @@ def run_checks(ctx: LintContext) -> list[LintError]:
 def _find_latest_material_entry_for_ack(
     artifacts: list[dict[str, Any]], ack_entry: dict[str, Any]
 ) -> dict[str, Any] | None:
-    """Find the prior MATERIAL entry (no acknowledgement) matching the ack
-    entry's (stage, agent, deliverable_sha, run_id) tuple, latest by verified_at."""
     key = (ack_entry.get("stage"), ack_entry.get("agent"),
            ack_entry.get("deliverable_sha"), ack_entry.get("run_id"))
     candidates = []
@@ -1656,22 +1230,6 @@ def _scan_unmerged_proposals(
     output_dir: Path, persisted_entry: dict[str, Any],
     exclude_path: Path | None = None,
 ) -> list[dict[str, Any]]:
-    """Scan output_dir for unmerged proposal entries matching the persisted
-    entry's (stage, agent, deliverable_sha) tuple.
-
-    `exclude_path` is the persisted entry's own path (when present in
-    output_dir, e.g. fixture smoke tests where the persisted entry hasn't
-    been moved to consumed/ yet) — exclude it so we don't compare an
-    entry against itself.
-
-    Returns a list of dicts shaped {entry: <parsed entry>, sidecar: <parsed
-    sidecar>, entry_path: <Path>} so D2/D4 callers can read both sides
-    (entry has verdict.round; sidecar has timing.started_at).
-    Errors loading any single proposal are silently skipped — D2/D4 are
-    advisory checks; SCHEMA findings on those files would already fire
-    via validate_against_schema if they were the target of --mode
-    proposal in a separate invocation.
-    """
     key = (persisted_entry.get("stage"), persisted_entry.get("agent"),
            persisted_entry.get("deliverable_sha"))
     proposals: list[dict[str, Any]] = []
@@ -1693,14 +1251,12 @@ def _scan_unmerged_proposals(
             continue
         if not isinstance(entry_data, dict):
             continue
-        # Proposal arm: no verified_at / verified_by
         verdict = entry_data.get("verdict") or {}
         if "verified_at" in verdict or "verified_by" in verdict:
             continue
         if (entry_data.get("stage"), entry_data.get("agent"),
                 entry_data.get("deliverable_sha")) != key:
             continue
-        # Try to load companion sidecar (for D2 started_at)
         sidecar_path = entry_path.parent / entry_path.name.replace(
             ".audit_artifact_entry.json", ".meta.json")
         sidecar_data: dict[str, Any] = {}
@@ -1719,13 +1275,9 @@ def _scan_unmerged_proposals(
     return proposals
 
 
-# ---------------------------------------------------------------------------
-# Schema validation (defense in depth — re-run schemas at lint time)
-# ---------------------------------------------------------------------------
 
 
 def validate_against_schema(doc: Any, schema_path: Path) -> list[LintError]:
-    """Validate a document against a JSON Schema; return findings (one per error)."""
     try:
         from jsonschema import Draft202012Validator
         with schema_path.open("r", encoding="utf-8") as f:
@@ -1743,20 +1295,9 @@ def validate_against_schema(doc: Any, schema_path: Path) -> list[LintError]:
         return [LintError("SCHEMA", f"validator error: {e}", str(schema_path.name))]
 
 
-# ---------------------------------------------------------------------------
-# §3.7 F4 example-validation harness
-# ---------------------------------------------------------------------------
 
 
 def run_example_harness(repo_root: Path) -> list[LintError]:
-    """F4 — walk docs/design/*.md, find code-fenced example payloads, validate
-    against the appropriate schema. Any spec drift emerges as findings.
-
-    We look for fenced blocks marked ```yaml / ```json / ```jsonl. For each
-    block, we apply heuristics: if it contains 'verdict_status:' it's a verdict
-    file; 'audit_artifact:' is a Schema 9 list of entries; 'codex_cli_version:'
-    is a sidecar; first event 'thread.started' is a JSONL stream.
-    """
     findings: list[LintError] = []
     design_dir = repo_root / "docs/design"
     if not design_dir.exists():
@@ -1797,24 +1338,20 @@ def run_example_harness(repo_root: Path) -> list[LintError]:
 def _classify_and_validate_block(
     block: str, lang: str | None, md_path: Path, fence_start: int
 ) -> list[LintError]:
-    """Heuristically classify a fenced block and validate against the right schema."""
     out: list[LintError] = []
     location = f"{md_path}:{fence_start}"
     stripped = block.strip()
     if not stripped:
         return []
 
-    # JSONL detection — multiple lines each starting with `{"type":`
     looks_like_jsonl = (
         ("\n" in stripped) and all(
             s.strip().startswith("{") for s in stripped.splitlines() if s.strip()
         )
     )
-    # heuristic guard: at least one line looks like a JSON object with a "type" field
     if looks_like_jsonl and ('"type":"thread.started"' in stripped or
                              '"type":"turn.started"' in stripped or
                              '"type":"item.completed"' in stripped):
-        # Validate each line against jsonl schema
         try:
             with JSONL_SCHEMA_PATH.open("r", encoding="utf-8") as fh:
                 jsonl_schema = json.load(fh)
@@ -1826,10 +1363,7 @@ def _classify_and_validate_block(
                 line = line.strip()
                 if not line:
                     continue
-                # Skip ellipsis-only schematic rows from the spec, e.g.
-                # `..."input_tokens":...,...`
                 if "..." in line:
-                    # Mark as "schematic, not validated" if it contains literal '...'
                     out.append(LintError("F4",
                         f"schematic JSONL line contains '...' placeholder (skipped from validation)",
                         f"{md_path}:{ln_idx}",
@@ -1851,17 +1385,12 @@ def _classify_and_validate_block(
         return out
 
     if lang == "yaml":
-        # Cheap pre-filter: only parse blocks that LOOK like audit artifacts.
-        # The harness's job is to surface drift in §3.1/§3.3/§3.4/§3.5
-        # examples, not lint every YAML fence in every design doc.
         audit_signature_keys = (
             "audit_artifact:", "verdict_status:", "codex_cli_version:",
             "primary_deliverables:", "audit_template_path:",
         )
         if not any(sig in stripped for sig in audit_signature_keys):
             return out
-        # parse as YAML — use timestamp-as-string loader so we don't double-flag
-        # `2026-04-30T15:22:04.123Z` as a YAML datetime object (schema needs str).
         try:
             doc = yaml.load(stripped, Loader=_StrTimestampSafeLoader)
         except yaml.YAMLError as e:
@@ -1869,18 +1398,14 @@ def _classify_and_validate_block(
             return out
         if not isinstance(doc, dict):
             return out
-        # Classify
         if "verdict_status" in doc:
-            # verdict file
             out.extend([_relabel(f, "F4") for f in
                         validate_against_schema(doc, VERDICT_SCHEMA_PATH)])
             out[-len(out) or 0:] = [_with_location(f, location) for f in out[-len(out) or 0:]]
         elif "codex_cli_version" in doc:
-            # sidecar — but note this section may have hyphen drift in timestamps
             out.extend([_with_location(_relabel(f, "F4"), location) for f in
                         validate_against_schema(doc, SIDECAR_SCHEMA_PATH)])
         elif "audit_artifact" in doc:
-            # Schema 9 list of persisted entries
             entries = doc.get("audit_artifact") or []
             if isinstance(entries, list):
                 for idx, e in enumerate(entries):
@@ -1889,7 +1414,6 @@ def _classify_and_validate_block(
                         out.extend([_with_location(_relabel(f, "F4"), loc) for f in
                                     validate_against_schema(e, ENTRY_SCHEMA_PATH)])
         elif {"stage", "agent", "deliverable_path", "run_id"} <= set(doc.keys()):
-            # bare entry block
             out.extend([_with_location(_relabel(f, "F4"), location) for f in
                         validate_against_schema(doc, ENTRY_SCHEMA_PATH)])
         return out
@@ -1901,7 +1425,6 @@ def _classify_and_validate_block(
             return out
         if not isinstance(doc, dict):
             return out
-        # Same classification
         if "verdict_status" in doc:
             out.extend([_with_location(_relabel(f, "F4"), location) for f in
                         validate_against_schema(doc, VERDICT_SCHEMA_PATH)])
@@ -1924,20 +1447,9 @@ def _with_location(f: LintError, location: str) -> LintError:
     return LintError(f.rule_id, f.message, location)
 
 
-# ---------------------------------------------------------------------------
-# CLI
-# ---------------------------------------------------------------------------
 
 
 class _ExUsageParser(argparse.ArgumentParser):
-    """ArgumentParser subclass enforcing the EX_USAGE=64 contract.
-
-    Codex round 4 P3 closure: stock argparse calls sys.exit(2) on any
-    parser-level failure (invalid --mode value, unknown option, missing
-    required arg). The CLI contract documented at the top of this module
-    promises 64 EX_USAGE for every bad-CLI-arg case. Override .error() so
-    the exit code matches the contract.
-    """
 
     def error(self, message: str) -> None:  # type: ignore[override]
         self.print_usage(sys.stderr)
@@ -1974,11 +1486,9 @@ def _autodiscover(output_dir: Path | None, run_id: str | None,
                   jsonl: Path | None, sidecar: Path | None,
                   verdict: Path | None, entry: Path | None,
                   mode: str) -> tuple[Path | None, Path | None, Path | None, Path | None]:
-    """Fill missing artifact paths from --output-dir + --run-id."""
     if output_dir is None:
         return jsonl, sidecar, verdict, entry
     if run_id is None and entry is not None and entry.exists():
-        # peek run_id from entry
         try:
             data = json.loads(entry.read_text(encoding="utf-8"))
             run_id = data.get("run_id")
@@ -1993,10 +1503,6 @@ def _autodiscover(output_dir: Path | None, run_id: str | None,
     if verdict is None:
         verdict = output_dir / f"{run_id}.verdict.yaml"
     if entry is None:
-        # Persisted mode entry files are conventionally moved to consumed/
-        # at §4.9 step 9, but the CLI must still be able to read an entry
-        # the caller has on disk. Default to the bare-run_id name; if not
-        # found, fall back to consumed/<run_id>.audit_artifact_entry.json.
         candidate = output_dir / f"{run_id}.audit_artifact_entry.json"
         consumed = output_dir / "consumed" / f"{run_id}.audit_artifact_entry.json"
         if candidate.exists():
@@ -2004,7 +1510,7 @@ def _autodiscover(output_dir: Path | None, run_id: str | None,
         elif consumed.exists():
             entry = consumed
         else:
-            entry = candidate  # report the missing path in the loader error
+            entry = candidate
     return jsonl, sidecar, verdict, entry
 
 
@@ -2012,27 +1518,18 @@ def main(argv: list[str] | None = None) -> int:
     parser = _build_parser()
     args = parser.parse_args(argv)
 
-    # Harness mode
     if args.example_validation_harness:
         repo_root = args.repo_root or REPO_ROOT
         findings = run_example_harness(repo_root)
         for f in findings:
             print(f.render())
-        # Only error-severity findings drive a non-zero exit. Info findings
-        # (e.g., schematic '...' placeholders the harness intentionally skips)
-        # are surfaced but don't fail the run.
         return 1 if any(f.severity == "error" for f in findings) else 0
 
     if args.mode is None:
-        # Phase 6.1 EX_USAGE convention is exit 64. argparse's parser.error()
-        # calls sys.exit(2), which would silently downgrade our usage errors;
-        # print + return 64 keeps the exit-code contract aligned with
-        # scripts/audit_snapshot.py and scripts/run_codex_audit.sh.
         print("ERROR: either --mode or --example-validation-harness is required",
               file=sys.stderr)
         return 64
 
-    # jsonl-stream mode — orchestrator §5.2 L2-5 invocation
     if args.mode == "jsonl-stream":
         if args.jsonl is None:
             print("ERROR: --mode jsonl-stream requires --jsonl", file=sys.stderr)
@@ -2048,15 +1545,11 @@ def main(argv: list[str] | None = None) -> int:
         ctx = LintContext(mode="jsonl-stream", jsonl_events=events,
                           jsonl_path=args.jsonl, repo_root=args.repo_root or REPO_ROOT)
         findings = run_checks(ctx)
-        # Per spec §5.2 L2-5 the orchestrator wants the offending item.id and
-        # reason on stderr when pairing fails. We mirror to stdout too so the
-        # CLI output is grep-friendly in interactive use.
         for f in findings:
             print(f.render())
             print(f.render(), file=sys.stderr)
         return 1 if any(f.severity == "error" for f in findings) else 0
 
-    # proposal / persisted modes
     jsonl, sidecar, verdict, entry = _autodiscover(
         args.output_dir, args.run_id, args.jsonl, args.sidecar,
         args.verdict, args.entry, args.mode,
@@ -2075,12 +1568,6 @@ def main(argv: list[str] | None = None) -> int:
         print(f"ERROR: cannot load entry {entry}: {e}", file=sys.stderr)
         return 2
 
-    # Codex round 5 traceback closure: a non-object entry payload (caller
-    # passed `[]` / a scalar / null) would crash check_e3_e4 with
-    # AttributeError on `entry.get(...)`. Surface as a SCHEMA finding
-    # instead — schema validation below would also catch it, but bailing
-    # early avoids the cross-field rules running on a non-dict and
-    # producing tracebacks before the schema finding is rendered.
     if not isinstance(entry_data, dict):
         print(
             f"ERROR: entry {entry} is not a JSON object "
@@ -2090,25 +1577,13 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 2
 
-    # Schema validation on the entry first (defense in depth — the oneOf
-    # proposal/persisted arms enforce verified_at presence + AUDIT_FAILED
-    # exclusion at this layer, before any cross-field rule fires).
     schema_findings: list[LintError] = list(
         validate_against_schema(entry_data, ENTRY_SCHEMA_PATH)
     )
 
-    # Codex round 2 P1 closure: --mode persisted MUST enforce the persisted
-    # oneOf arm specifically. JSON Schema oneOf accepts EITHER arm by
-    # construction, so a proposal-shaped entry (no verified_at, no
-    # verified_by, possibly AUDIT_FAILED status) would silently pass
-    # `--mode persisted`. The mode flag is the lifecycle assertion the
-    # caller is making about the entry; the lint must enforce it.
-    # E3/E4 are the spec rules for proposal-mode rejection of orchestrator
-    # fields; the symmetric rule for persisted mode lives here.
     verdict_block = entry_data.get("verdict") if isinstance(entry_data, dict) else None
     if isinstance(verdict_block, dict):
         if args.mode == "persisted":
-            # persisted arm requires verified_at + verified_by, forbids AUDIT_FAILED
             if "verified_at" not in verdict_block:
                 schema_findings.append(LintError(
                     "E3", "--mode persisted: entry.verdict.verified_at is required "
@@ -2126,7 +1601,6 @@ def main(argv: list[str] | None = None) -> int:
                           "§3.2 lifecycle-conditional table)",
                     str(entry)))
         elif args.mode == "proposal":
-            # proposal arm forbids verified_at + verified_by + acknowledgement
             if "verified_at" in verdict_block:
                 schema_findings.append(LintError(
                     "E4", "--mode proposal: entry.verdict.verified_at must be absent "
@@ -2144,15 +1618,6 @@ def main(argv: list[str] | None = None) -> int:
                           "(orchestrator-only write per §5.4)",
                     str(entry)))
 
-    # Companion artifacts (sidecar + verdict + jsonl) are REQUIRED in
-    # Codex round 16 P2 closure: spec §5.2 says the orchestrator follows
-    # entry.artifact_paths, so when caller only passes `--entry` (and a
-    # `--repo-root`), fall back to those declared paths to locate the
-    # JSONL/sidecar/verdict before emitting "missing companion" errors.
-    # The B7 path-resolution check (round 8) still verifies these match
-    # the recorded paths; this just removes the ergonomic gap that
-    # required redundant flags for a passport/proposal entry that
-    # already declares its own artifact bundle.
     artifact_paths = entry_data.get("artifact_paths") if isinstance(entry_data, dict) else None
     if isinstance(artifact_paths, dict):
         repo_root = args.repo_root or REPO_ROOT
@@ -2169,12 +1634,6 @@ def main(argv: list[str] | None = None) -> int:
             if isinstance(recorded, str) and recorded:
                 verdict = (repo_root / recorded).resolve()
 
-    # proposal/persisted modes — they ARE the Layer 2/3 evidence Phase 6.3
-    # is supposed to gate (codex round 1 P1: silently treating missing
-    # files as None let valid-looking entries return exit 0 with no audit
-    # evidence). When auto-discovered or explicitly given path doesn't
-    # exist, surface as an artifact-incomplete finding (B7 family — the
-    # bundle is supposed to be complete by §4.9 step 9).
     def _missing_companion(role: str, path: Path | None) -> None:
         if path is None:
             schema_findings.append(LintError(
@@ -2203,13 +1662,6 @@ def main(argv: list[str] | None = None) -> int:
         except Exception as e:
             print(f"ERROR: cannot load sidecar {sidecar}: {e}", file=sys.stderr)
             return 2
-        # Codex round 6 P2 closure: a non-object companion artifact (e.g.,
-        # `[]` parsed as YAML) records a SCHEMA finding via
-        # validate_against_schema but `.get(...)` calls in cross-field
-        # checks would still raise AttributeError before the finding
-        # renders. Coerce non-dict to None so cross-field rules see "no
-        # companion" and skip cleanly; the SCHEMA finding still surfaces
-        # the rejection and exit code remains 1.
         schema_findings.extend(
             validate_against_schema(sidecar_data, SIDECAR_SCHEMA_PATH)
         )
@@ -2231,37 +1683,20 @@ def main(argv: list[str] | None = None) -> int:
 
     events = None
     if jsonl is not None and jsonl.exists():
-        # Codex round 11 P2 closure: AUDIT_FAILED bundles can have a
-        # partial / non-JSON line at the end (codex was SIGKILL'd
-        # mid-write); _load_jsonl() raises ValueError on those, returning
-        # exit 2 as internal error and contradicting the round-9 schema
-        # suspension immediately below. Decide on AUDIT_FAILED before
-        # _load_jsonl runs so failure-signaling proposals with
-        # partially-written streams are handled cleanly.
         verdict_status_for_jsonl = (
             verdict_data.get("verdict_status") if isinstance(verdict_data, dict) else None
         )
         if verdict_status_for_jsonl == "AUDIT_FAILED":
-            # Skip per-row schema validation entirely; A7 / stream-shape
-            # are also suspended in run_checks. Best-effort load still
-            # populates events for the entry-side family A rules that
-            # don't depend on stream completeness — but a hard parse
-            # failure is acceptable evidence of "audit was killed mid-
-            # write" rather than a lint-blocking error.
             try:
                 events = _load_jsonl(jsonl)
             except ValueError:
-                events = None  # forensic-only bundle; stream is unparseable
+                events = None
         else:
             try:
                 events = _load_jsonl(jsonl)
             except ValueError as e:
                 print(f"ERROR: cannot load jsonl {jsonl}: {e}", file=sys.stderr)
                 return 2
-            # Validate every JSONL row against the per-row schema. Stream-shape
-            # rules (A7 + parse_audit_verdict.py probe-style stream invariants)
-            # run separately in the family A check; the per-row schema gate
-            # ensures malformed rows don't reach those stream checks.
             for row_idx, row in enumerate(events, start=1):
                 schema_findings.extend([
                     LintError(err.rule_id, err.message,
@@ -2293,18 +1728,6 @@ def main(argv: list[str] | None = None) -> int:
         repo_root=args.repo_root or REPO_ROOT,
     )
 
-    # Codex round 12 P2 closure: when any schema-level finding fires, we
-    # must NOT proceed into run_checks. Cross-field rules call .get() /
-    # set() on nested fields assuming the schema-defined types — a value
-    # that satisfies the top-level isinstance(dict) check (added round 5/6)
-    # but has a malformed nested field (e.g. timing: [1] satisfies dict at
-    # the root but timing.get(...) crashes; finding_ids: [{}] satisfies
-    # array but `set(finding_ids)` crashes building a set of unhashable
-    # dicts) would trace back instead of producing the documented lint
-    # rejection. Short-circuit on any error-severity SCHEMA finding —
-    # the schema rejection is itself the lint result; the cross-field
-    # rules have nothing to add when the input doesn't match the schema
-    # contract they presuppose.
     has_schema_error = any(
         f.rule_id == "SCHEMA" and f.severity == "error" for f in schema_findings
     )

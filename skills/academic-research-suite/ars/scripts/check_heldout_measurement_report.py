@@ -1,74 +1,4 @@
 #!/usr/bin/env python3
-"""Validate ARS held-out measurement reports against the #654/#664 contract.
-
-Layers:
-  1. JSON Schema (evals/heldout/measurement_report.schema.json) — shape,
-     enums, const attestations (rubric_precommitted / raw_published /
-     raw_outputs.retained), and the version/suite branches B1-B8.
-  2. Cross-field invariants I1-I15 — rules a schema cannot express.
-     Invariants run only on schema-valid reports (schema errors short-circuit).
-  3. Reference resolution R1-R6 (CLI/CI only; validate_report(...,
-     resolve_refs=True)) — attested references must resolve: the rubric file
-     exists and matches its hash, raw-output paths exist, the suite commit is
-     a real object in this repository.
-  4. Location binding L1 (path-aware entry points) — a report filed under
-     evals/heldout/<dir>/ must declare suite == <dir>.
-
-Invariants:
-  I1   aggregate.agreement.rate equals 1 - |divergent| / |items judged by >=2
-       distinct judges| (tolerance 0.005); null iff no such item exists.
-  I2   derived model-judge minimum: a decision-relevant, non-mechanical run with
-       judge_plan.exception == "none" requires >= 2 judges drawn from >= 2
-       distinct model families (families compared case-/NFKC-folded). The
-       paired-controls-only human_expert_panel exception is schema-closed and
-       its suite-owned evidence is resolved by R6.
-  I3   declared divergent items that are not actually divergent are rejected
-       (declared set must not exceed the recomputed set).
-  I4   every adjudication override targets a judge that exists AND an item
-       that judge actually scored.
-  I5   suite is a key of evals/heldout/suite_registry.json and suite_class
-       matches the registry; the registry itself must be well-formed.
-  I6   decision_relevant runs require replicates.per_item >= 2 unless a
-       written replicates.exception is present.
-  I7   raw_outputs.paths is non-empty.
-  I8   every recomputed divergent item must be listed in
-       aggregate.agreement.divergent_items (divergence is never averaged
-       away). With I3 this is set equality.
-  I9   identity hygiene: no duplicate judge_id; no model_id under two
-       families; no two judges sharing (model_id, prompt_ref); no duplicate
-       item_id within one judge's per_item; no two distinct raw item ids that
-       fold (NFKC + format-character strip) to the same id; per-item verdict
-       key-sets must match across judges on comparable items.
-  I10  in adjudication-required classes, every divergent item needs >= 1
-       override recording its resolution; in judge-bearing classes without
-       adjudication, divergence requires a non-empty agreement.note.
-  I11  decision-relevant runs: an item judged by some judges but not others
-       must be named in attempts.blocked_runs and partial_published must be
-       true. (Non-decision runs get warning W1 instead.)
-  I12  measurement_date must be a real calendar date.
-  I13  v1.1 flags-only adjudication labels the headline and caveats as a lower
-       bound; rubric direction is frozen by reference.
-  I14  v1.1 pre-registration, amendment ordering, design/arm vocabulary, and
-       declared timing/ordering/concurrency claims remain internally coherent.
-  I15  v1.0 is accepted only for the exact path+hash frozen before v1.1; new
-       or modified rows cannot select the weaker version.
-
-Warnings (never gate):
-  W1   judges cover different item sets on a non-decision-relevant run.
-
-Usage:
-  python scripts/check_heldout_measurement_report.py report.json [...]
-  python scripts/check_heldout_measurement_report.py --all
-      # walks evals/heldout/ (following directory symlinks, cycle-guarded)
-      # and validates every JSON file carrying the opt-in
-      # "measurement_contract" key. Files without the key are never parsed;
-      # a file WITH the key that fails strict parsing (duplicate keys,
-      # non-finite numbers, undecodable bytes) fails loudly; a near-miss
-      # marker value (homoglyph / stray whitespace) fails loudly.
-      # Legacy rows are out of scope by design.
-
-Exit 0 on pass (warnings may print to stderr), 1 on any error.
-"""
 from __future__ import annotations
 
 import argparse
@@ -110,14 +40,6 @@ def _reject_duplicate_keys(pairs: list[tuple[str, object]]) -> dict:
 
 
 def _loads_strict(text: str) -> dict:
-    """JSON load rejecting duplicate keys and NaN/Infinity.
-
-    Duplicate keys are last-value-wins in plain json.loads, which would let a
-    file carry `"raw_published": false, ... "raw_published": true` — passing
-    the const attestation while reading as false to a human. Same fail-closed
-    stance as cross_model_handoff / check_degradation_registry /
-    check_evals_gold_set.
-    """
     return json.loads(
         text,
         object_pairs_hook=_reject_duplicate_keys,
@@ -146,13 +68,11 @@ def _execution_validator() -> jsonschema.Draft202012Validator:
 
 
 def supported_contract_versions() -> tuple[str, ...]:
-    """Supported markers, single-sourced from the schema enum."""
     values = _validator().schema["properties"][MARKER_KEY]["enum"]
     return tuple(values)
 
 
 def contract_version() -> str:
-    """Current template marker — the final schema-enum entry."""
     return supported_contract_versions()[-1]
 
 
@@ -162,7 +82,6 @@ def _suite_class_enum() -> list[str]:
 
 @functools.cache
 def _suite_registry() -> tuple[dict, tuple[str, ...]]:
-    """(registry mapping, registry-level errors). Fail-closed on bad registry."""
     errors: list[str] = []
     try:
         raw = _loads_strict(REGISTRY_PATH.read_text(encoding="utf-8"))
@@ -179,29 +98,17 @@ def _suite_registry() -> tuple[dict, tuple[str, ...]]:
 
 
 def is_contract_report(obj: dict) -> bool:
-    """True when the file opts into the #654 contract (any version)."""
     marker = obj.get(MARKER_KEY)
     return isinstance(marker, str) and marker.startswith(CONTRACT_PREFIX)
 
 
 def _fold(value: str) -> str:
-    """NFKC-fold, strip Unicode format characters (Cf), casefold.
-
-    The #524 lesson: fold BEFORE comparison in a gate, or a homoglyph /
-    zero-width re-spelling slips through.
-    """
     normalized = unicodedata.normalize("NFKC", value)
     stripped = "".join(c for c in normalized if unicodedata.category(c) != "Cf")
     return stripped.casefold().strip()
 
 
 def marker_status(obj: dict) -> str:
-    """'contract' | 'near_miss' | 'absent' for a parsed JSON object.
-
-    Any presence of the marker KEY with a non-conforming value (null, number,
-    empty or unrelated string, homoglyph spelling) is a near-miss — a file
-    that mentions the contract never silently skips validation.
-    """
     if MARKER_KEY not in obj:
         return "absent"
     marker = obj[MARKER_KEY]
@@ -211,15 +118,11 @@ def marker_status(obj: dict) -> str:
 
 
 def _names_item(folded_entry: str, folded_item: str) -> bool:
-    """True when folded_entry names folded_item as a delimited token — an id
-    embedded in a longer id (rp-02 in rp-020) or a concatenated blob does not
-    count as naming the gap."""
     pattern = rf"(?<![0-9a-z_-]){re.escape(folded_item)}(?![0-9a-z_-])"
     return re.search(pattern, folded_entry) is not None
 
 
 def _typed(value: object) -> object:
-    """Type-tagged canonical form so 1 != True != 1.0 in payload comparison."""
     if isinstance(value, bool):
         return ("bool", value)
     if isinstance(value, int):
@@ -238,12 +141,6 @@ def _typed(value: object) -> object:
 
 
 def _has_affirmed_claim(text: str, pattern: str) -> bool:
-    """Match a claim only when it is not locally negated.
-
-    This is intentionally conservative lexical binding, not semantic parsing:
-    nearby ``no/not/never/without/neither`` in the same clause suppresses the
-    match, so "not run concurrently" cannot create a concurrency attestation.
-    """
     for match in re.finditer(pattern, text):
         prefix = text[max(0, match.start() - 100):match.start()]
         clause = re.split(r'''[.;:!?",\[\]{}]|\b(?:but|however)\b''', prefix)[-1]
@@ -254,7 +151,6 @@ def _has_affirmed_claim(text: str, pattern: str) -> bool:
 
 
 def _parse_timestamp(value: str) -> _dt.datetime:
-    """Parse a schema-validated RFC 3339 timestamp as an aware datetime."""
     parsed = _dt.datetime.fromisoformat(value.replace("Z", "+00:00"))
     if parsed.tzinfo is None:
         raise ValueError("timestamp lacks an offset")
@@ -262,7 +158,6 @@ def _parse_timestamp(value: str) -> _dt.datetime:
 
 
 def _execution_claim_errors(manifest: dict, claims: set[str]) -> list[str]:
-    """Prove declared execution claims from per-call manifest evidence."""
     errors: list[str] = []
     calls = manifest["calls"]
     parsed_calls: list[tuple[dict, _dt.datetime, _dt.datetime]] = []
@@ -271,8 +166,6 @@ def _execution_claim_errors(manifest: dict, claims: set[str]) -> list[str]:
             started = _parse_timestamp(call["started_at"])
             completed = _parse_timestamp(call["completed_at"])
         except (TypeError, ValueError):
-            # Normally caught by the schema format checker; keep this helper
-            # fail-closed when unit-called or when parser behavior changes.
             errors.append(
                 f"R5: call {call.get('call_id')!r} has an invalid timestamp"
             )
@@ -347,7 +240,6 @@ def _execution_claim_errors(manifest: dict, claims: set[str]) -> list[str]:
 
 
 def _invariant_findings(report: dict) -> tuple[list[str], list[str]]:
-    """Cross-field invariants I1-I15. Assumes the report is schema-valid."""
     errors: list[str] = []
     warnings: list[str] = []
 
@@ -358,7 +250,6 @@ def _invariant_findings(report: dict) -> tuple[list[str], list[str]]:
     agreement = report["aggregate"]["agreement"]
     adjudication = report["adjudication"]
 
-    # ---- I9: identity hygiene (judges) -------------------------------------
     judge_ids = [_fold(j["judge_id"]) for j in judges]
     if len(judge_ids) != len(set(judge_ids)):
         errors.append(f"I9: duplicate judge_id among {sorted(judge_ids)!r} (fold-compared)")
@@ -383,7 +274,6 @@ def _invariant_findings(report: dict) -> tuple[list[str], list[str]]:
                 "not add independence"
             )
 
-    # ---- I9: identity hygiene (item ids) + per-judge indexing ---------------
     fold_to_raw: dict[str, str] = {}
     by_item: dict[str, dict[int, dict]] = {}
     for idx, judge in enumerate(judges):
@@ -422,7 +312,6 @@ def _invariant_findings(report: dict) -> tuple[list[str], list[str]]:
         if any(_typed(p) != _typed(payloads[0]) for p in payloads[1:]):
             divergent.add(fid)
 
-    # ---- I1: agreement rate recomputed -------------------------------------
     rate = agreement["rate"]
     if comparable:
         expected = 1 - len(divergent) / len(comparable)
@@ -441,7 +330,6 @@ def _invariant_findings(report: dict) -> tuple[list[str], list[str]]:
             "I1: agreement.rate must be null when no item is judged by >=2 judges"
         )
 
-    # ---- I2: derived judge minimum + family diversity ----------------------
     if (
         report["decision_relevant"]
         and suite_class != "mechanical_match"
@@ -461,7 +349,6 @@ def _invariant_findings(report: dict) -> tuple[list[str], list[str]]:
                 "(or a labeled exception)"
             )
 
-    # ---- I3 + I8: declared divergence == recomputed divergence -------------
     declared = [_fold(i) for i in agreement["divergent_items"]]
     declared_set = set(declared)
     over_declared = declared_set - divergent
@@ -477,7 +364,6 @@ def _invariant_findings(report: dict) -> tuple[list[str], list[str]]:
             f"{sorted(unlisted)} not listed in aggregate.agreement.divergent_items"
         )
 
-    # ---- I4: overrides bind to a judge AND an item that judge scored -------
     judge_index = {j["judge_id"]: idx for idx, j in enumerate(judges)}
     for override in adjudication.get("overrides", []):
         o_item, o_judge = _fold(override["item_id"]), override["judge_id"]
@@ -491,7 +377,6 @@ def _invariant_findings(report: dict) -> tuple[list[str], list[str]]:
                 f"{o_judge!r} never scored"
             )
 
-    # ---- I5: suite registry binding ----------------------------------------
     registry, registry_errors = _suite_registry()
     errors.extend(registry_errors)
     if suite not in registry:
@@ -505,7 +390,6 @@ def _invariant_findings(report: dict) -> tuple[list[str], list[str]]:
             f"but the report declares suite_class={suite_class!r}"
         )
 
-    # ---- I6: decision-relevant runs replicate ------------------------------
     replicates = report["replicates"]
     if (
         report["decision_relevant"]
@@ -517,11 +401,9 @@ def _invariant_findings(report: dict) -> tuple[list[str], list[str]]:
             "require >=2 or a written replicates.exception"
         )
 
-    # ---- I7: retained raw outputs need paths -------------------------------
     if not report["raw_outputs"]["paths"]:
         errors.append("I7: raw_outputs.paths is empty")
 
-    # ---- I10: every divergent item has a recorded resolution ---------------
     if divergent:
         if adjudication.get("applies") is True:
             overridden = {_fold(o["item_id"]) for o in adjudication.get("overrides", [])}
@@ -537,7 +419,6 @@ def _invariant_findings(report: dict) -> tuple[list[str], list[str]]:
                 "aggregate.agreement.note must record the resolution"
             )
 
-    # ---- I11 / W1: partial judge coverage ----------------------------------
     per_judge_sets = [
         {_fold(row["item_id"]) for row in j["per_item"]} for j in judges
     ]
@@ -568,7 +449,6 @@ def _invariant_findings(report: dict) -> tuple[list[str], list[str]]:
                     "reflect it in attempts.blocked_runs / run notes"
                 )
 
-    # ---- I12: real calendar date -------------------------------------------
     try:
         _dt.date.fromisoformat(report["measurement_date"])
     except ValueError:
@@ -577,7 +457,6 @@ def _invariant_findings(report: dict) -> tuple[list[str], list[str]]:
             "calendar date"
         )
 
-    # ---- I13: adjudication direction and lower-bound honesty (v1.1) -------
     if report[MARKER_KEY] == "heldout-measurement/1.1":
         direction = adjudication.get("resolution_direction")
         if direction in {"flags_only", "other_frozen"}:
@@ -598,7 +477,6 @@ def _invariant_findings(report: dict) -> tuple[list[str], list[str]]:
                     "calling the headline a lower bound"
                 )
 
-        # ---- I14: preregistration + design vocabulary + claim binding ------
         prereg = report["preregistration"]
         if adjudication.get("applies") is True:
             if prereg.get("rubric_ref") != adjudication.get("rubric_ref"):
@@ -673,7 +551,6 @@ def _invariant_findings(report: dict) -> tuple[list[str], list[str]]:
 
 
 def _resolution_findings(report: dict) -> list[str]:
-    """R1-R6: attested references must resolve. Repo-relative, traversal-safe."""
     errors: list[str] = []
 
     def _repo_path(ref: str, label: str) -> Path | None:
@@ -907,12 +784,6 @@ def _resolution_findings(report: dict) -> list[str]:
 
 
 def location_errors(path: Path, report: dict) -> list[str]:
-    """L1: a report filed under evals/heldout/<dir>/ must declare suite == <dir>.
-
-    Uses the path AS FILED (absolute but unresolved), so a row reached through
-    a symlinked suite directory is judged by where it is filed, not where the
-    bytes physically live. Paths outside evals/heldout/ (drafts) are unchecked.
-    """
     try:
         rel = path.absolute().relative_to(HELDOUT_ROOT.absolute())
     except ValueError:
@@ -935,12 +806,6 @@ def location_errors(path: Path, report: dict) -> list[str]:
 def _validate_report(
     report: dict, *, resolve_refs: bool, allow_frozen_v1_0: bool
 ) -> tuple[list[str], list[str]]:
-    """Full validation: (errors, warnings). Does not mutate the input.
-
-    Schema errors short-circuit: invariants only run on schema-valid reports,
-    so a schema-invalid file reports its schema errors alone. resolve_refs
-    additionally runs R1-R5 (CLI/CI mode; needs the repository checkout).
-    """
     validator = _validator()
     schema_errors = [
         f"schema {list(e.absolute_path)}: {e.message}"
@@ -965,11 +830,6 @@ def _validate_report(
 def validate_report(
     report: dict, *, resolve_refs: bool = False
 ) -> tuple[list[str], list[str]]:
-    """Validate a newly authored report; the weaker frozen v1.0 is rejected.
-
-    Only the path-aware CLI entry point can authorize the one frozen row after
-    matching both its repository path and SHA-256.
-    """
     return _validate_report(
         report,
         resolve_refs=resolve_refs,
@@ -987,9 +847,6 @@ def _validate_obj(path: Path, report: dict) -> int:
             allow_frozen_v1_0 = False
     errors, warnings = _validate_report(
         report,
-        # The byte-pinned 1.0 row predates this resolver contract and may name
-        # commits omitted by a shallow CI checkout. Its exact path+SHA is the
-        # authorization; do not retrofit R1-R5 onto that frozen artifact.
         resolve_refs=not allow_frozen_v1_0,
         allow_frozen_v1_0=allow_frozen_v1_0,
     )
@@ -1005,14 +862,6 @@ def _validate_obj(path: Path, report: dict) -> int:
 
 
 def _walk_json_files(root: Path) -> tuple[list[Path], list[str]]:
-    """All *.json files under root (case-insensitive extension), following
-    directory symlinks with a resolved-path cycle guard.
-
-    Symlinked directories are followed only when their resolved target stays
-    inside the repository — an external target cannot hold repo-published
-    rows (git stores the link, not the content) and following it would let
-    the walk traverse arbitrary trees. Unreadable directories are surfaced
-    as walk errors, never silently skipped."""
     found: list[Path] = []
     walk_errors: list[str] = []
     visited: set[Path] = set()
@@ -1092,8 +941,6 @@ def _scan_all() -> int:
             print(f"ERROR: {path}: not valid UTF-8 ({exc}) — JSON must be UTF-8")
             rc = 1
             continue
-        # Detection is on the PARSED document, so a \u-escaped spelling of
-        # the marker key cannot hide a report from the scan.
         try:
             lenient = json.loads(text)
         except (ValueError, RecursionError) as exc:
@@ -1109,7 +956,6 @@ def _scan_all() -> int:
         status = marker_status(lenient)
         if status == "absent":
             continue
-        # Marked (or near-miss-marked) files must survive the strict parse.
         try:
             obj = _loads_strict(text)
         except (ValueError, RecursionError) as exc:

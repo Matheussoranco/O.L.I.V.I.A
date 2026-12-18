@@ -1,19 +1,3 @@
-"""HTML to readable text, in linear time, for input we do not trust.
-
-``html_to_text`` serves both fetched web pages and local study files.  It is a
-scanner for *finding the text*, not a validating HTML parser.
-
-Why not use something existing: a ``<script>.*?</script>`` regex, the standard
-library's ``html.parser`` and BeautifulSoup on top of it all take quadratic time
-or worse on constructs that never terminate (``<!--``, ``<a href="`` ...).  The
-``html.parser`` cases are fixed only in recent CPython releases, and this project
-supports older ones, so the guarantee has to live here.
-
-The linearity argument: there is one forward pass; every search starts where the
-previous one stopped; and a construct that never terminates ends the scan, as
-end-of-file does in a browser.  So no character is examined more than a constant
-number of times.
-"""
 
 from __future__ import annotations
 
@@ -34,9 +18,6 @@ _TAG_NAME = re.compile(r"[A-Za-z][^\s/>]*")
 _TAG_DELIMITER = re.compile(r"[>=]")
 _SPACE = re.compile(r"\s*")
 _LT_RUN = re.compile(r"<+")
-# ``html.unescape`` turns the digits into an int first, and Python refuses to do
-# that beyond 4300 of them.  Anything over 7 significant digits is past the end of
-# Unicode anyway.
 _LONG_DECIMAL_REF = re.compile(r"&#([0-9]{8,})")
 
 
@@ -50,11 +31,6 @@ def _decode_references(text: str) -> str:
 
 
 def _end_of_start_tag(markup: str, pos: int) -> int:
-    """Index of the ``>`` closing the start tag whose name ends at ``pos``.
-
-    A ``>`` inside a quoted attribute value does not close the tag.  Returns -1
-    when the tag never closes.
-    """
     while found := _TAG_DELIMITER.search(markup, pos):
         if found.group() == ">":
             return found.start()
@@ -71,13 +47,6 @@ def _end_of_start_tag(markup: str, pos: int) -> int:
 
 
 def html_to_text(markup: str) -> str:
-    """Return the readable text of ``markup``; tags become single spaces.
-
-    The content of ``script``, ``style``, ``nav`` and ``footer`` elements is
-    dropped. Content of ``textarea`` and ``title`` is emitted as text with decoded
-    entities. Whitespace is not normalised; callers do that their own way.
-    Never raises, whatever the input.
-    """
     parts: list[str] = []
     open_dropped = dict.fromkeys(_DROPPED_ELEMENTS, 0)
 
@@ -102,11 +71,11 @@ def html_to_text(markup: str) -> str:
         marker = markup[start + 1 : start + 2]
 
         if markup.startswith("<!--", start):
-            closing = markup.find("-->", start + 2)  # +2 so "<!-->" closes itself
+            closing = markup.find("-->", start + 2)
             if closing == -1:
                 break
             pos = closing + 3
-        elif marker in ("!", "?", "/"):  # doctype, CDATA, processing instruction, end tag
+        elif marker in ("!", "?", "/"):
             closing = markup.find(">", start + 2)
             if closing == -1:
                 break
@@ -121,7 +90,6 @@ def html_to_text(markup: str) -> str:
             if closing == -1:
                 break
             tag = name.group().lower()
-            # "<nav/>" or "<script src=x />" but not "<script src=/path/>".
             slash = closing - 1
             self_closing = markup[slash] == "/" and (
                 slash == name.end() or markup[slash - 1] in " \t\r\n\f\"'"
@@ -141,8 +109,7 @@ def html_to_text(markup: str) -> str:
                 if closing == -1:
                     break
                 pos = closing + 1
-        else:  # a "<" that starts no tag, as in "1 < 2"
-            # Take a long run in one step, but leave its last "<": it may open a tag.
+        else:
             run_end = _LT_RUN.match(markup, start).end()  # type: ignore[union-attr]
             after = max(start + 1, run_end - 1)
             emit(markup[start:after])

@@ -1,11 +1,4 @@
 #!/usr/bin/env python3
-"""Contained subscription-CLI runner for the #684 paired measurement.
-
-CI exercises asset validation, prompt sealing, fake-Codex dispatch, blinding,
-and expert-record assembly.  No command selects an API transport.  The only
-live path is ``dispatch`` and it requires the exact frozen run-plan SHA-256 plus
-the explicit ``--execute-24-subscription-calls`` flag.
-"""
 from __future__ import annotations
 
 import argparse
@@ -145,7 +138,7 @@ FORBIDDEN_EVENT_ITEM_TOKENS = (
 
 
 class MeasurementError(RuntimeError):
-    """A closed asset, transport, output, or expert-record violation."""
+    pass
 
 
 def _fail(message: str) -> NoReturn:
@@ -279,7 +272,6 @@ def _validate(schema_path: Path, value: Any, label: str) -> None:
 
 
 def _project_provider_response_schema(node: Any) -> Any:
-    """Remove local-only assertions from the Codex/OpenAI response schema."""
     if not isinstance(node, dict):
         _fail("provider response schema source node must be an object")
     projected: dict[str, Any] = {}
@@ -301,7 +293,6 @@ def _project_provider_response_schema(node: Any) -> Any:
 
 
 def _validate_provider_response_schema(node: Any, path: str = "$") -> None:
-    """Pin the strict response-schema subset required by Codex/OpenAI."""
     if not isinstance(node, dict):
         _fail(f"provider response schema node must be an object at {path}")
     unsupported = set(node) - PROVIDER_SCHEMA_ALLOWED_KEYWORDS
@@ -950,8 +941,6 @@ def _run_one(
         _fail(f"prompt exceeds local cap for {call['call_id']}")
     started = _rfc3339_now()
     with tempfile.TemporaryDirectory(prefix="ars-rcv-subject-") as temp_name:
-        # macOS returns /var/... while /var is a platform symlink to /private/var.
-        # Canonicalize this runner-created root once; caller paths remain no-follow.
         temp = Path(temp_name).resolve()
         os.chmod(temp, 0o700)
         child_home = temp / "codex-home"
@@ -1149,7 +1138,6 @@ def _validate_run_plan(plan: dict[str, Any]) -> None:
 
 
 def _validate_plan_authority(plan: dict[str, Any]) -> None:
-    """Bind a persisted run plan back to the exact locked main-history suite."""
     _validate_run_plan(plan)
     assets = _validate_lock()
     if _sha(_safe_explicit_file(LOCK_PATH)) != plan["suite_lock_sha256"]:

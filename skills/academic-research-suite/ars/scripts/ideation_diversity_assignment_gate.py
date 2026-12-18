@@ -1,21 +1,4 @@
 #!/usr/bin/env python3
-"""Closed first-round assignment-ledger gate for the #659 blind bundle.
-
-The #659 no-call envelope freezes 48 arm-blind judge packets but explicitly
-does not implement the assignment-ledger gate the design requires before any
-first-round packet delivery. This tool is that gate, kept outside the no-call
-runner so the envelope's own boundary statement stays true.
-
-`verify` checks an operator-authored ledger against the exact finalized blind
-bundle and, only when every closed check passes, writes a write-once pass
-receipt. `deliver` publishes exactly one isolated packet per verified
-first-round assignment. Both commands are offline and file-only; neither
-creates, replaces, or stands in for a human judge or adjudicator.
-
-Gate artifacts live in a sibling directory (`<run>-assignment-gate/`), never
-inside the run directory, so the envelope's exact run-inventory validation is
-unaffected.
-"""
 from __future__ import annotations
 
 import argparse
@@ -43,7 +26,7 @@ BINDING_FIELDS = (
 
 
 class GateError(RuntimeError):
-    """Raised on any failed closed check; the gate then writes nothing new."""
+    pass
 
 
 def _fail(code: str, detail: str) -> NoReturn:
@@ -169,10 +152,6 @@ def _check_exposure(ledger: dict[str, Any], bundle: dict[str, Any]) -> None:
         blinds = packets_by_judge[judge_id]
         pairs = {pair_by_blind[blind_id] for blind_id in blinds}
         if len(pairs) != len(blinds):
-            # The diagnostic carries no judge or blind identifiers: even
-            # "judge X's set contains a shared pair" is private-map
-            # information once combined with the ledger. The operator holds
-            # the map and can locate the conflict directly.
             _fail(
                 "LEDGER-EXPOSURE",
                 "the ledger assigns at least one judge two packets that "
@@ -257,9 +236,6 @@ def _check_dest(
                     "one isolated packet",
                 )
     elif resolved.exists():
-        # A new delivery claims its desk by creating it: mkdir is the atomic
-        # ownership acquisition, so two racing deliveries cannot both own one
-        # desk. A pre-existing destination therefore always refuses.
         _fail(
             "DELIVERY-DEST",
             "destination must not exist; the gate creates the judge desk "
@@ -271,10 +247,6 @@ def _check_dest(
 def deliver(args: argparse.Namespace) -> dict[str, Any]:
     receipt, receipt_raw = _load_receipt(args.run_dir)
     ledger = receipt["ledger"]
-    # The sealed receipt is evidence, not authority: a receipt file is plain
-    # bytes on disk, so delivery replays the complete bundle validation and
-    # every semantic gate check against the embedded ledger — exactly what
-    # `verify` runs — before anything is delivered.
     bundle = _load_bundle(args.run_dir, code="DELIVERY-DRIFT")
     _check_bindings(ledger, bundle, code="DELIVERY-DRIFT")
     _check_roster(ledger)
@@ -340,8 +312,6 @@ def deliver(args: argparse.Namespace) -> dict[str, Any]:
             f"{args.blind_session_id}; an assignment is delivered once",
         )
 
-    # Destination is checked before the marker claim so a refused destination
-    # never burns the write-once assignment.
     dest = _check_dest(args.run_dir, Path(args.dest), packet_name, resume=resume)
     if not resume:
         try:
@@ -353,8 +323,6 @@ def deliver(args: argparse.Namespace) -> dict[str, Any]:
                 f"{args.blind_session_id}; an assignment is delivered once",
             )
     try:
-        # Unconditional for a new delivery: this single mkdir IS the atomic
-        # desk claim, so a racer that loses it never writes to the desk.
         dest.mkdir(mode=0o700)
     except FileExistsError:
         if not resume:
@@ -369,10 +337,6 @@ def deliver(args: argparse.Namespace) -> dict[str, Any]:
         envelope._ensure_exact_new(delivered_path, packet_raw)
     except envelope.EnvelopeError as exc:
         _fail("DELIVERY-DEST", str(exc))
-    # Post-publication isolation check: a concurrent delivery racing the
-    # pre-publication emptiness check would leave more than one file here.
-    # Both racers then fail before their completion markers, so a desk is
-    # certified only by a successful exit over exactly one packet.
     occupants = sorted(path.name for path in dest.iterdir())
     if occupants != [packet_name]:
         _fail(
@@ -380,10 +344,6 @@ def deliver(args: argparse.Namespace) -> dict[str, Any]:
             "destination changed during delivery; a judge desk is certified "
             "only when it holds exactly the delivered packet",
         )
-    # A write-once completion marker (the exact claim bytes) closes the
-    # assignment: after this, even an identical command refuses, so a retired
-    # packet cannot be silently re-issued. A crash before this line leaves the
-    # claim marker resumable exactly once more.
     envelope._ensure_exact_new(completion_path, marker_raw)
     return {
         "delivered": 1,

@@ -1,4 +1,3 @@
-"""Configuration package."""
 
 from olivia.config.settings import Settings, settings
 

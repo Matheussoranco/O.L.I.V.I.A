@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Mutation tests for the #616 E4 promotion-copy boundary."""
 from __future__ import annotations
 
 import json

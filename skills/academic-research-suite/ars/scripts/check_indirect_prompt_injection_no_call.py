@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""AST guard for the #675 offline-only Phase-2 envelope."""
 from __future__ import annotations
 
 import ast

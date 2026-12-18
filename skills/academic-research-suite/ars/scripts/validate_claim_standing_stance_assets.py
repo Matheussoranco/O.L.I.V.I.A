@@ -1,10 +1,4 @@
 #!/usr/bin/env python3
-"""Offline validator for the #655 claim-standing stance seed set.
-
-Validates `evals/heldout/claim_standing_probe/heldout_stance_set.json` against
-its closed schema and the structural invariants below. File-only; no network,
-model, retrieval, or dispatch surface.
-"""
 from __future__ import annotations
 
 import argparse
@@ -44,9 +38,6 @@ SLOT_STANCE = {
     "fulltext": "support",
 }
 SLOT_COVERAGE = {"fulltext": "session_held_full_text", "metaonly": "metadata_only"}
-# Heuristic screen only: a curated list of characters that are simplified-only
-# in ordinary academic prose. A hit is a likely defect, not proof; characters
-# with common Traditional readings (e.g. 后, 云, 从) are deliberately excluded.
 SIMPLIFIED_CHARS = set(
     "们会学习语记观认证论试变对关发体历礼国广边办应问题网络电产农动传"
     "亚区医药币岁苏软热顾风龙买卖读书写这为么样点让还时实现"
@@ -169,7 +160,6 @@ def validate_set(value: dict[str, Any]) -> None:
                     "not_checked with failure_state abstract_missing"
                 )
         else:
-            # The slot table is exact, so only "irrel" can reach here.
             if item["relevance_design"] != "not_relevant":
                 _fail(f"{item_id}: the irrelevant-candidate slot must be not_relevant")
             if target != {

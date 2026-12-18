@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Hermetic contract/replay/storage tests for inquiry-branch-ledger/1.0 (#743)."""
 from __future__ import annotations
 
 import copy
@@ -183,7 +182,6 @@ def _passport(path: Path) -> Path:
 
 
 def _append_raw_event(ledger: dict, event_input: dict) -> dict:
-    """Test-only chain completion for malformed semantic histories."""
 
     updated = copy.deepcopy(ledger)
     events = updated["events"]
@@ -229,9 +227,6 @@ def _leave_update_journal(tmp_path: Path) -> tuple[Path, Path, Path, dict, dict]
     return passport, ledger_path, journal, updated, profile
 
 
-# ---------------------------------------------------------------------------
-# JSON Schemas + closed shape
-# ---------------------------------------------------------------------------
 
 
 def test_schemas_compile_and_accept_runtime_artifacts() -> None:
@@ -417,7 +412,6 @@ def test_duplicate_json_keys_and_noncanonical_storage_fail(tmp_path: Path) -> No
 
 
 def test_schema_and_runtime_share_frozen_non_slug_condition_and_list_domain() -> None:
-    """Only branch ids are frozen as slugs; ordinary text lists are lists."""
 
     profile = _profile()
     ledger = new_ledger("project-alpha", profile)
@@ -511,9 +505,6 @@ def test_pointer_schema_and_runtime_share_normalized_posix_path_domain(
     assert list(Draft202012Validator(schema).iter_errors(pointer))
 
 
-# ---------------------------------------------------------------------------
-# State machine, provenance, conditions, and budget
-# ---------------------------------------------------------------------------
 
 
 def test_full_lawful_transition_history_replays_deterministically() -> None:
@@ -833,14 +824,9 @@ def test_profile_rebound_requires_exact_catalog_and_prior_disposition() -> None:
 def test_event_order_is_ids_not_timestamp_monotonicity() -> None:
     ledger, profile = _two_branch_ledger()
     ledger["events"][1]["recorded_at"] = "2026-08-23T00:00:00Z"
-    # recorded_at is deliberately not part of the ordering rule. Event 2's
-    # own change does not affect its prev hash, and there is no event 3.
     assert replay_ledger(ledger, [profile])["event_count"] == 2
 
 
-# ---------------------------------------------------------------------------
-# Hash chain, invalidation causes, merge, and supersession
-# ---------------------------------------------------------------------------
 
 
 def test_dense_ids_and_previous_event_hash_are_fail_closed() -> None:
@@ -859,7 +845,6 @@ def test_truncation_needs_materialization_or_passport_head_to_detect() -> None:
     ledger, profile = _two_branch_ledger()
     truncated = copy.deepcopy(ledger)
     truncated["events"] = truncated["events"][:1]
-    # Chain alone has no later edge and therefore accepts a well-formed prefix.
     assert replay_ledger(truncated, [profile])["event_count"] == 1
     with pytest.raises(ContractError, match="at least two"):
         replay_ledger(truncated, [profile], require_materialized=True)
@@ -896,7 +881,6 @@ def test_reopen_auto_emits_contiguous_ordered_stale_events() -> None:
     reordered = copy.deepcopy(reopened)
     first, second = reordered["events"][-2:]
     reordered["events"][-2:] = [second, first]
-    # Repair chain links so the failure specifically exercises stale ordering.
     for index in range(len(reordered["events"])):
         reordered["events"][index]["event_id"] = index + 1
         reordered["events"][index]["prev_event_sha256"] = (
@@ -1109,9 +1093,6 @@ def test_merge_requires_distinct_live_target() -> None:
         )
 
 
-# ---------------------------------------------------------------------------
-# Pointer authority, default-off behavior, and transaction recovery
-# ---------------------------------------------------------------------------
 
 
 def test_default_flag_and_simple_path_are_silent() -> None:
@@ -1905,8 +1886,6 @@ def test_transaction_refuses_rewrite_noop_path_switch_and_orphan_adoption(
         )
     rewritten = _adopt_facet(ledger, [profile])
     rewritten["events"][0]["payload"]["statement"] = "history rewrite"
-    # Repair the chain to prove append-only prefix comparison, not hash checking,
-    # is what catches a fully rehashed historical rewrite.
     for index, event in enumerate(rewritten["events"]):
         event["prev_event_sha256"] = (
             "0" * 64

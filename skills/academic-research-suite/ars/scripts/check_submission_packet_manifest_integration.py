@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Check the static #667 submission-packet contract and consumer wiring."""
 from __future__ import annotations
 
 import argparse
@@ -322,9 +321,6 @@ def run_checks(root: Path) -> list[str]:
             if token not in text:
                 errors.append(f"{rel}: missing #667 contract pointer/text {token!r}")
 
-    # Pin the primary #667 replay instruction in its owning paragraph. A later
-    # downstream handoff may legitimately name the same function, but that
-    # unscoped duplicate must not mask deletion of the normative instruction.
     for rel, snippet in REPLAY_CONTRACT_SNIPPETS.items():
         text = texts.get(rel)
         if text is not None and snippet not in text:

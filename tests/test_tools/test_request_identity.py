@@ -1,4 +1,3 @@
-"""Outbound literature requests carry no personal data unless the user opts in."""
 
 from __future__ import annotations
 
@@ -12,8 +11,6 @@ from olivia.config import settings
 from olivia.config.settings import Settings
 from olivia.tools import literature
 
-# Reserved example domains are fine in source; anything else that looks like an
-# address is somebody's.
 _ADDRESS = re.compile(
     r"[A-Za-z0-9._%+-]+@(?!example\.)[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[a-z]{2,}"
 )

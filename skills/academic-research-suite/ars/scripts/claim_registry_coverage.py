@@ -1,13 +1,4 @@
 #!/usr/bin/env python3
-"""Build and replay-validate a bounded E1 Claim Registry coverage report.
-
-The detector enumerates citation-bearing and quantitative sentence candidates,
-records their bounded lexical trigger spans, and joins them only to exact,
-byte-bound Claim Registry spans. A sentence is clean only when one registered
-span equals the full sentence and every trigger is inside a registered span;
-partial same-sentence registration remains an unresolved candidate. It does
-not extract semantic claims and always reports semantic completeness as unknown.
-"""
 from __future__ import annotations
 
 import argparse
@@ -57,11 +48,11 @@ _EFFECT_SIZE = re.compile(
 
 
 class CoverageError(ValueError):
-    """Raised when an input or replay artifact is invalid."""
+    pass
 
 
 class _UniqueKeyLoader(yaml.SafeLoader):
-    """Safe YAML loader that rejects duplicate mapping keys."""
+    pass
 
 
 def _construct_unique_mapping(
@@ -155,7 +146,6 @@ def _candidate_kinds(sentence: str) -> list[str]:
 
 
 def _candidate_triggers(sentence: str) -> list[dict[str, Any]]:
-    """Return finite lexical witnesses, not semantic subclaim boundaries."""
 
     patterns = (
         (
@@ -211,7 +201,6 @@ def _trimmed_segment(
 
 
 def _sentences(draft: str) -> list[dict[str, Any]]:
-    """Return prose sentences with exact character positions in the draft."""
 
     output: list[dict[str, Any]] = []
     in_fence = False
@@ -293,7 +282,6 @@ def _validated_claims(
 
 
 def build_report(draft_raw: bytes, registry_raw: bytes) -> dict[str, Any]:
-    """Build a report bound to exact raw draft and registry bytes."""
 
     draft = _decode_utf8(draft_raw, "draft")
     registry = _load_registry(registry_raw)
@@ -433,7 +421,6 @@ def _load_report(raw: bytes) -> dict[str, Any]:
 def validate_report(
     report: Mapping[str, Any], draft_raw: bytes, registry_raw: bytes
 ) -> list[str]:
-    """Validate shape and replay the complete report from exact inputs."""
 
     errors = _schema_errors(report, REPORT_SCHEMA_PATH)
     if errors:

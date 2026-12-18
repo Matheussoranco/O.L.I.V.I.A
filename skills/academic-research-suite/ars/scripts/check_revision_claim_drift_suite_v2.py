@@ -1,9 +1,4 @@
 #!/usr/bin/env python3
-"""Hermetic contract guard for revision_claim_drift suite v2 (#679).
-
-This checker never invokes a model, judge, adjudicator, network API, or eval
-runner.  It validates repository-owned bytes and prospective record bindings.
-"""
 
 from __future__ import annotations
 
@@ -93,7 +88,7 @@ JUDGE_SUBJECT_OUTPUT_SEPARATOR = b"\n\n--- ARS SUBJECT OUTPUT ---\n"
 
 
 class ContractError(ValueError):
-    """A fail-closed #679 contract violation."""
+    pass
 
 
 def _sha256(path: Path) -> str:
@@ -235,12 +230,6 @@ def _expected_lock() -> dict[str, Any]:
 
 
 def _discover_contract_rows(root: Path) -> list[tuple[Path, dict[str, Any]]]:
-    """Find every exact or near-miss measurement marker under the suite.
-
-    Discovery is recursive and filename-independent.  A future report cannot
-    hide under ``runs/``, a nonstandard basename, a case-variant extension, or
-    an escaped spelling of the decoded JSON member name.
-    """
     suite_root = root / SUITE
     rows: list[tuple[Path, dict[str, Any]]] = []
     marker_hint = re.compile(r"measurement(?:_|\\u005[fF])contract")
@@ -428,7 +417,7 @@ def _time(value: str, label: str) -> dt.datetime:
 def _schema_validator(schema: Mapping[str, Any], label: str) -> Draft202012Validator:
     try:
         Draft202012Validator.check_schema(schema)
-    except Exception as exc:  # jsonschema exposes version-specific subclasses.
+    except Exception as exc:
         raise ContractError(f"{label}: invalid Draft 2020-12 schema: {exc}") from exc
     return Draft202012Validator(schema, format_checker=FormatChecker())
 
@@ -521,9 +510,6 @@ def _check_subject_assets(
                 raise ContractError(f"{name}: fixture/status mapping drift")
             records[name] = record
 
-    # The four checked-in fixtures cover the four public statuses.  These
-    # derived positive relations pin two additional truthful not-isolated
-    # routes without turning them into reusable run artifacts.
     inside = copy.deepcopy(records["subject_context_machine_supported.json"])
     inside["status"] = "not_isolated"
     inside["neutral_cwd"]["repo_membership_probe"] = "inside_suite_repository"
@@ -1108,7 +1094,6 @@ def _check_claim_language(report: Mapping[str, Any], status: str) -> None:
 def validate_prospective_measurement(
     report: Mapping[str, Any], root: Path, schema: Mapping[str, Any] | None = None
 ) -> None:
-    """Replay #679 bindings for a future heldout-measurement/1.1 row."""
     measurement_schema_path = _safe_file(
         root,
         "evals/heldout/measurement_report.schema.json",
@@ -1580,16 +1565,12 @@ def _check_docs(root: Path) -> None:
 
 
 def run_checks(root: Path | str = REPO_ROOT) -> list[str]:
-    """Run every hermetic #679 guard and return human-readable successes."""
     root_path = Path(root).resolve()
     measurement_rows = _check_history(root_path)
     _check_rubric(root_path)
     schema, _launcher_schema, _call_plan_schema, _ = _check_subject_assets(root_path)
     _check_docs(root_path)
 
-    # A future row cannot be introduced accidentally.  Once the explicit
-    # no-measurement boundary is intentionally revised, every 1.1 row must also
-    # survive the prospective context replay below.
     for _path, value in measurement_rows:
         if isinstance(value, Mapping) and value.get("measurement_contract") == "heldout-measurement/1.1":
             validate_prospective_measurement(value, root_path, schema)

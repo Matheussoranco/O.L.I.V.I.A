@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Mutation tests for the static #672 integration guard."""
 from __future__ import annotations
 
 import ast
@@ -190,8 +189,6 @@ def test_contract_identity_drift_fails(
         schema["properties"][field]["const"] = replacement
 
     _rewrite_json(root, relative, mutate)
-    # Draft layer is deliberately enforced by the runtime/static parity even
-    # when the schema-specific message differs.
     errors = guard.run_checks(root)
     assert errors
     if relative != guard.DRAFT_SCHEMA:

@@ -1,4 +1,3 @@
-"""Science expert — symbolic STEM answers, routing, honest offline gaps."""
 
 from __future__ import annotations
 
@@ -48,9 +47,7 @@ def test_science_expert_honest_when_unsolvable_offline():
 def test_science_expert_registered_and_routes_chemistry():
     assert "science" in {e.name for e in get_experts()}
     ranked = {e.name: score for e, score in route("balance the equation H2 + O2 -> H2O")}
-    assert ranked["science"] > ranked["general"]  # a genuine specialist here
-    # End-to-end: whichever specialist ranks first, only science can actually
-    # balance the equation, so the abstain-and-cascade lands there.
+    assert ranked["science"] > ranked["general"]
     result = answer("balance the equation H2 + O2 -> H2O", client=NullClient())
     assert result.expert == "science"
     assert "2 H2 + O2 -> 2 H2O" in result.answer
@@ -58,6 +55,5 @@ def test_science_expert_registered_and_routes_chemistry():
 
 @pytest.mark.skipif(not _HAS_SYMPY, reason="sympy not installed")
 def test_science_expert_defers_pure_math_ranking_to_math_expert():
-    # Science can *solve* maths, but the math expert should out-rank it on maths.
     ranked = {e.name: score for e, score in route("integrate x**2")}
     assert ranked["math"] >= ranked["science"]

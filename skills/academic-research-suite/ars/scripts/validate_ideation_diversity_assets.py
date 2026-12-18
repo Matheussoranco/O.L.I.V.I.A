@@ -1,10 +1,4 @@
 #!/usr/bin/env python3
-"""Offline validator for the #659 Phase-1 design and synthetic role seed.
-
-This CLI has no subject, actor, judge, provider, or network transport. It may
-materialize the frozen non-production prompt variant to a new file, but it never
-changes the production Socratic Mentor prompt.
-"""
 from __future__ import annotations
 
 import argparse
@@ -53,7 +47,7 @@ DIRECTIONAL_FACET_RE = re.compile(
 
 
 class AssetError(ValueError):
-    """Closed validation or materialization failure."""
+    pass
 
 
 def _reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:

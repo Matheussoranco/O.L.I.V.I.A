@@ -1,28 +1,4 @@
 #!/usr/bin/env python3
-"""Live discovery adapters for the #655 claim-standing probe (Track A head).
-
-Turns a consent-bound `claim-standing-query-plan/1.0` into a
-`claim-standing-retrieval-input/1.0` record: one closed adapter per index, the
-frozen v1 caps, adapter-boundary truncation, and the closed failure vocabulary.
-The design's resolver clients stay untouched — these adapters are the separate
-discovery interfaces the design requires, and this module never imports the
-pinned resolver clients.
-
-Boundaries: relevance assessments are deliberately NOT produced here — the
-#719 contracts define them as caller-supplied, and the relevance assessor is a
-later, separately consented slice. The emitted retrieval input therefore
-carries an empty `relevance_assessments` array; the candidate-ledger builder
-will refuse to finalize until a caller supplies one assessment per computed
-work family. No stance classification, rendering, pipeline, or evidence-row
-surface exists here. Adapters are written against the providers' documented
-public APIs but have not been exercised live; the first live run is expected
-to surface mapping drift and must be treated as a diagnostic run.
-
-Known mapping limitation: Semantic Scholar, OpenAlex, and arXiv return
-display names, which land whole in the author `family` field; only Crossref
-supplies structured surnames. The ledger builder's weak author dedup key
-therefore cannot match a DOI-less record across those indexes and Crossref.
-"""
 from __future__ import annotations
 
 import argparse
@@ -38,12 +14,9 @@ import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ElementTree
 
-# Keep the sibling import working whether this file is executed directly or
-# imported as scripts.claim_standing_discovery, without creating a second
-# module instance (exception identity matters across these tools).
 try:
     from scripts import build_claim_standing_candidate_ledger as substrate
-except ImportError:  # direct script execution
+except ImportError:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     import build_claim_standing_candidate_ledger as substrate  # noqa: E402
 
@@ -71,7 +44,7 @@ class MalformedResponse(Exception):
 
 
 class ServiceUnreachable(Exception):
-    """DNS failure, refused connection, TLS failure: the service, not the body."""
+    pass
 
 
 def _now() -> str:
@@ -88,7 +61,6 @@ def _clean(value: Any) -> str | None:
 
 
 def _exact_text(value: Any) -> str | None:
-    """Abstract fidelity: keep the provider's exact string; blank becomes None."""
     if not isinstance(value, str) or not value.strip():
         return None
     return value
@@ -139,7 +111,6 @@ def _year_filter(
     return ",".join(filters) if filters else None
 
 
-# --- Semantic Scholar -------------------------------------------------------
 
 
 def _s2_request(query: str, date_filter: dict[str, Any], cap: int) -> str:
@@ -189,7 +160,6 @@ def _s2_parse(body: bytes) -> tuple[int | None, list[dict[str, Any]]]:
     return payload.get("total"), hits
 
 
-# --- OpenAlex ---------------------------------------------------------------
 
 
 def _openalex_request(query: str, date_filter: dict[str, Any], cap: int) -> str:
@@ -209,8 +179,6 @@ def _openalex_abstract(inverted: Any) -> str | None:
     for word, indexes in inverted.items():
         for index in indexes:
             positions.append((index, word))
-    # Reconstruction from the inverted index is derived text, not provider
-    # bytes, so whitespace normalization here loses nothing exact.
     return _clean(" ".join(word for _, word in sorted(positions)))
 
 
@@ -244,7 +212,6 @@ def _openalex_parse(body: bytes) -> tuple[int | None, list[dict[str, Any]]]:
     return (payload.get("meta") or {}).get("count"), hits
 
 
-# --- Crossref ---------------------------------------------------------------
 
 
 def _crossref_request(query: str, date_filter: dict[str, Any], cap: int) -> str:
@@ -256,8 +223,6 @@ def _crossref_request(query: str, date_filter: dict[str, Any], cap: int) -> str:
 
 
 _CROSSREF_STATUS = {"journal-article": "published", "posted-content": "preprint"}
-# Conservative approximations of each provider's type vocabulary; anything
-# outside the mapped set stays "unknown" rather than guessing.
 _OPENALEX_STATUS = {"preprint": "preprint", "article": "published"}
 _S2_STATUS = {"JournalArticle": "published"}
 
@@ -282,8 +247,6 @@ def _crossref_parse(body: bytes) -> tuple[int | None, list[dict[str, Any]]]:
                 language=_clean(record.get("language")),
                 document_type=record_type,
                 publication_status=_CROSSREF_STATUS.get(record_type or "", "unknown"),
-                # Crossref abstracts arrive as JATS-tagged text, retained
-                # exactly as returned.
                 abstract_text=_exact_text(record.get("abstract")),
                 landing_url=_clean(record.get("URL")),
                 raw_record=record,
@@ -292,7 +255,6 @@ def _crossref_parse(body: bytes) -> tuple[int | None, list[dict[str, Any]]]:
     return message.get("total-results"), hits
 
 
-# --- arXiv ------------------------------------------------------------------
 
 _ATOM = "{http://www.w3.org/2005/Atom}"
 _OPENSEARCH = "{http://a9.com/-/spec/opensearch/1.1/}"
@@ -365,7 +327,6 @@ def _arxiv_parse(body: bytes) -> tuple[int | None, list[dict[str, Any]]]:
     return total, hits
 
 
-# --- Registry ---------------------------------------------------------------
 
 _SHARED_PROVIDER_FIELDS = {
     "purpose": "scholarly_discovery",
@@ -441,11 +402,9 @@ def provider_roster_defaults() -> dict[str, dict[str, Any]]:
     }
 
 
-# --- Transport --------------------------------------------------------------
 
 
 class _RefuseRedirects(urllib.request.HTTPRedirectHandler):
-    """A redirect can send the consented query to an off-roster host; refuse."""
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: ANN001
         return None
@@ -463,8 +422,6 @@ def live_transport(url: str, headers: dict[str, str], timeout: float) -> tuple[i
                 raise MalformedResponse("provider body exceeds the bounded read")
             return response.status, body
     except urllib.error.HTTPError as exc:
-        # A refused redirect surfaces here as its 3xx code and maps through
-        # _status_outcome (3xx falls into the service_unavailable arm).
         return exc.code, exc.read(MAX_RESPONSE_BYTES)
     except urllib.error.URLError as exc:
         if isinstance(exc.reason, TimeoutError):
@@ -490,7 +447,6 @@ def _fixture_transport(path: Path) -> Transport:
     return transport
 
 
-# --- Retrieval --------------------------------------------------------------
 
 
 def _status_outcome(status: int) -> str | None:
@@ -501,7 +457,6 @@ def _status_outcome(status: int) -> str | None:
     if status == 429:
         return "rate_limited"
     if 400 <= status < 500:
-        # The provider judged the request itself invalid.
         return "unsupported_query"
     return "service_unavailable"
 
@@ -590,8 +545,6 @@ def _run_attempt(
 
 
 def retrieve(plan: dict[str, Any], *, transport: Transport) -> dict[str, Any]:
-    # retrieve() re-validates even when the CLI already did: it is a public
-    # entry point that must not trust its caller.
     substrate.validate_schema(
         plan, substrate.plan_schema_filename(plan), "query plan"
     )
@@ -663,9 +616,6 @@ def retrieve(plan: dict[str, Any], *, transport: Transport) -> dict[str, Any]:
             except (ValueError, TypeError, UnicodeError, substrate.LedgerError):
                 rows_ok = False
             if outcome == "success" and not rows_ok:
-                # A provider-contract violation (overlong field, bad type,
-                # undigestible value) poisons only its own attempt, never
-                # the whole fleet.
                 outcome, provider_reported_count = "malformed_response", None
                 provider_hits, retained, attempt_rows = [], [], []
                 hit_number = hit_number_start
@@ -708,11 +658,9 @@ def retrieve(plan: dict[str, Any], *, transport: Transport) -> dict[str, Any]:
     return retained_input
 
 
-# --- CLI --------------------------------------------------------------------
 
 
 def authorized_retrieval_input_path(plan: dict[str, Any]) -> Path:
-    """The only writable output path: derived from the hash-bound consent."""
     return substrate.authorized_export_path(plan, RETRIEVAL_INPUT_SUFFIX)
 
 

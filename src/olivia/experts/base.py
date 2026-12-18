@@ -1,9 +1,3 @@
-"""Expert protocol — cheap symbolic routing scores, honest confidences.
-
-``score()`` must be pure keyword/regex heuristics (no LLM, no network) so the
-router can rank every expert in microseconds; ``answer()`` may use symbolic
-engines, tools, or an LLM, and reports a confidence the router can act on.
-"""
 
 from __future__ import annotations
 
@@ -17,7 +11,6 @@ if TYPE_CHECKING:
 
 @dataclass
 class ExpertAnswer:
-    """One expert's attempt at a question."""
 
     expert: str
     answer: str = ""
@@ -26,18 +19,17 @@ class ExpertAnswer:
 
 
 class Expert(abc.ABC):
-    """A specialist with a can-handle estimate and an answer path."""
 
     name: str = "base"
     description: str = ""
 
     @abc.abstractmethod
     def score(self, question: str) -> float:
-        """0..1 symbolic estimate of fitness for this question. No LLM, no I/O."""
+        pass
 
     @abc.abstractmethod
     def answer(self, question: str, client: LLMClient | None = None) -> ExpertAnswer:
-        """Attempt the question; confidence 0.0 means 'could not help'."""
+        pass
 
 
 def keyword_score(
@@ -47,7 +39,6 @@ def keyword_score(
     per_hit: float = 0.25,
     cap: float = 0.95,
 ) -> float:
-    """Simple additive keyword heuristic shared by the concrete experts."""
     text = question.lower()
     hits = sum(1 for kw in keywords if kw in text)
     return min(base + per_hit * hits, cap)

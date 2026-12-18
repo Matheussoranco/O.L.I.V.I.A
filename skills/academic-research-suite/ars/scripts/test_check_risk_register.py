@@ -1,17 +1,3 @@
-"""Mutation tests for check_risk_register.py (#759).
-
-Strategy: build a tmp repo root that mirrors the real register, README, and
-capability matrix, materialize every path the real register cites as a
-placeholder file, verify the baseline passes, then apply one mutation per
-test and assert the intended invariant fires.
-
-The fixture derives the placeholder list with the lint's own extractors, so
-a new register row cannot silently outgrow the fixture — and two hardcoded
-witness assertions keep the extractors themselves honest (a broken extractor
-would empty the witness set, not pass vacuously). A real-tree test pins the
-lint against the actual repository as well, so a local pytest run catches
-what the separate CI lint step would.
-"""
 from __future__ import annotations
 
 import json
@@ -31,14 +17,10 @@ from check_risk_register import (
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
-# Files whose real content the lint reads (not merely existence-checks).
 _MIRRORED_FILES = tuple(
     str(p) for p in (DOC_RELPATH, README_RELPATH, MATRIX_RELPATH)
 )
 
-# Extractor witnesses: paths the real register is known to cite. If the
-# extractor regressed, these assertions fail loudly instead of letting the
-# placeholder fixture (and every RR-1 test) go vacuous.
 _WITNESS_SPAN = "scripts/verify_passport.py"
 _WITNESS_LINK = "STAGE_CAPABILITY_MATRIX.md"
 
@@ -86,7 +68,6 @@ def test_missing_doc_is_single_fatal_error(repo: Path) -> None:
     assert errors == [f"RR-1: {DOC_RELPATH} is missing"]
 
 
-# --- RR-1 pointer integrity -------------------------------------------------
 
 
 def test_nonexistent_backtick_path_fires(repo: Path) -> None:
@@ -166,12 +147,10 @@ def test_anchor_on_non_markdown_target_fires(repo: Path) -> None:
 
 
 def test_leading_slash_span_is_not_a_path(repo: Path) -> None:
-    # Slash commands like `/ars-mark-read` must stay opted out of RR-1.
     _, spans = referenced_paths(_doc_text(repo))
     assert not any(token.startswith("/") for token in spans)
 
 
-# --- RR-2 status mirroring --------------------------------------------------
 
 
 def test_doc_side_status_upgrade_fires(repo: Path) -> None:
@@ -224,8 +203,6 @@ def test_invalid_status_token_fires(repo: Path) -> None:
 
 
 def test_asserted_measurement_claim_fires(repo: Path) -> None:
-    # The matrix is the sole authority for MEASURED/MIXED: an asserted-here
-    # citation may not carry a measurement status.
     _mutate(
         repo,
         str(DOC_RELPATH),
@@ -237,9 +214,6 @@ def test_asserted_measurement_claim_fires(repo: Path) -> None:
 
 
 def test_demoted_matrix_citation_fires_inventory_lock(repo: Path) -> None:
-    # Rewriting a lint-pinned matrix citation as an asserted-here one must
-    # fail until _EXPECTED_MATRIX_ROW_CITATIONS is updated in the same
-    # commit.
     _mutate(
         repo,
         str(DOC_RELPATH),
@@ -254,9 +228,6 @@ def test_demoted_matrix_citation_fires_inventory_lock(repo: Path) -> None:
 
 
 def test_relocated_matrix_citation_fires_inventory_lock(repo: Path) -> None:
-    # Moving a matrix citation out of the Evidence-status bullet (into the
-    # Residual-gap bullet) while asserting the status must not satisfy the
-    # inventory lock.
     _mutate(
         repo,
         str(DOC_RELPATH),
@@ -274,7 +245,6 @@ def test_relocated_matrix_citation_fires_inventory_lock(repo: Path) -> None:
 
 
 def test_space_containing_span_path_still_checked(repo: Path) -> None:
-    # A typo'd path with a space must fail RR-1, not silently opt out.
     _mutate(
         repo,
         str(DOC_RELPATH),
@@ -286,8 +256,6 @@ def test_space_containing_span_path_still_checked(repo: Path) -> None:
 
 
 def test_malformed_matrix_citation_fires(repo: Path) -> None:
-    # Dropping the row_id backticks must not silently demote the citation
-    # to unchecked prose.
     _mutate(
         repo,
         str(DOC_RELPATH),
@@ -310,7 +278,6 @@ def test_citation_free_evidence_bullet_fires(repo: Path) -> None:
     assert any("RR-2" in e and "no recognized" in e for e in errors)
 
 
-# --- RR-3 discoverability ---------------------------------------------------
 
 
 def test_removed_readme_link_fires(repo: Path) -> None:
@@ -325,7 +292,6 @@ def test_removed_readme_link_fires(repo: Path) -> None:
 
 
 def test_code_span_pseudo_link_does_not_satisfy_rr3(repo: Path) -> None:
-    # A link inside backticks renders literally; it must not count.
     _mutate(
         repo,
         str(README_RELPATH),

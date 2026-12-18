@@ -1,10 +1,3 @@
-"""Hybrid router — symbolic can-handle scores blended with learned win-rates.
-
-``final = 0.7 * symbolic_score + 0.3 * historical_win_rate`` (I.S.A.A.C.'s
-HybridRouter recipe): heuristics dominate cold-start, experience dominates as
-the MetaLearner ledger grows.  Cascade mode walks the ranking until an expert
-clears the confidence threshold.
-"""
 
 from __future__ import annotations
 
@@ -30,7 +23,6 @@ _experts: list[Expert] | None = None
 
 
 def get_experts() -> list[Expert]:
-    """The expert singletons, specialists before the general catch-all."""
     global _experts
     if _experts is None:
         _experts = [
@@ -55,7 +47,6 @@ def _win_rate(expert_name: str) -> float | None:
 
 
 def route(question: str) -> list[tuple[Expert, float]]:
-    """Rank experts for a question, best first."""
     ranked = []
     for expert in get_experts():
         score = expert.score(question)
@@ -69,13 +60,6 @@ def route(question: str) -> list[tuple[Expert, float]]:
 
 
 def _record(expert: Expert, success: bool, duration_s: float) -> None:
-    """Record telemetry without treating confidence as ground-truth success.
-
-    A confidence threshold is an acceptance signal, not a correctness label.
-    Automatic observations therefore live in a separate task bucket and never
-    feed back into routing. Callers with an external answer key may still use
-    ``MetaLearner.record("ask", ...)`` for validated outcomes.
-    """
     try:
         from olivia.meta.learner import get_meta_learner
 
@@ -96,12 +80,6 @@ def answer(
     mode: str = "cascade",
     threshold: float = 0.35,
 ) -> ExpertAnswer:
-    """Answer via the expert mixture.
-
-    ``single`` runs only the top-routed expert; ``cascade`` (default) walks
-    the ranking and accepts the first answer whose confidence clears the
-    threshold, otherwise returning the best attempt seen.
-    """
     ranked = route(question)
     if mode == "single":
         ranked = ranked[:1]

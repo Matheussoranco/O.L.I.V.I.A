@@ -1,9 +1,3 @@
-"""OliviaState — the data contract circulating through the cognitive graph.
-
-Messages are plain ``{"role": ..., "content": ...}`` dicts so the core has no
-langchain dependency; the same state dict drives both the LangGraph build and
-the sequential fallback pipeline in :mod:`olivia.core.graph`.
-"""
 
 from __future__ import annotations
 
@@ -20,7 +14,6 @@ from olivia.core.records import (
     StudyPlan,
 )
 
-# Reducers (typing metadata LangGraph understands; harmless without it)
 
 
 def _append(left: list[Any], right: list[Any]) -> list[Any]:
@@ -35,7 +28,6 @@ Mode = Literal["ask", "research", "study"]
 
 
 class OliviaState(TypedDict, total=False):
-    """Root state schema for the O.L.I.V.I.A. cognitive graph."""
 
     messages: Annotated[list[dict[str, str]], _append]
     question: Annotated[str, _replace]
@@ -62,7 +54,6 @@ class OliviaState(TypedDict, total=False):
 
 
 def make_initial_state(question: str = "", mode: Mode | str = "ask") -> OliviaState:
-    """Return a fully-initialised blank state for a new cognitive cycle."""
     return OliviaState(
         messages=[],
         question=question,

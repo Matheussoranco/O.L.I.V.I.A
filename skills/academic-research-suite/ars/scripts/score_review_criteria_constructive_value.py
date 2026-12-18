@@ -1,10 +1,4 @@
 #!/usr/bin/env python3
-"""Reduce a completed #684 paired expert-adjudication record.
-
-This stdlib-only scorer reads one explicit local file.  It performs no subject
-or judge dispatch, network/API/model call, clock read, directory scan, or
-editorial decision.
-"""
 from __future__ import annotations
 
 import argparse
@@ -27,7 +21,7 @@ CRITERION_ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]*$")
 
 
 class ScoreError(ValueError):
-    """Raised for a malformed or incomparable adjudication record."""
+    pass
 
 
 def _fail(path: str, message: str) -> NoReturn:

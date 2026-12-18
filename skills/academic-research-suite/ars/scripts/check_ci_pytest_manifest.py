@@ -1,23 +1,3 @@
-"""Drift guard for the unified pytest invocation manifest (issue #156).
-
-Validates `scripts/_ci_pytest_manifest.toml` and the surrounding workflow:
-
-1. every manifest entry's `path` exists on disk
-2. `id` values are unique across entries
-3. (path, args) tuples are unique across entries (catches accidental duplication
-   that would silently double-run a test or bypass the manifest as a single
-   source of truth; same path with DIFFERENT args is the legitimate -k case)
-4. when present, `args` is a list of strings
-5. `.github/workflows/spec-consistency.yml` contains no direct
-   `pytest scripts/test_*.py` invocation outside the runner (the manifest
-   would otherwise become a parallel list nobody updates)
-
-Out of scope (deliberately, per issue #156):
-- whether every `scripts/test_*.py` on disk is listed in the manifest
-- `python3 -m unittest scripts.test_*` invocations (unittest is a separate
-  runner family; renaming the manifest to `_ci_test_manifest.toml` would
-  require also migrating those, which expands scope)
-"""
 from __future__ import annotations
 
 import argparse
@@ -31,24 +11,14 @@ except ModuleNotFoundError:  # pragma: no cover - Python < 3.11 compatibility
     import tomli as tomllib
 
 
-# Drift guard regex: catches direct pytest invocations on `scripts/test_*.py`
-# files outside the manifest runner. Built to tolerate the bypass paths
-# observed in dual-track review (gemini P1 + codex empirical probe):
-#   - intermediate flags: `pytest -v scripts/test_x.py`, `pytest --tb=short ...`
-#   - quoted paths: `pytest "scripts/test_x.py"`, `pytest 'scripts/...'`
-#   - explicit relative prefix: `pytest ./scripts/test_x.py`
-#   - alt invocation: `python -m pytest scripts/...`, `python3 -m pytest scripts/...`,
-#     `py.test scripts/...`, `uv run pytest scripts/...`
-# Line continuations (`pytest \<newline>scripts/...`) are handled by collapsing
-# backslash-newline sequences before scanning (see `_validate_workflow`).
 DIRECT_PYTEST_RE = re.compile(
-    r"\b(?:py\.test|pytest)\b"      # invocation token (pytest or py.test)
-    r"(?:\s+(?:-[^\s]+|--[^\s]+))*"  # zero or more flag args (short -x or long --x=y)
-    r"\s+"                           # whitespace before path
-    r"['\"]?"                        # optional quote
-    r"(?:\./)?"                      # optional ./ prefix
+    r"\b(?:py\.test|pytest)\b"
+    r"(?:\s+(?:-[^\s]+|--[^\s]+))*"
+    r"\s+"
+    r"['\"]?"
+    r"(?:\./)?"
     r"scripts/test_[A-Za-z0-9_]+\.py"
-    r"['\"]?"                        # optional closing quote
+    r"['\"]?"
 )
 
 
@@ -141,8 +111,6 @@ def _validate_workflow(workflow_path: Path, errors: list[str]) -> None:
         _fail(f"workflow not found: {workflow_path}", errors)
         return
     text = workflow_path.read_text(encoding="utf-8")
-    # Strip YAML comments before scanning so commented-out historical examples
-    # don't trip the drift guard.
     stripped_lines = []
     for raw_line in text.splitlines():
         comment_idx = raw_line.find("#")
@@ -150,9 +118,6 @@ def _validate_workflow(workflow_path: Path, errors: list[str]) -> None:
             raw_line = raw_line[:comment_idx]
         stripped_lines.append(raw_line)
     stripped = "\n".join(stripped_lines)
-    # Normalize bash line continuations (`pytest \<newline>scripts/...`) so the
-    # regex sees one logical command per scan. Without this a developer could
-    # split a bypass across two YAML lines and slip past the guard.
     stripped = stripped.replace("\\\n", " ")
     matches = DIRECT_PYTEST_RE.findall(stripped)
     if matches:
