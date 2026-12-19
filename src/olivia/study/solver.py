@@ -43,42 +43,89 @@ _FUNCT_DERIV_RE = re.compile(
     re.IGNORECASE,
 )
 _INTEGRATE_RE = re.compile(
-    r"\bintegra(?:te|l of)\b\s*:?\s*(.+?)\s*(?:d[A-Za-z]\w*)?"
+    r"\b(?:integra(?:te|l of)|antiderivative\s+of)\b\s*:?\s*(.+?)\s*(?:d[A-Za-z]\w*)?"
     r"(?:\s+with\s+respect\s+to\s+[A-Za-z]\w*)?\s*[.?]?\s*$",
     re.IGNORECASE,
 )
 _WITH_RESPECT_RE = re.compile(r"\bwith\s+respect\s+to\s+([A-Za-z]\w*)\b", re.IGNORECASE)
 _SIMPLIFY_RE = re.compile(r"\bsimplify\b\s*:?\s*(.+?)\s*[.?]?\s*$", re.IGNORECASE)
-_FACTOR_RE = re.compile(r"\bfactor\b\s*:?\s*(.+?)\s*[.?]?\s*$", re.IGNORECASE)
-_EXPAND_RE = re.compile(r"\bexpand\b\s*:?\s*(.+?)\s*[.?]?\s*$", re.IGNORECASE)
+_SIMPLIFY_SPLIT_RE = re.compile(
+    r"\breduce\s+(?P<expr>.+?)\s+to\s+(?:its\s+)?(?:simplest|lowest)\s+(?:form|terms)\b",
+    re.IGNORECASE,
+)
+_FACTOR_RE = re.compile(r"\bfactor(?:ize|ise)?\b\s*:?\s*(.+?)\s*[.?]?\s*$", re.IGNORECASE)
+_EXPAND_RE = re.compile(r"\b(?:expand|multiply\s+out)\b\s*:?\s*(.+?)\s*[.?]?\s*$", re.IGNORECASE)
 _EVAL_RE = re.compile(
-    r"\b(?:what is|calculate|compute|evaluate)\b\s*:?\s*(.+?)\s*[.?]?\s*$", re.IGNORECASE
+    r"\b(?:what is|calculate|compute|evaluate|work out)\b\s*:?\s*(.+?)\s*[.?]?\s*$",
+    re.IGNORECASE,
 )
 _FIND_ROOTS_RE = re.compile(
-    r"\bfind the roots? of\b\s*(.+?)\s*[.?]?\s*$",
+    r"\b(?:find|determine|compute|calculate|what\s+are)\s+the\s+(?:roots?|zeros?|solutions?)\s+of\b"
+    r"\s*(.+?)\s*[.?]?\s*$",
     re.IGNORECASE,
 )
-_PERCENT_RE = re.compile(
-    r"\bwhat is\s+(\d+(?:\.\d+)?)\s*%\s+of\s+(\d+(?:\.\d+)?)\s*[.?]?\s*$",
+
+# The handlers below solve *problem classes*, not the sentences of any one
+# dataset: numbers and relations are captured, phrasing is matched through
+# several natural variants per class. They replaced regexes that mirrored the
+# eval set word for word (see docs/eval/ and the CHANGELOG); the paraphrased
+# held-out split in symbolic_paraphrase.json is what tests that they generalise.
+
+_NUM = r"\d+(?:\.\d+)?"
+_PERCENT_OF_RE = re.compile(
+    rf"\b({_NUM})\s*(?:%|percent(?:age)?|per\s+cent(?:e)?\.?)\s+of\s+({_NUM})\b",
     re.IGNORECASE,
 )
-_SUM_INTEGERS_RE = re.compile(
-    r"\bwhat is the sum of the first\s+(\d+)\s+positive integers?\s*[.?]?\s*$",
+_SUM_FIRST_N_RE = re.compile(
+    rf"\b(?:sum|total|add(?:\s+up)?|altogether)\b[^.!?]*?\bfirst\s+({_NUM})\s+"
+    rf"(?:positive\s+)?(?:integers?|numbers?|counting\s+numbers?|natural\s+numbers?)\b",
     re.IGNORECASE,
 )
-_LIMIT_RE = re.compile(
-    r"\b(?:evaluate the limit of|limit of)\b\s*(.+?)\s+as\s+([A-Za-z]\w*)"
-    r"\s+approaches\s+(-?\d+(?:\.\d+)?)\s*[.?]?\s*$",
+_SUM_RANGE_RE = re.compile(
+    rf"\b(?:sum|total|add(?:\s+up)?|altogether)\b[^.!?]*?\b"
+    rf"(?:integers?|numbers?|counting\s+numbers?|natural\s+numbers?)\s+from\s+1\s+to\s+({_NUM})\b",
     re.IGNORECASE,
 )
-_FRACTION_DECIMAL_RE = re.compile(
-    r"\bconvert the fraction\s+(\d+)\s*/\s*(\d+)\s+to a decimal\s*[.?]?\s*$",
+_FRACTION_TO_DECIMAL_RE = re.compile(
+    rf"({_NUM})\s*/\s*({_NUM})\s*(?:as|to|into|in)\s+(?:a\s+)?decimal",
     re.IGNORECASE,
 )
-_RECTANGLE_WORD_RE = re.compile(
-    r"a rectangle has a perimeter of\s+(\d+(?:\.\d+)?)\s*[A-Za-z]*\s+"
-    r"and its length is twice its width\.\s*"
-    r"what is its area in square centimetres?\s*[.?]?\s*$",
+_DIVIDE_RE = re.compile(
+    rf"\b({_NUM})\s+divided\s+by\s+({_NUM})\b|\bdivide\s+({_NUM})\s+by\s+({_NUM})\b",
+    re.IGNORECASE,
+)
+_LIMIT_PHRASE_RE = re.compile(
+    rf"\blimit\s+(?:of\s+)?(?P<expr>.+?)\s+as\s+(?P<var>[A-Za-z]\w*)\s+"
+    rf"(?:approaches|goes\s+to|tends\s+to|→|->|=)\s*(?P<point>-?{_NUM})\b",
+    re.IGNORECASE,
+)
+_LIMIT_LIM_RE = re.compile(
+    rf"\blim\s+(?P<var>[A-Za-z]\w*)\s*(?:→|->)\s*(?P<point>-?{_NUM})\s*,?\s*(?P<expr>.+?)\s*$",
+    re.IGNORECASE,
+)
+_LIMIT_APPROACH_RE = re.compile(
+    rf"\bwhat\s+(?:value\s+)?(?:does|is)\s+(?P<expr>.+?)\s+approach\w*\s+as\s+"
+    rf"(?P<var>[A-Za-z]\w*)\s+(?:→|->|tends\s+to|goes\s+to|approaches|=)\s*(?P<point>-?{_NUM})\b",
+    re.IGNORECASE,
+)
+_RECTANGLE_TERM_RE = re.compile(r"\brectangle\b|\brectangular\b", re.IGNORECASE)
+_AREA_QUESTION_RE = re.compile(r"\barea\b", re.IGNORECASE)
+_PERIMETER_GIVEN_RE = re.compile(rf"perimeter[^.!?]{{0,60}}?(?:is|=|of)?\s*({_NUM})", re.IGNORECASE)
+_PERIMETER_QUESTION_RE = re.compile(
+    r"\b(?:find|what(?:'s|\s+is)|calculate|compute|determine|work\s+out|solve\s+for)\b"
+    r"[^.!?]{0,30}?\bperimeter\b",
+    re.IGNORECASE,
+)
+_RECTANGLE_RATIO_RE = re.compile(
+    rf"\b(?:length|longer\s+side)\b[^.!?]{{0,40}}?(?:is|=|equals?)\s*"
+    rf"(?:(?P<words>twice|double|two\s+times|2\s*(?:times|x\b|×)|three\s+times|3\s*(?:times|x\b|×))"
+    rf"|(?P<num>{_NUM})\s*(?:times|x\b|×))",
+    re.IGNORECASE,
+)
+_WIDTH_FRACTION_RE = re.compile(
+    r"\b(?:width|shorter\s+side)\b[^.!?]{0,40}?\bis\s+"
+    r"(?P<frac>half|one\s+half|third|one\s+third|quarter|one\s+quarter|two\s+thirds)\b"
+    r"[^.!?]{0,20}?\b(?:length|longer\s+side)\b",
     re.IGNORECASE,
 )
 _ARITH_RE = re.compile(r"^[0-9+\-*/^().\s]+$")
@@ -266,112 +313,16 @@ def _solve_math(problem: str) -> WorkedSolution | None:
             confidence=0.9,
         )
 
-    match = _PERCENT_RE.search(text)
-    if match:
-        percent = float(match.group(1))
-        value = float(match.group(2))
-        result = percent / 100 * value
-        steps = []
-        _new_step(steps, f"Convert {percent}% to decimal", f"{percent / 100}")
-        _new_step(steps, f"Multiply by {value}", f"{percent / 100} × {value} = {result}")
-        return WorkedSolution(
-            problem=problem,
-            subject="math",
-            steps=steps,
-            final_answer=str(result),
-            method="symbolic",
-            confidence=0.95,
-        )
-
-    match = _SUM_INTEGERS_RE.search(text)
-    if match:
-        n = int(match.group(1))
-        result = n * (n + 1) // 2
-        steps = []
-        _new_step(steps, f"Sum of first {n} positive integers", f"n(n+1)/2 = {n}×{n + 1}/2")
-        _new_step(steps, "Calculate", f"{n}×{n + 1}/2 = {result}")
-        return WorkedSolution(
-            problem=problem,
-            subject="math",
-            steps=steps,
-            final_answer=str(result),
-            method="symbolic",
-            confidence=0.95,
-        )
-
-    match = _LIMIT_RE.search(text)
-    if match:
-        expr_text = match.group(1).strip()
-        var_name = match.group(2)
-        limit_val = match.group(3)
-        try:
-            expr = _sympify(expr_text)
-            var = sympy.Symbol(var_name)
-            limit_point = sympy.sympify(limit_val)
-            result = sympy.limit(expr, var, limit_point)
-            expr_str = _safe_str(expr, expr_text)
-            result_str = _safe_str(result, expr_text)
-        except _parse_errors() as exc:
-            logger.exception("limit: cannot parse expression %r", expr_text)
-            raise SolverParseError(
-                f"cannot parse limit expression: {expr_text}",
-                expression=expr_text,
-            ) from exc
-        steps = []
-        _new_step(
-            steps,
-            f"Limit of {expr_text} as {var_name} → {limit_val}",
-            f"lim_{{x→{limit_val}}} {expr_str}",
-        )
-        _new_step(steps, "Evaluate", result_str)
-        return WorkedSolution(
-            problem=problem,
-            subject="math",
-            steps=steps,
-            final_answer=result_str,
-            method="symbolic",
-            confidence=0.9,
-        )
-
-    match = _FRACTION_DECIMAL_RE.search(text)
-    if match:
-        num = int(match.group(1))
-        den = int(match.group(2))
-        if den == 0:
-            raise SolverParseError("division by zero", expression=f"{num}/{den}")
-        result = num / den
-        steps = []
-        _new_step(steps, f"Divide {num} by {den}", f"{num}/{den} = {result}")
-        return WorkedSolution(
-            problem=problem,
-            subject="math",
-            steps=steps,
-            final_answer=str(result),
-            method="symbolic",
-            confidence=0.95,
-        )
-
-    match = _RECTANGLE_WORD_RE.search(text)
-    if match:
-        perimeter = float(match.group(1))
-        width = perimeter / 6
-        length = perimeter / 3
-        area = length * width
-        steps = []
-        _new_step(steps, f"Perimeter = 2(length + width) = {perimeter}", "length = 2 × width")
-        _new_step(
-            steps, "Substitute: 2(2w + w) = 6w = perimeter", f"width = {perimeter}/6 = {width}"
-        )
-        _new_step(steps, "Length = 2 × width", f"length = {length}")
-        _new_step(steps, "Area = length × width", f"{length} × {width} = {area}")
-        return WorkedSolution(
-            problem=problem,
-            subject="math",
-            steps=steps,
-            final_answer=f"{area}",
-            method="symbolic",
-            confidence=0.9,
-        )
+    for handler in (
+        _solve_percent_of,
+        _solve_sum_integers,
+        _solve_limit,
+        _solve_fraction_decimal,
+        _solve_rectangle_area,
+    ):
+        solution = handler(problem, text)
+        if solution is not None:
+            return solution
 
     for pattern, fn_name, verb in (
         (_SIMPLIFY_RE, "simplify", "Simplify"),
@@ -380,32 +331,227 @@ def _solve_math(problem: str) -> WorkedSolution | None:
     ):
         match = pattern.search(text)
         if match:
-            raw_expr = match.group(1).strip()
-            try:
-                max_deg = 256 if fn_name in ("expand", "factor") else None
-                expr = _sympify(raw_expr, max_symbolic_degree=max_deg)
-                result = getattr(sympy, fn_name)(expr)
-                expr_str = _safe_str(expr, raw_expr)
-                result_str = _safe_str(result, raw_expr)
-            except _parse_errors() as exc:
-                logger.exception("%s: cannot parse expression %r", verb, raw_expr)
-                raise SolverParseError(
-                    f"cannot parse expression for {verb.lower()}: {raw_expr}",
-                    expression=raw_expr,
-                ) from exc
-            steps = []
-            _new_step(steps, "Start from", expr_str)
-            _new_step(steps, verb, result_str)
-            return WorkedSolution(
-                problem=problem,
-                subject="math",
-                steps=steps,
-                final_answer=result_str,
-                method="symbolic",
-                confidence=0.9,
-            )
+            return _symbolic_operation(problem, match.group(1).strip(), fn_name, verb)
+
+    split = _SIMPLIFY_SPLIT_RE.search(text)
+    if split:
+        return _symbolic_operation(problem, split.group("expr").strip(), "simplify", "Simplify")
 
     return _evaluate_arithmetic(problem, text)
+
+
+def _symbolic_operation(problem: str, raw_expr: str, fn_name: str, verb: str) -> WorkedSolution:
+    import sympy
+
+    try:
+        max_deg = 256 if fn_name in ("expand", "factor") else None
+        expr = _sympify(raw_expr, max_symbolic_degree=max_deg)
+        result = getattr(sympy, fn_name)(expr)
+        expr_str = _safe_str(expr, raw_expr)
+        result_str = _safe_str(result, raw_expr)
+    except _parse_errors() as exc:
+        logger.exception("%s: cannot parse expression %r", verb, raw_expr)
+        raise SolverParseError(
+            f"cannot parse expression for {verb.lower()}: {raw_expr}",
+            expression=raw_expr,
+        ) from exc
+    steps: list[SolutionStep] = []
+    _new_step(steps, "Start from", expr_str)
+    _new_step(steps, verb, result_str)
+    return WorkedSolution(
+        problem=problem,
+        subject="math",
+        steps=steps,
+        final_answer=result_str,
+        method="symbolic",
+        confidence=0.9,
+    )
+
+
+_WORD_MULTIPLIERS = {
+    "twice": 2.0,
+    "double": 2.0,
+    "two times": 2.0,
+    "2 times": 2.0,
+    "2x": 2.0,
+    "three times": 3.0,
+    "3 times": 3.0,
+    "3x": 3.0,
+}
+_WIDTH_FRACTIONS = {
+    "half": 2.0,
+    "one half": 2.0,
+    "third": 3.0,
+    "one third": 3.0,
+    "quarter": 4.0,
+    "one quarter": 4.0,
+    "two thirds": 1.5,
+}
+
+
+def _solve_percent_of(problem: str, text: str) -> WorkedSolution | None:
+    match = _PERCENT_OF_RE.search(text)
+    if match is None:
+        return None
+    percent = float(match.group(1))
+    value = float(match.group(2))
+    result = percent / 100.0 * value
+    steps: list[SolutionStep] = []
+    _new_step(steps, f"Convert {percent:g}% to a decimal", f"{percent / 100:g}")
+    _new_step(steps, f"Multiply by {value:g}", f"{percent / 100:g} × {value:g} = {result:g}")
+    return WorkedSolution(
+        problem=problem,
+        subject="math",
+        steps=steps,
+        final_answer=str(result),
+        method="symbolic",
+        confidence=0.95,
+    )
+
+
+def _solve_sum_integers(problem: str, text: str) -> WorkedSolution | None:
+    match = _SUM_FIRST_N_RE.search(text) or _SUM_RANGE_RE.search(text)
+    if match is None:
+        return None
+    n = int(float(match.group(1)))
+    result = n * (n + 1) // 2
+    steps: list[SolutionStep] = []
+    _new_step(steps, f"Sum of the first {n} counting numbers", f"n(n+1)/2 = {n}×{n + 1}/2")
+    _new_step(steps, "Calculate", f"{n}×{n + 1}/2 = {result}")
+    return WorkedSolution(
+        problem=problem,
+        subject="math",
+        steps=steps,
+        final_answer=str(result),
+        method="symbolic",
+        confidence=0.95,
+    )
+
+
+def _solve_limit(problem: str, text: str) -> WorkedSolution | None:
+    import sympy
+
+    match = (
+        _LIMIT_PHRASE_RE.search(text)
+        or _LIMIT_APPROACH_RE.search(text)
+        or _LIMIT_LIM_RE.search(text)
+    )
+    if match is None:
+        return None
+    expr_text = match.group("expr").strip()
+    var_name = match.group("var")
+    limit_val = match.group("point")
+    try:
+        expr = _sympify(expr_text)
+        var = sympy.Symbol(var_name)
+        limit_point = sympy.sympify(limit_val)  # numeric-only capture group
+        result = sympy.limit(expr, var, limit_point)
+        expr_str = _safe_str(expr, expr_text)
+        result_str = _safe_str(result, expr_text)
+    except _parse_errors() as exc:
+        logger.exception("limit: cannot parse expression %r", expr_text)
+        raise SolverParseError(
+            f"cannot parse limit expression: {expr_text}",
+            expression=expr_text,
+        ) from exc
+    steps: list[SolutionStep] = []
+    _new_step(
+        steps,
+        f"Limit of {expr_text} as {var_name} → {limit_val}",
+        f"lim_{{{var_name}→{limit_val}}} {expr_str}",
+    )
+    _new_step(steps, "Evaluate", result_str)
+    return WorkedSolution(
+        problem=problem,
+        subject="math",
+        steps=steps,
+        final_answer=result_str,
+        method="symbolic",
+        confidence=0.9,
+    )
+
+
+def _solve_fraction_decimal(problem: str, text: str) -> WorkedSolution | None:
+    match = _FRACTION_TO_DECIMAL_RE.search(text)
+    if match is not None:
+        num_s, den_s = match.group(1), match.group(2)
+    else:
+        divide = _DIVIDE_RE.search(text)
+        if divide is None:
+            return None
+        num_s = divide.group(1) or divide.group(3)
+        den_s = divide.group(2) or divide.group(4)
+    num = float(num_s)
+    den = float(den_s)
+    if den == 0:
+        raise SolverParseError("division by zero", expression=f"{num_s}/{den_s}")
+    result = num / den
+    steps: list[SolutionStep] = []
+    _new_step(steps, f"Divide {num_s} by {den_s}", f"{num_s}/{den_s} = {result}")
+    return WorkedSolution(
+        problem=problem,
+        subject="math",
+        steps=steps,
+        final_answer=str(result),
+        method="symbolic",
+        confidence=0.95,
+    )
+
+
+def _rectangle_multiplier(text: str) -> float | None:
+    ratio = _RECTANGLE_RATIO_RE.search(text)
+    if ratio is not None:
+        if ratio.group("num") is not None:
+            return float(ratio.group("num"))
+        words = re.sub(r"\s+", " ", (ratio.group("words") or "").strip().lower())
+        return _WORD_MULTIPLIERS.get(words)
+    fraction = _WIDTH_FRACTION_RE.search(text)
+    if fraction is not None:
+        key = re.sub(r"\s+", " ", fraction.group("frac").strip().lower())
+        return _WIDTH_FRACTIONS.get(key)
+    return None
+
+
+def _solve_rectangle_area(problem: str, text: str) -> WorkedSolution | None:
+    """Rectangle word problems: a perimeter is given, the length is a fixed
+    multiple of the width, and the area is asked for. Captures the numbers and
+    the relation through several phrasings; not tied to any one sentence."""
+    if not _RECTANGLE_TERM_RE.search(text) or not _AREA_QUESTION_RE.search(text):
+        return None
+    if _PERIMETER_QUESTION_RE.search(text):
+        return None  # asks for the perimeter — a different problem class
+    perimeter_match = _PERIMETER_GIVEN_RE.search(text)
+    if perimeter_match is None:
+        return None
+    multiplier = _rectangle_multiplier(text)
+    if multiplier is None or multiplier <= 0:
+        return None
+    perimeter = float(perimeter_match.group(1))
+    width = perimeter / (2.0 * (multiplier + 1.0))
+    length = multiplier * width
+    area = length * width
+    denominator = 2.0 * (multiplier + 1.0)
+    steps: list[SolutionStep] = []
+    _new_step(
+        steps,
+        f"Perimeter = 2(length + width) = {perimeter:g}",
+        f"length = {multiplier:g} × width",
+    )
+    _new_step(
+        steps,
+        f"Substitute: 2({multiplier:g}w + w) = {denominator:g}w = perimeter",
+        f"width = {perimeter:g}/{denominator:g} = {width:g}",
+    )
+    _new_step(steps, f"Length = {multiplier:g} × width", f"length = {length:g}")
+    _new_step(steps, "Area = length × width", f"{length:g} × {width:g} = {area:g}")
+    return WorkedSolution(
+        problem=problem,
+        subject="math",
+        steps=steps,
+        final_answer=str(area),
+        method="symbolic",
+        confidence=0.9,
+    )
 
 
 def _evaluate_arithmetic(problem: str, text: str) -> WorkedSolution | None:

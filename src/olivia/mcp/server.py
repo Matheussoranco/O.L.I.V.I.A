@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import sys
 from collections.abc import Callable
 from dataclasses import asdict
@@ -101,19 +102,32 @@ def _olivia_quiz(topic: str, content: str = "", n: int = 5) -> Any:
     return [asdict(q) for q in generate_quiz(topic, content=content, n=n)]
 
 
-def _literature_search(query: str, max_results: int = 10, allow_network: bool = False) -> Any:
+_RISKY_ENV = "OLIVIA_MCP_ALLOW_RISKY"
+"""The MCP server's policy is final: a client cannot enable risky tools by
+passing an argument. Only the operator who starts the server process can, via
+the environment. Without this opt-in, python_exec is refused for every call."""
+
+
+def _server_allows_risky() -> bool:
+    return os.environ.get(_RISKY_ENV, "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _literature_search(query: str, max_results: int = 10) -> Any:
     from olivia.tools.literature import literature_search
 
-    return [asdict(p) for p in literature_search(query, max_results, allow_network=allow_network)]
+    # No client-supplied network switch: literature_search falls back to the
+    # server's own configured policy (settings.network_enabled).
+    return [asdict(p) for p in literature_search(query, max_results)]
 
 
-def _python_exec(code: str, timeout: float = 30.0, allow_risky: bool = False) -> Any:
-    if not allow_risky:
+def _python_exec(code: str, timeout: float = 30.0) -> Any:
+    if not _server_allows_risky():
         return {
             "ok": False,
             "stdout": "",
-            "stderr": "python_exec blocked: risky tool (risk=5) requires "
-            "explicit 'allow_risky': true confirmation",
+            "stderr": "python_exec blocked: the MCP server policy forbids code "
+            "execution; set OLIVIA_MCP_ALLOW_RISKY=1 in the server environment "
+            "to enable it (clients cannot override this)",
         }
     from olivia.tools.science import python_exec
 
@@ -285,12 +299,12 @@ TOOLS: dict[str, tuple[str, dict[str, Any], Callable[..., Any]]] = {
         _lab_investigate,
     ),
     "literature_search": (
-        "Search arXiv, Crossref, and Semantic Scholar; returns deduplicated records.",
+        "Search arXiv, Crossref, and Semantic Scholar; returns deduplicated records. "
+        "Network access follows the server's own configuration; clients cannot enable it.",
         _schema(
             {
                 "query": {"type": "string"},
                 "max_results": {"type": "integer", "minimum": 1, "maximum": 100},
-                "allow_network": {"type": "boolean", "default": False},
             },
             ["query"],
         ),
@@ -298,12 +312,12 @@ TOOLS: dict[str, tuple[str, dict[str, Any], Callable[..., Any]]] = {
     ),
     "python_exec": (
         "Execute Python code in an isolated subprocess; returns {ok, stdout, stderr}. "
-        "RISKY (risk=5): requires explicit 'allow_risky': true confirmation.",
+        "Disabled by server policy: the operator must set OLIVIA_MCP_ALLOW_RISKY=1 in "
+        "the server environment. MCP clients cannot enable it.",
         _schema(
             {
                 "code": {"type": "string"},
                 "timeout": {"type": "number", "minimum": 0.1, "maximum": 30.0},
-                "allow_risky": {"type": "boolean", "default": False},
             },
             ["code"],
         ),

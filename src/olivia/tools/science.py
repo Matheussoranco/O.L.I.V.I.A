@@ -61,9 +61,11 @@ _BLOCKED_MODULES = {
 }
 _BLOCKED_CALLS = {
     "breakpoint",
+    "chr",
     "compile",
     "eval",
     "exec",
+    "format",
     "getattr",
     "globals",
     "input",
@@ -72,6 +74,8 @@ _BLOCKED_CALLS = {
     "setattr",
     "vars",
 }
+# chr/format are absent from the restricted runtime's builtins anyway; blocking
+# them in the AST policy keeps the two layers consistent.
 
 
 class _UnsafeCode(ValueError):
@@ -117,6 +121,163 @@ class _CodePolicy(ast.NodeVisitor):
         self.generic_visit(node)
 
 
+_MAX_FOLDED_STRING_CHARS = 4096
+_MAX_FOLD_DEPTH = 64
+"""Constant folding is a validator, not an evaluator: constructed strings
+beyond these bounds are refused instead of folded, so a pathological program
+cannot hide a dunder past the check by building it in pieces."""
+
+
+def _checked_fold(value: str) -> str:
+    if len(value) > _MAX_FOLDED_STRING_CHARS:
+        raise _UnsafeCode(
+            f"string expression exceeds the {_MAX_FOLDED_STRING_CHARS}-character folding limit"
+        )
+    return value
+
+
+def _fold_scalar(node: ast.AST, depth: int = 0) -> str | int | float | None:
+    if isinstance(node, ast.Constant):
+        if isinstance(node.value, bool) or not isinstance(node.value, str | int | float):
+            return None
+        return node.value
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub):
+        inner = _fold_scalar(node.operand, depth + 1)
+        return -inner if isinstance(inner, int | float) else None
+    return None
+
+
+def _fold_format_args(node: ast.AST, depth: int = 0) -> str | int | float | tuple | None:
+    """Fold the right operand of a %-format: a scalar or a tuple of scalars."""
+    scalar = _fold_scalar(node, depth)
+    if scalar is not None:
+        return scalar
+    if isinstance(node, ast.Tuple):
+        parts = []
+        for elt in node.elts:
+            value = _fold_scalar(elt, depth + 1)
+            if value is None:
+                return None
+            parts.append(value)
+        return tuple(parts)
+    return None
+
+
+def _fold_sequence(node: ast.AST, depth: int = 0) -> list[str] | None:
+    if not isinstance(node, ast.List | ast.Tuple):
+        return None
+    parts: list[str] = []
+    for elt in node.elts:
+        folded = _fold_string(elt, depth + 1)
+        if folded is None:
+            return None
+        parts.append(folded)
+    return parts
+
+
+def _fold_string(node: ast.AST, depth: int = 0) -> str | None:
+    """Constant-fold a string expression, or return None when it cannot be
+    folded statically.
+
+    The dunder check in ``_CodePolicy`` sees each literal fragment in
+    isolation: ``"_" + "_"`` or ``"".join(["_", "_"])`` builds ``__`` at
+    runtime without any single fragment containing it. Folding the literal
+    pieces lets the policy inspect the value the expression would produce, so
+    concatenation, repetition, %-formatting, f-strings and str.join/str.format
+    cannot smuggle a dunder past it. Anything not made purely of literals
+    (names, comprehension variables, non-literal calls) returns None; the
+    restricted runtime — no getattr, no dunder attribute access, safe imports
+    only — remains the backstop for those.
+    """
+    if isinstance(node, ast.Constant):
+        return node.value if isinstance(node.value, str) else None
+    if depth > _MAX_FOLD_DEPTH:
+        raise _UnsafeCode("string expression is too deeply nested to validate")
+    if isinstance(node, ast.JoinedStr):  # f-string
+        parts = []
+        for value in node.values:
+            if isinstance(value, ast.Constant) and isinstance(value.value, str):
+                parts.append(value.value)
+            elif isinstance(value, ast.FormattedValue):
+                folded = _fold_string(value.value, depth + 1)
+                if folded is None:
+                    return None
+                parts.append(folded)
+            else:
+                return None
+        return _checked_fold("".join(parts))
+    if isinstance(node, ast.BinOp):
+        left = _fold_string(node.left, depth + 1)
+        right = _fold_string(node.right, depth + 1)
+        if isinstance(node.op, ast.Add):
+            if left is not None and right is not None:
+                return _checked_fold(left + right)
+            return None
+        if isinstance(node.op, ast.Mult):
+            left_scalar = _fold_scalar(node.left, depth + 1)
+            right_scalar = _fold_scalar(node.right, depth + 1)
+            if isinstance(left, str) and isinstance(right_scalar, int):
+                return _checked_fold(left * max(right_scalar, 0))
+            if isinstance(right, str) and isinstance(left_scalar, int):
+                return _checked_fold(right * max(left_scalar, 0))
+            return None
+        if isinstance(node.op, ast.Mod):
+            right_args = _fold_format_args(node.right, depth + 1)
+            if left is not None and right_args is not None:
+                try:
+                    return _checked_fold(left % right_args)
+                except (TypeError, ValueError, KeyError):
+                    return None
+            return None
+        return None
+    if isinstance(node, ast.Call):
+        func = node.func
+        if isinstance(func, ast.Attribute) and func.attr == "join" and len(node.args) == 1:
+            if any(kw.arg is None for kw in node.keywords):
+                return None
+            sep = _fold_string(func.value, depth + 1)
+            seq = _fold_sequence(node.args[0], depth + 1)
+            if sep is not None and seq is not None:
+                return _checked_fold(sep.join(seq))
+            return None
+        if isinstance(func, ast.Attribute) and func.attr == "format":
+            fmt = _fold_string(func.value, depth + 1)
+            if fmt is None:
+                return None
+            args = []
+            for arg in node.args:
+                folded = _fold_scalar(arg, depth + 1)
+                if folded is None:
+                    folded = _fold_string(arg, depth + 1)
+                if folded is None:
+                    return None
+                args.append(folded)
+            kwargs: dict[str, str | int | float] = {}
+            for kw in node.keywords:
+                if kw.arg is None:
+                    return None  # **unpacking — not statically visible
+                folded = _fold_scalar(kw.value, depth + 1)
+                if folded is None:
+                    folded = _fold_string(kw.value, depth + 1)
+                if folded is None:
+                    return None
+                kwargs[kw.arg] = folded
+            try:
+                return _checked_fold(fmt.format(*args, **kwargs))
+            except (AttributeError, IndexError, KeyError, TypeError, ValueError):
+                return None
+    return None
+
+
+def _reject_folded_dunders(tree: ast.AST) -> None:
+    for node in ast.walk(tree):
+        folded = _fold_string(node)
+        if folded is not None and "__" in folded:
+            raise _UnsafeCode(
+                "dunder strings are not allowed, including via concatenation or formatting"
+            )
+
+
 def _validate_code(code: str) -> None:
     if not isinstance(code, str) or not code.strip():
         raise _UnsafeCode("code must be a non-empty string")
@@ -127,6 +288,7 @@ def _validate_code(code: str) -> None:
     except SyntaxError as exc:
         raise _UnsafeCode(f"invalid Python: {exc}") from exc
     _CodePolicy().visit(tree)
+    _reject_folded_dunders(tree)
 
 
 def _safe_environment() -> dict[str, str]:
@@ -1033,7 +1195,9 @@ def safe_sympify(
     ):
         raise ValueError("private names are not allowed")
     try:
-        _CodePolicy().visit(ast.parse(expression, mode="eval"))
+        tree = ast.parse(expression, mode="eval")
+        _CodePolicy().visit(tree)
+        _reject_folded_dunders(tree)
     except SyntaxError:
         if not implicit_multiplication or not re.fullmatch(
             r"[A-Za-z0-9_+\-*/^().,\s]+", expression

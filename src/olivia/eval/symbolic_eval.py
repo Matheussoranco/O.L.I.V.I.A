@@ -39,13 +39,26 @@ def _sympy():
     return sympy
 
 
+def _safe_parse(text: str) -> Any:
+    """Parse a mathematical answer under the solver's own policy.
+
+    Raw ``sympy.sympify`` executes arbitrary Python-shaped input; the scoring
+    path only ever sees solver output and dataset expectations, but it still
+    goes through the AST-limited parser (``olivia.tools.science.safe_sympify``)
+    so a hostile dataset or a runaway solver expression cannot escalate.
+    """
+    from olivia.tools.science import safe_sympify
+
+    return safe_sympify(text)
+
+
 def _math_equal(got: str, expected: str) -> bool:
     sympy = _sympy()
     if sympy is None:
         return got.replace(" ", "") == expected.replace(" ", "")
     cleaned = re.sub(r"\+\s*C\s*$", "", got).strip()
     try:
-        difference = sympy.simplify(cast(Any, sympy.sympify(cleaned)) - sympy.sympify(expected))
+        difference = sympy.simplify(cast(Any, _safe_parse(cleaned)) - _safe_parse(expected))
         return bool(difference == 0)
     except Exception:
         return False
@@ -59,8 +72,8 @@ def _roots_equal(got: str, expected: list[str]) -> bool:
     if sympy is None:
         return sorted(found) == sorted(expected)
     try:
-        got_set = {sympy.nsimplify(sympy.sympify(v)) for v in found}
-        want_set = {sympy.nsimplify(sympy.sympify(v)) for v in expected}
+        got_set = {sympy.nsimplify(_safe_parse(v)) for v in found}
+        want_set = {sympy.nsimplify(_safe_parse(v)) for v in expected}
     except Exception:
         return False
     return got_set == want_set
@@ -128,8 +141,11 @@ def _method_counts(cases: list[CaseResult]) -> list[Metric]:
 def run(client: LLMClient | None = None) -> SuiteReport:
     from olivia.study.solver import solve_problem
 
-    data = load_dataset("symbolic_solving")
-    cases: list[dict[str, Any]] = data["cases"]
+    # Two splits, one suite: the capability set (core/reach tiers) and the
+    # paraphrased held-out set (tier 'paraphrase'), which fails any handler
+    # that pattern-matched a single sentence instead of a problem class.
+    cases: list[dict[str, Any]] = load_dataset("symbolic_solving")["cases"]
+    cases = cases + load_dataset("symbolic_paraphrase")["cases"]
     report = SuiteReport(suite="symbolic")
 
     symbolic_results: list[CaseResult] = []

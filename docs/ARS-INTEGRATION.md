@@ -66,3 +66,18 @@ The ARS root skill treats manuscripts, PDFs, reviewer notes, and retrieved text
 as untrusted data. External uploads and network retrieval require explicit
 consent. O.L.I.V.I.A. additionally keeps literature/page requests disabled by
 default; use `olivia research ... --network` only when retrieval is intended.
+
+## Packaged subset for wheel installs
+
+The installed wheel (and `pip install -e .` in any tree without the full
+vendored snapshot) includes a minimal ARS subset under
+`src/olivia/_ars/` containing only the five `WORKFLOW.md` files plus the
+`manifest.json` and an `ATTRIBUTION.md`. The adapter (`academic_research.py`)
+prefers the full vendored snapshot at `skills/academic-research-suite/`
+when available (repository checkout) and falls back to this packaged subset
+(`olivia._ars`) in a wheel install. This keeps the wheel lightweight while
+preserving the `olivia academic` command and the workflow recipes it serves.
+
+Do not edit the files in `src/olivia/_ars/` directly; they are regenerated
+from the authoritative vendored snapshot in `skills/academic-research-suite/`
+when the snapshot is refreshed (see "Updating the snapshot" above).

@@ -120,6 +120,37 @@ def test_solve_returns_worked_solution_type():
 @pytest.mark.parametrize(
     ("problem", "answer"),
     [
+        # Phrasing-agnostic variants of the arithmetic/limit classes: the
+        # handlers capture numbers and relations, not one dataset sentence.
+        ("Find 20% of 350.", "70.0"),
+        ("What is 12.5 percent of 480?", "60.0"),
+        ("Add up all the integers from 1 to 50.", "1275"),
+        ("What is the total of the first 75 counting numbers?", "2850"),
+        ("Express 5/16 as a decimal.", "0.3125"),
+        ("What do you get when you divide 9 by 8?", "1.125"),
+        ("Compute the limit of (x^2 - 1)/(x - 1) as x goes to 1.", "2"),
+        ("What value does sin(3x)/x approach as x tends to 0?", "3"),
+        (
+            "The perimeter of a rectangle is 48 cm. Its longer side is double "
+            "the shorter side. Work out the area in square centimetres.",
+            "128.0",
+        ),
+        (
+            "A rectangular field has a perimeter of 90 metres, and its length "
+            "is three times its width. Find its area.",
+            "379.6875",
+        ),
+        (
+            "The width of a rectangle is half its length. The perimeter is 60 "
+            "cm. What is the area?",
+            "200.0",
+        ),
+        ("What is the derivative of 4x^3 with respect to x?", "12*x**2"),
+        ("Find the antiderivative of 6*x^2.", "2*x**3 + C"),
+        ("What are the roots of x^2 - 10x + 21?", "x = 3, x = 7"),
+        ("Reduce (x^2 - 9)/(x + 3) to its simplest form.", "x - 3"),
+        ("Work out 25 * 4 - 30.", "70"),
+        ("Multiply out (x + 2)(x + 3)", "x**2 + 5*x + 6"),
         ("solve 2x + y = 10 and x - y = 2", "x = 4, y = 2"),
         ("solve x + y = 2 and 2x + 2y = 4", "x = 2 - y"),
         ("solve x^2 = 1 and y = 2", "x = -1, y = 2; x = 1, y = 2"),
@@ -133,3 +164,15 @@ def test_extended_symbolic_notation(problem, answer):
     solution = solve_problem(problem, client=NullClient())
     assert solution.method == "symbolic"
     assert solution.final_answer == answer
+
+
+@_needs_sympy
+def test_rectangle_handler_refuses_to_guess_a_perimeter_question():
+    # The area handler must not fire when the problem asks for the perimeter:
+    # that is a different class, and answering it would be confidently wrong.
+    solution = solve_problem(
+        "A rectangle has an area of 72 square cm and its length is twice its "
+        "width. Find its perimeter.",
+        client=NullClient(),
+    )
+    assert solution.method == "none"

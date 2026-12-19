@@ -14,9 +14,16 @@ from __future__ import annotations
 
 import logging
 import time
+from dataclasses import replace
 from typing import Any, cast
 
-from olivia.core.state import Mode, OliviaState, make_initial_state
+from olivia.core.records import Hypothesis
+from olivia.core.state import (
+    Mode,
+    OliviaState,
+    _hypotheses_reducer,
+    make_initial_state,
+)
 from olivia.llm.client import LLMClient, get_client
 
 logger = logging.getLogger(__name__)
@@ -98,12 +105,16 @@ def node_critique(state: OliviaState, client: LLMClient | None = None) -> dict[s
 def node_revise(state: OliviaState, client: LLMClient | None = None) -> dict[str, Any]:
     from olivia.research import revise_hypothesis
 
-    revised = []
+    delta: list[Hypothesis] = []
     for h in state.get("hypotheses", []):
         if h.status == "proposed":
-            h.status = "revised"
-            revised.append(revise_hypothesis(h, state.get("critique", ""), client=client))
-    return {"hypotheses": revised, "iteration": state.get("iteration", 0) + 1, "phase": "revise"}
+            # Retire the original hypothesis by replacing it with a copy marked
+            # "revised". The reducer (_hypotheses_reducer) deduplicates by ID, so
+            # this copy replaces the original in the state.
+            delta.append(replace(h, status="revised"))
+            # Add the new revision (new ID, parent_id set by revise_hypothesis).
+            delta.append(revise_hypothesis(h, state.get("critique", ""), client=client))
+    return {"hypotheses": delta, "iteration": state.get("iteration", 0) + 1, "phase": "revise"}
 
 
 def node_report(state: OliviaState, client: LLMClient | None = None) -> dict[str, Any]:
@@ -141,11 +152,12 @@ def node_study(state: OliviaState, client: LLMClient | None = None) -> dict[str,
 def _merge(state: OliviaState, delta: dict[str, Any]) -> None:
     state_map = cast(dict[str, Any], state)
     for key, value in delta.items():
-        if key in (
+        if key == "hypotheses":
+            state_map[key] = _hypotheses_reducer(state_map.get(key, []), value)
+        elif key in (
             "messages",
             "errors",
             "papers",
-            "hypotheses",
             "experiments",
             "analyses",
             "flashcards",

@@ -36,8 +36,21 @@ _ALIASES = {
 }
 
 
+def _resolve_skill_root(module_file: Path) -> Path:
+    """Resolve the ARS skill root given a module file path.
+
+    In a repository checkout this is the full vendored snapshot under
+    ``skills/academic-research-suite``. In an installed wheel the snapshot
+    is absent, so the packaged subset under ``olivia/_ars`` is used.
+    """
+    repo = module_file.resolve().parents[2] / "skills" / "academic-research-suite"
+    if (repo / "manifest.json").is_file():
+        return repo
+    return module_file.resolve().parent / "_ars"
+
+
 def skill_root() -> Path:
-    return Path(__file__).resolve().parents[2] / "skills" / "academic-research-suite"
+    return _resolve_skill_root(Path(__file__))
 
 
 def manifest() -> dict:

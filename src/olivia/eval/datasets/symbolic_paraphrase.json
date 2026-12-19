@@ -1,0 +1,213 @@
+{
+  "name": "symbolic_paraphrase",
+  "version": "0.1",
+  "authored": "2026-12-18",
+  "tier_note": "tier 'paraphrase' on every case: the group metrics are symbolic.paraphrase.<domain>.accuracy.",
+  "held_out": "Created 2026-12-18 after the 15/12 audit found the solver's reach-tier regexes mirrored symbolic_solving.json word for word (e.g. a rectangle handler that literally required 'twice its width' and 'centimetres'). These cases re-ask the same problem CLASSES with fresh numbers and genuinely different wording, so a handler that pattern-matched one sentence fails them. The solver handlers they test were rewritten to be phrasing-agnostic (class-based capture of numbers and relations) in the same change. LIMITATION, stated honestly: the paraphrases and the solver generalisation were authored together, so this split tests resistance to literal-template overfitting, not an independently authored adversarial holdout.",
+  "disjointness": "Every problem text here differs from every text in symbolic_solving.json; no case was edited or removed after scores were seen.",
+  "cases": [
+    {
+      "id": "px-math-001",
+      "domain": "math",
+      "tier": "paraphrase",
+      "problem": "Find 20% of 350.",
+      "check": {"kind": "numeric", "value": 70, "rtol": 1e-6}
+    },
+    {
+      "id": "px-math-002",
+      "domain": "math",
+      "tier": "paraphrase",
+      "problem": "What is 12.5 percent of 480?",
+      "check": {"kind": "numeric", "value": 60, "rtol": 1e-6}
+    },
+    {
+      "id": "px-math-003",
+      "domain": "math",
+      "tier": "paraphrase",
+      "problem": "Add up all the integers from 1 to 50.",
+      "check": {"kind": "numeric", "value": 1275, "rtol": 1e-9}
+    },
+    {
+      "id": "px-math-004",
+      "domain": "math",
+      "tier": "paraphrase",
+      "problem": "What is the total of the first 75 counting numbers?",
+      "check": {"kind": "numeric", "value": 2850, "rtol": 1e-9}
+    },
+    {
+      "id": "px-math-005",
+      "domain": "math",
+      "tier": "paraphrase",
+      "problem": "Express 5/16 as a decimal.",
+      "check": {"kind": "numeric", "value": 0.3125, "rtol": 1e-6}
+    },
+    {
+      "id": "px-math-006",
+      "domain": "math",
+      "tier": "paraphrase",
+      "problem": "What do you get when you divide 9 by 8?",
+      "check": {"kind": "numeric", "value": 1.125, "rtol": 1e-6}
+    },
+    {
+      "id": "px-math-007",
+      "domain": "math",
+      "tier": "paraphrase",
+      "problem": "Compute the limit of (x^2 - 1)/(x - 1) as x goes to 1.",
+      "check": {"kind": "numeric", "value": 2, "rtol": 1e-6}
+    },
+    {
+      "id": "px-math-008",
+      "domain": "math",
+      "tier": "paraphrase",
+      "problem": "What value does sin(3x)/x approach as x tends to 0?",
+      "check": {"kind": "numeric", "value": 3, "rtol": 1e-6}
+    },
+    {
+      "id": "px-math-009",
+      "domain": "math",
+      "tier": "paraphrase",
+      "problem": "lim x->0 (1 - cos(x))/x^2",
+      "check": {"kind": "numeric", "value": 0.5, "rtol": 1e-6}
+    },
+    {
+      "id": "px-math-010",
+      "domain": "math",
+      "tier": "paraphrase",
+      "problem": "The perimeter of a rectangle is 48 cm. Its longer side is double the shorter side. Work out the area in square centimetres.",
+      "check": {"kind": "numeric", "value": 128, "rtol": 1e-6}
+    },
+    {
+      "id": "px-math-011",
+      "domain": "math",
+      "tier": "paraphrase",
+      "problem": "A rectangular field has a perimeter of 90 metres, and its length is three times its width. Find its area.",
+      "check": {"kind": "numeric", "value": 379.6875, "rtol": 1e-6}
+    },
+    {
+      "id": "px-math-012",
+      "domain": "math",
+      "tier": "paraphrase",
+      "problem": "The width of a rectangle is half its length. The perimeter is 60 cm. What is the area?",
+      "check": {"kind": "numeric", "value": 200, "rtol": 1e-6}
+    },
+    {
+      "id": "px-math-013",
+      "domain": "math",
+      "tier": "paraphrase",
+      "problem": "What is the derivative of 4x^3 with respect to x?",
+      "check": {"kind": "math_equal", "expr": "12*x**2"}
+    },
+    {
+      "id": "px-math-014",
+      "domain": "math",
+      "tier": "paraphrase",
+      "problem": "Find the antiderivative of 6*x^2.",
+      "check": {"kind": "math_equal", "expr": "2*x**3"}
+    },
+    {
+      "id": "px-math-015",
+      "domain": "math",
+      "tier": "paraphrase",
+      "problem": "What are the roots of x^2 - 10x + 21?",
+      "check": {"kind": "roots", "values": ["3", "7"]}
+    },
+    {
+      "id": "px-math-016",
+      "domain": "math",
+      "tier": "paraphrase",
+      "problem": "Reduce (x^2 - 9)/(x + 3) to its simplest form.",
+      "check": {"kind": "math_equal", "expr": "x - 3"}
+    },
+    {
+      "id": "px-math-017",
+      "domain": "math",
+      "tier": "paraphrase",
+      "problem": "Work out 25 * 4 - 30.",
+      "check": {"kind": "numeric", "value": 70, "rtol": 1e-9}
+    },
+    {
+      "id": "px-chem-001",
+      "domain": "chemistry",
+      "tier": "paraphrase",
+      "problem": "Work out the molar mass of CaCO3.",
+      "check": {"kind": "numeric", "value": 100.086, "rtol": 0.01}
+    },
+    {
+      "id": "px-chem-002",
+      "domain": "chemistry",
+      "tier": "paraphrase",
+      "problem": "What is the formula weight of KMnO4?",
+      "check": {"kind": "numeric", "value": 158.032, "rtol": 0.01}
+    },
+    {
+      "id": "px-chem-003",
+      "domain": "chemistry",
+      "tier": "paraphrase",
+      "problem": "Convert 90 g of water to moles.",
+      "check": {"kind": "numeric", "value": 4.996, "rtol": 0.01}
+    },
+    {
+      "id": "px-chem-004",
+      "domain": "chemistry",
+      "tier": "paraphrase",
+      "problem": "How many grams of CO2 are produced by the complete combustion of 8 g of CH4?",
+      "check": {"kind": "numeric", "value": 21.95, "rtol": 0.01}
+    },
+    {
+      "id": "px-phys-001",
+      "domain": "physics",
+      "tier": "paraphrase",
+      "problem": "Find the value of the Boltzmann constant.",
+      "check": {"kind": "numeric", "value": 1.380649e-23, "rtol": 1e-9}
+    },
+    {
+      "id": "px-phys-002",
+      "domain": "physics",
+      "tier": "paraphrase",
+      "problem": "A bike starts from rest and accelerates at 2 m/s^2 for 8 s. What is its final velocity?",
+      "check": {"kind": "numeric", "value": 16, "rtol": 1e-3}
+    },
+    {
+      "id": "px-phys-003",
+      "domain": "physics",
+      "tier": "paraphrase",
+      "problem": "Compute the kinetic energy of a 5 kg mass moving at 4 m/s.",
+      "check": {"kind": "numeric", "value": 40, "rtol": 1e-3}
+    },
+    {
+      "id": "px-phys-004",
+      "domain": "physics",
+      "tier": "paraphrase",
+      "problem": "A stone is dropped and falls for 3 seconds. How far does it fall, in metres?",
+      "check": {"kind": "numeric", "value": 44.13, "rtol": 0.01}
+    },
+    {
+      "id": "px-unit-001",
+      "domain": "units",
+      "tier": "paraphrase",
+      "problem": "Change 2.5 hours into minutes.",
+      "check": {"kind": "numeric", "value": 150, "rtol": 1e-6}
+    },
+    {
+      "id": "px-unit-002",
+      "domain": "units",
+      "tier": "paraphrase",
+      "problem": "Express 3 litres in millilitres.",
+      "check": {"kind": "numeric", "value": 3000, "rtol": 1e-6}
+    },
+    {
+      "id": "px-unit-003",
+      "domain": "units",
+      "tier": "paraphrase",
+      "problem": "How many seconds are there in 45 minutes?",
+      "check": {"kind": "numeric", "value": 2700, "rtol": 1e-6}
+    },
+    {
+      "id": "px-unit-004",
+      "domain": "units",
+      "tier": "paraphrase",
+      "problem": "A ribbon is 250 cm long. How many metres is that?",
+      "check": {"kind": "numeric", "value": 2.5, "rtol": 1e-6}
+    }
+  ]
+}

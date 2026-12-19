@@ -82,12 +82,31 @@ def test_python_exec_tool():
     blocked = _call("python_exec", {"code": "print(2 + 3)"})
     payload_blocked = json.loads(_text(blocked))
     assert payload_blocked["ok"] is False
-    assert "allow_risky" in payload_blocked["stderr"]
+    assert "OLIVIA_MCP_ALLOW_RISKY" in payload_blocked["stderr"]
 
+    # A client-supplied allow_risky is no longer an accepted argument: the
+    # server policy is final, so the override is rejected as an unknown arg.
     response = _call("python_exec", {"code": "print(2 + 3)", "allow_risky": True})
+    assert response["error"]["code"] == -32602
+    assert "allow_risky" in response["error"]["message"]
+
+
+def test_python_exec_runs_only_with_server_opt_in(monkeypatch):
+    from olivia.tools import science
+
+    monkeypatch.setattr(science, "_MAX_MEMORY_BYTES", 512 * 1024 * 1024)
+    monkeypatch.setenv("OLIVIA_MCP_ALLOW_RISKY", "1")
+    response = _call("python_exec", {"code": "print(2 + 3)"})
     payload = json.loads(_text(response))
     assert payload["ok"] and payload["stdout"].strip() == "5"
     assert response["result"]["isError"] is False
+
+
+def test_literature_search_has_no_client_network_override():
+    schema = TOOLS["literature_search"][1]
+    assert "allow_network" not in schema["properties"]
+    exec_schema = TOOLS["python_exec"][1]
+    assert "allow_risky" not in exec_schema["properties"]
 
 
 def test_olivia_ask_tool_routes_to_stats():

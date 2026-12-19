@@ -14,6 +14,20 @@ from olivia.core.records import (
 )
 
 
+def _hypotheses_reducer(left: list[Hypothesis], right: list[Hypothesis]) -> list[Hypothesis]:
+    """Merge hypothesis lists by replacing existing entries with the same ID.
+
+    This allows :func:`olivia.core.graph.node_revise` to return a "retired" copy
+    of the original hypothesis (status = "revised") alongside the new revision,
+    so the original is marked as revised in the state without mutating the
+    input object.
+    """
+    by_id = {h.id: h for h in left}
+    for h in right:
+        by_id[h.id] = h
+    return list(by_id.values())
+
+
 def _append(left: list[Any], right: list[Any]) -> list[Any]:
     return list(left) + list(right)
 
@@ -35,7 +49,7 @@ class OliviaState(TypedDict, total=False):
 
     papers: Annotated[list[Paper], _append]
     literature_synthesis: Annotated[str, _replace]
-    hypotheses: Annotated[list[Hypothesis], _append]
+    hypotheses: Annotated[list[Hypothesis], _hypotheses_reducer]
     experiments: Annotated[list[ExperimentPlan], _append]
     analyses: Annotated[list[AnalysisResult], _append]
     critique: Annotated[str, _replace]

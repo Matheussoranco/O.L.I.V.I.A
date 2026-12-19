@@ -79,12 +79,24 @@ jobs:
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           OLIVIA_LLM__PROVIDER: anthropic
+          # Passed through the environment, never interpolated into the script
+          # text: a workflow_dispatch input lands here as a value, and the
+          # shell below validates it against a whitelist before use.
+          SUITES_INPUT: ${{ inputs.suites }}
         # No --check here. The gates in gates.json are the offline baseline;
         # holding a paid, non-deterministic path to them would make a red build
         # mean "the model had an off day". The numbers are published and read.
         run: |
+          suite_args=()
+          if [ -n "$SUITES_INPUT" ]; then
+            if ! printf '%s' "$SUITES_INPUT" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9._-]*(,[A-Za-z0-9][A-Za-z0-9._-]*)*$'; then
+              echo "::error::invalid --suite input: '$SUITES_INPUT' (allowed: letters, digits, dot, underscore, hyphen; comma-separated)" >&2
+              exit 1
+            fi
+            suite_args=(--suite "$SUITES_INPUT")
+          fi
           olivia eval --llm \
-            ${{ inputs.suites && format('--suite {0}', inputs.suites) || '' }} \
+            "${suite_args[@]}" \
             --json eval-results-llm.json \
             --markdown eval-scoreboard-llm.md \
             --verbose

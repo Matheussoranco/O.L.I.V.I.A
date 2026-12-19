@@ -1,26 +1,29 @@
 {
   "name": "gates",
-  "version": "0.3",
-  "measured": "2026-08-06, olivia 0.3, Python 3.10.11, offline (provider=none), science extra installed",
-  "policy": "Every bound is the 0.3 baseline the harness actually measured, rounded outward to four decimals to absorb float noise. A gate is a ratchet: raise it when the code improves, never lower it to make CI green. Metrics whose suite was skipped for want of an LLM backend are not gated at all, so CI is never red for lack of a secret.",
+  "version": "0.4",
+  "measured": "2026-12-18, olivia 0.5.0, offline (provider=none), science extra installed. Symbolic floors re-ratcheted after the 15/12 overfitting audit: the dataset-mirroring regexes were removed from the solver and the paraphrased held-out split (symbolic_paraphrase.json) was added; study.generation.quiz_answer_not_in_prompt is gated at its fixed value (the offline cloze generator no longer leaks its answer). SM-2/research/generation floors remain the recorded 0.3 baseline; several measure higher and may be ratcheted on a deliberate re-baseline.",
+  "policy": "Every bound is the baseline the harness actually measured, rounded outward to four decimals to absorb float noise. A gate is a ratchet: raise it when the code improves, never lower it to make CI green. Metrics whose suite was skipped for want of an LLM backend are not gated at all, so CI is never red for lack of a secret.",
   "floors_note": "Higher is better.",
   "ceilings_note": "Lower is better. A wrong-answer rate gated from below would reward getting worse.",
   "ungated": {
-    "study.generation.quiz_answer_not_in_prompt": "Measured 0.000 — every offline quiz question contains its own answer. A floor at zero is not a gate; this is an exit criterion for 0.4 in docs/ROADMAP-1.0.md instead.",
     "*.measured": "Bookkeeping flags for whether an LLM path ran, not quality metrics."
   },
   "floors": {
-    "symbolic.symbolic.accuracy": 0.85,
-    "symbolic.symbolic.precision": 0.9756,
-    "symbolic.symbolic.coverage": 0.85,
+    "symbolic.symbolic.accuracy": 1.0,
+    "symbolic.symbolic.precision": 1.0,
+    "symbolic.symbolic.coverage": 1.0,
     "symbolic.symbolic.core.math.accuracy": 1.0,
     "symbolic.symbolic.core.chemistry.accuracy": 1.0,
     "symbolic.symbolic.core.physics.accuracy": 1.0,
     "symbolic.symbolic.core.units.accuracy": 1.0,
-    "symbolic.symbolic.reach.chemistry.accuracy": 0.7,
-    "symbolic.symbolic.reach.math.accuracy": 0.7,
-    "symbolic.symbolic.reach.physics.accuracy": 0.7,
-    "symbolic.symbolic.reach.units.accuracy": 0.7,
+    "symbolic.symbolic.reach.chemistry.accuracy": 1.0,
+    "symbolic.symbolic.reach.math.accuracy": 1.0,
+    "symbolic.symbolic.reach.physics.accuracy": 1.0,
+    "symbolic.symbolic.reach.units.accuracy": 1.0,
+    "symbolic.symbolic.paraphrase.math.accuracy": 1.0,
+    "symbolic.symbolic.paraphrase.chemistry.accuracy": 1.0,
+    "symbolic.symbolic.paraphrase.physics.accuracy": 1.0,
+    "symbolic.symbolic.paraphrase.units.accuracy": 1.0,
     "research.symbolic.catch_rate": 0.2631,
     "research.symbolic.balanced_accuracy": 0.6315,
     "research.symbolic.youden_j": 0.2631,
@@ -39,10 +42,11 @@
     "study.generation.answer_not_in_front": 1.0,
     "study.generation.blank_present": 1.0,
     "study.generation.front_grounded": 1.0,
-    "study.generation.deck_unique_fronts": 1.0
+    "study.generation.deck_unique_fronts": 1.0,
+    "study.generation.quiz_answer_not_in_prompt": 1.0
   },
   "ceilings": {
-    "symbolic.symbolic.wrong_rate": 0.0157,
+    "symbolic.symbolic.wrong_rate": 0.0,
     "research.symbolic.false_alarm_rate": 0.0
   }
 }

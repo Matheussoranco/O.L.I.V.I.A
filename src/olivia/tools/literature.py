@@ -64,7 +64,13 @@ def _safe_url(url: str) -> bool:
         }
     except (OSError, UnicodeError, ValueError):
         return False
-    return all(ipaddress.ip_address(address).is_global for address in addresses)
+    try:
+        return all(ipaddress.ip_address(address).is_global for address in addresses)
+    except ValueError:
+        return False
+
+
+_MAX_RESPONSE_BYTES = 5_000_000
 
 
 def _get(url: str, params: dict | None = None, allow_network: bool | None = None) -> Any | None:
@@ -74,15 +80,28 @@ def _get(url: str, params: dict | None = None, allow_network: bool | None = None
         logger.info("network request blocked by policy: %s", url)
         return None
     try:
-        response = httpx.get(
-            url,
-            params=params,
-            headers=_request_headers(),
-            timeout=_TIMEOUT,
-            follow_redirects=False,
-        )
-        response.raise_for_status()
-        return response
+        with (
+            httpx.Client(timeout=_TIMEOUT, follow_redirects=False) as client,
+            client.stream("GET", url, params=params, headers=_request_headers()) as response,
+        ):
+            response.raise_for_status()
+            chunks: list[bytes] = []
+            total = 0
+            for chunk in response.iter_bytes():
+                total += len(chunk)
+                if total > _MAX_RESPONSE_BYTES:
+                    logger.warning(
+                        "response from %s exceeds the %d-byte cap", url, _MAX_RESPONSE_BYTES
+                    )
+                    return None
+                chunks.append(chunk)
+            body = b"".join(chunks)
+            return httpx.Response(
+                response.status_code,
+                headers=response.headers,
+                content=body,
+                request=response.request,
+            )
     except Exception as exc:
         logger.warning("GET %s failed: %s", url, exc)
         return None

@@ -92,7 +92,13 @@ def test_reference_rejects_out_of_range_quality():
 
 
 def test_every_dataset_declares_how_it_was_held_out():
-    for name in ("symbolic_solving", "research_critique", "sm2_sequences", "study_sources"):
+    for name in (
+        "symbolic_solving",
+        "symbolic_paraphrase",
+        "research_critique",
+        "sm2_sequences",
+        "study_sources",
+    ):
         data = load_dataset(name)
         assert data.get("held_out", "").strip(), f"{name} must document its construction"
 
@@ -100,6 +106,7 @@ def test_every_dataset_declares_how_it_was_held_out():
 def test_case_ids_are_unique_within_every_dataset():
     for name, key in (
         ("symbolic_solving", "cases"),
+        ("symbolic_paraphrase", "cases"),
         ("research_critique", "cases"),
         ("quiz_grading", "cases"),
         ("sm2_sequences", "sequences"),
@@ -152,6 +159,14 @@ def test_the_symbolic_set_spans_both_tiers_and_every_domain():
     assert domains == {"math", "chemistry", "physics", "units"}
     reach = [c for c in cases if c["tier"] == "reach"]
     assert len(reach) >= 20, "a set that only tests what already works measures nothing"
+
+
+def test_the_paraphrase_split_is_rephrased_and_spans_every_domain():
+    paraphrase = load_dataset("symbolic_paraphrase")["cases"]
+    assert {c["tier"] for c in paraphrase} == {"paraphrase"}
+    assert {c["domain"] for c in paraphrase} == {"math", "chemistry", "physics", "units"}
+    original = {c["problem"].casefold() for c in load_dataset("symbolic_solving")["cases"]}
+    assert not original & {c["problem"].casefold() for c in paraphrase}
 
 
 def test_sm2_sequences_exercise_the_lapse_path():

@@ -22,6 +22,39 @@ def test_python_exec_timeout():
     assert not out["ok"] and "timeout" in out["stderr"]
 
 
+@pytest.mark.parametrize(
+    "code",
+    [
+        'x = "_" + "_"\nprint(x)',
+        'x = "".join(["_", "_"])\nprint(x)',
+        'x = "%s%s" % ("_", "_")\nprint(x)',
+        'x = f"{"_"}{"_"}"\nprint(x)',
+        'x = "{a}{a}".format(a="_")\nprint(x)',
+        'x = ("_" + "_") * 1\nprint(x)',
+    ],
+)
+def test_dunder_strings_are_blocked_even_via_concatenation(code):
+    # The policy constant-folds literal string expressions, so building "__"
+    # out of fragments is caught before execution, not just the literal form.
+    out = science.python_exec(code)
+    assert not out["ok"]
+    assert "execution blocked" in out["stderr"]
+    assert "dunder" in out["stderr"]
+
+
+def test_calls_missing_from_the_restricted_runtime_are_blocked_in_the_ast():
+    # chr/format are not provided by the sandboxed runtime; the AST policy
+    # blocks them too so the two layers stay consistent.
+    for code in ("print(chr(95))", "print(format(95, 'c'))"):
+        out = science.python_exec(code)
+        assert not out["ok"] and "execution blocked" in out["stderr"]
+
+
+def test_ordinary_string_building_still_runs():
+    out = science.python_exec('names = ["a", "b"]\nprint("-".join(names))')
+    assert out["ok"] and out["stdout"].strip() == "a-b"
+
+
 def test_symbolic_math_or_honest_error():
     result = science.symbolic_math("(x**2 - 4)", "solve")
     try:
