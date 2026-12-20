@@ -20,7 +20,11 @@ logger = logging.getLogger(__name__)
 _MAX_CODE_CHARS = 50_000
 _MAX_OUTPUT_CHARS = 20_000
 _MAX_TIMEOUT = 30.0
-_MAX_MEMORY_BYTES = int(os.environ.get("OLIVIA_PYEXEC_MAX_BYTES", str(256 * 1024 * 1024)))
+# 512 MB (was 256): optimized interpreter builds (e.g. uv-managed CPython 3.12
+# with full LTO/BOLT) reserve ~270 MB of address space just to start, so a
+# 256 MB RLIMIT_AS kills the sandboxed child with MemoryError at import. The
+# sandbox allows pure-stdlib imports only, so real RSS stays far below the cap.
+_MAX_MEMORY_BYTES = int(os.environ.get("OLIVIA_PYEXEC_MAX_BYTES", str(512 * 1024 * 1024)))
 _SAFE_IMPORTS = {
     "collections",
     "decimal",
