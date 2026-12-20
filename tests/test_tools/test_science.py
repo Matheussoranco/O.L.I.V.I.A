@@ -28,7 +28,9 @@ def test_python_exec_timeout():
         'x = "_" + "_"\nprint(x)',
         'x = "".join(["_", "_"])\nprint(x)',
         'x = "%s%s" % ("_", "_")\nprint(x)',
-        'x = f"{"_"}{"_"}"\nprint(x)',
+        # Single quotes nested in the f-string: the double-quote-nested form
+        # is PEP 701 syntax that only parses on Python 3.12+, and CI gates 3.10.
+        "x = f\"{'_'}{'_'}\"\nprint(x)",
         'x = "{a}{a}".format(a="_")\nprint(x)',
         'x = ("_" + "_") * 1\nprint(x)',
     ],

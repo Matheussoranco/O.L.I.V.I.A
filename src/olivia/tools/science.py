@@ -244,24 +244,24 @@ def _fold_string(node: ast.AST, depth: int = 0) -> str | None:
             fmt = _fold_string(func.value, depth + 1)
             if fmt is None:
                 return None
-            args = []
+            args: list[str | int | float] = []
             for arg in node.args:
-                folded = _fold_scalar(arg, depth + 1)
-                if folded is None:
-                    folded = _fold_string(arg, depth + 1)
-                if folded is None:
+                folded_arg = _fold_scalar(arg, depth + 1)
+                if folded_arg is None:
+                    folded_arg = _fold_string(arg, depth + 1)
+                if folded_arg is None:
                     return None
-                args.append(folded)
+                args.append(folded_arg)
             kwargs: dict[str, str | int | float] = {}
             for kw in node.keywords:
                 if kw.arg is None:
                     return None  # **unpacking — not statically visible
-                folded = _fold_scalar(kw.value, depth + 1)
-                if folded is None:
-                    folded = _fold_string(kw.value, depth + 1)
-                if folded is None:
+                folded_kw = _fold_scalar(kw.value, depth + 1)
+                if folded_kw is None:
+                    folded_kw = _fold_string(kw.value, depth + 1)
+                if folded_kw is None:
                     return None
-                kwargs[kw.arg] = folded
+                kwargs[kw.arg] = folded_kw
             try:
                 return _checked_fold(fmt.format(*args, **kwargs))
             except (AttributeError, IndexError, KeyError, TypeError, ValueError):
