@@ -13,7 +13,9 @@ def test_declared_licence_matches_the_licence_file():
     assert licence.lstrip().startswith("GNU AFFERO GENERAL PUBLIC LICENSE")
     assert "Version 3, 19 November 2007" in licence
     assert re.search(r'^license = "AGPL-3\.0-only"$', pyproject, re.MULTILINE)
-    assert re.search(r'^license-files = \["LICENSE", "LICENSES/\*"\]$', pyproject, re.MULTILINE)
+    assert re.search(
+        r'^license-files = \["SOFTWARE-LICENSE", "LICENSES/\*"\]$', pyproject, re.MULTILINE
+    )
     # PEP 639: an SPDX expression replaces the trove classifiers, which could
     assert "License ::" not in pyproject
 
