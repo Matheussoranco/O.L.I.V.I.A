@@ -18,7 +18,6 @@ _UNFALSIFIABLE_MARKERS = (
     "by definition true",
     "unobservable in principle",
 )
-"""Phrases that flag a statement as untestable; deliberately conservative."""
 
 
 def is_falsifiable(h: Hypothesis) -> bool:

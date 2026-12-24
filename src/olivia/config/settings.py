@@ -10,11 +10,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class LLMSettings(BaseModel):
     provider: str = "auto"
     model: str = "claude-opus-4-8"
-    """Default tier — the workhorse model."""
     fast_model: str = "claude-haiku-4-5"
-    """Cheap/fast tier for routing, extraction, and short structured calls."""
     strong_model: str = "claude-opus-4-8"
-    """Strong tier for synthesis, critique, and scientific writing."""
     max_tokens: int = 4096
     ollama_base_url: str = "http://localhost:11434"
     ollama_model: str = "llama3.1:8b"
@@ -26,7 +23,6 @@ class ResearchSettings(BaseModel):
     max_papers: int = 12
     max_hypotheses: int = 3
     max_revisions: int = 2
-    """How many critique→revise loops the research cycle may run."""
 
 
 class Settings(BaseSettings):
@@ -42,7 +38,6 @@ class Settings(BaseSettings):
     llm: LLMSettings = Field(default_factory=LLMSettings)
     research: ResearchSettings = Field(default_factory=ResearchSettings)
     network_enabled: bool = False
-    """Allow outbound literature/page requests; disabled by default."""
     contact_email: str = ""
     """Opt-in contact address added to the User-Agent of literature requests
     (``OLIVIA_CONTACT_EMAIL``).  Empty means no personal data is sent."""
@@ -51,7 +46,6 @@ class Settings(BaseSettings):
         default="",
         validation_alias=AliasChoices("OLIVIA_ANTHROPIC_API_KEY", "ANTHROPIC_API_KEY"),
     )
-    """Optional explicit key; falls back to ANTHROPIC_API_KEY / ant profiles."""
 
     def data_dir(self) -> Path:
         self.home_dir.mkdir(parents=True, exist_ok=True)

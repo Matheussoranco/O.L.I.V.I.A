@@ -35,15 +35,12 @@ class Hypothesis:
     statement: str = ""
     rationale: str = ""
     predictions: list[str] = field(default_factory=list)
-    """Observable consequences that must hold if the hypothesis is true."""
     falsification_test: str = ""
-    """The concrete test that could *refute* the hypothesis."""
     status: Literal["proposed", "supported", "refuted", "revised"] = "proposed"
     confidence: float = 0.5
     evidence_for: list[str] = field(default_factory=list)
     evidence_against: list[str] = field(default_factory=list)
     parent_id: str | None = None
-    """Set when this hypothesis is a revision of an earlier one."""
 
 
 @dataclass
@@ -58,7 +55,6 @@ class ExperimentPlan:
     id: str = field(default_factory=lambda: new_id("exp"))
     hypothesis_id: str = ""
     design: str = ""
-    """e.g. 'randomised controlled', 'A/B', 'simulation', 'observational'."""
     variables: list[Variable] = field(default_factory=list)
     procedure: list[str] = field(default_factory=list)
     sample_size: int | None = None
@@ -67,7 +63,6 @@ class ExperimentPlan:
     materials: list[str] = field(default_factory=list)
     analysis_plan: str = ""
     code: str = ""
-    """Optional Python simulation/analysis code, runnable via tools.python_exec."""
     risks: list[str] = field(default_factory=list)
 
 

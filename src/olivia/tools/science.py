@@ -152,7 +152,6 @@ def _fold_scalar(node: ast.AST, depth: int = 0) -> str | int | float | None:
 
 
 def _fold_format_args(node: ast.AST, depth: int = 0) -> str | int | float | tuple | None:
-    """Fold the right operand of a %-format: a scalar or a tuple of scalars."""
     scalar = _fold_scalar(node, depth)
     if scalar is not None:
         return scalar
@@ -197,7 +196,7 @@ def _fold_string(node: ast.AST, depth: int = 0) -> str | None:
         return node.value if isinstance(node.value, str) else None
     if depth > _MAX_FOLD_DEPTH:
         raise _UnsafeCode("string expression is too deeply nested to validate")
-    if isinstance(node, ast.JoinedStr):  # f-string
+    if isinstance(node, ast.JoinedStr):
         parts = []
         for value in node.values:
             if isinstance(value, ast.Constant) and isinstance(value.value, str):

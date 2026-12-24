@@ -65,12 +65,6 @@ _FIND_ROOTS_RE = re.compile(
     re.IGNORECASE,
 )
 
-# The handlers below solve *problem classes*, not the sentences of any one
-# dataset: numbers and relations are captured, phrasing is matched through
-# several natural variants per class. They replaced regexes that mirrored the
-# eval set word for word (see docs/eval/ and the CHANGELOG); the paraphrased
-# held-out split in symbolic_paraphrase.json is what tests that they generalise.
-
 _NUM = r"\d+(?:\.\d+)?"
 _PERCENT_OF_RE = re.compile(
     rf"\b({_NUM})\s*(?:%|percent(?:age)?|per\s+cent(?:e)?\.?)\s+of\s+({_NUM})\b",
@@ -513,13 +507,10 @@ def _rectangle_multiplier(text: str) -> float | None:
 
 
 def _solve_rectangle_area(problem: str, text: str) -> WorkedSolution | None:
-    """Rectangle word problems: a perimeter is given, the length is a fixed
-    multiple of the width, and the area is asked for. Captures the numbers and
-    the relation through several phrasings; not tied to any one sentence."""
     if not _RECTANGLE_TERM_RE.search(text) or not _AREA_QUESTION_RE.search(text):
         return None
     if _PERIMETER_QUESTION_RE.search(text):
-        return None  # asks for the perimeter — a different problem class
+        return None
     perimeter_match = _PERIMETER_GIVEN_RE.search(text)
     if perimeter_match is None:
         return None

@@ -16,12 +16,10 @@ def test_declared_licence_matches_the_licence_file():
     assert re.search(
         r'^license-files = \["SOFTWARE-LICENSE", "LICENSES/\*"\]$', pyproject, re.MULTILINE
     )
-    # PEP 639: an SPDX expression replaces the trove classifiers, which could
     assert "License ::" not in pyproject
 
 
 def test_ars_packaged_subset_exists_in_source_tree():
-    """The installed wheel must contain the ARS subset for offline use."""
     ars_root = ROOT / "src" / "olivia" / "_ars"
     assert (ars_root / "manifest.json").is_file()
     assert (ars_root / "ATTRIBUTION.md").is_file()

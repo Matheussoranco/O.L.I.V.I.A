@@ -36,8 +36,6 @@ def test_python_exec_timeout():
     ],
 )
 def test_dunder_strings_are_blocked_even_via_concatenation(code):
-    # The policy constant-folds literal string expressions, so building "__"
-    # out of fragments is caught before execution, not just the literal form.
     out = science.python_exec(code)
     assert not out["ok"]
     assert "execution blocked" in out["stderr"]
@@ -45,8 +43,6 @@ def test_dunder_strings_are_blocked_even_via_concatenation(code):
 
 
 def test_calls_missing_from_the_restricted_runtime_are_blocked_in_the_ast():
-    # chr/format are not provided by the sandboxed runtime; the AST policy
-    # blocks them too so the two layers stay consistent.
     for code in ("print(chr(95))", "print(format(95, 'c'))"):
         out = science.python_exec(code)
         assert not out["ok"] and "execution blocked" in out["stderr"]

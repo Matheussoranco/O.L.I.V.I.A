@@ -112,7 +112,6 @@ def node_revise(state: OliviaState, client: LLMClient | None = None) -> dict[str
             # "revised". The reducer (_hypotheses_reducer) deduplicates by ID, so
             # this copy replaces the original in the state.
             delta.append(replace(h, status="revised"))
-            # Add the new revision (new ID, parent_id set by revise_hypothesis).
             delta.append(revise_hypothesis(h, state.get("critique", ""), client=client))
     return {"hypotheses": delta, "iteration": state.get("iteration", 0) + 1, "phase": "revise"}
 

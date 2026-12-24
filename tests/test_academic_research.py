@@ -8,7 +8,6 @@ def test_ars_router_infers_review_and_defaults_to_deep_research():
 
 
 def test_skill_root_falls_back_to_packaged_subset_in_wheel(monkeypatch, tmp_path):
-    # Simulate a wheel installation: no skills/ directory, but _ars next to the module.
     wheel_root = tmp_path / "olivia"
     wheel_root.mkdir()
     ars_dir = wheel_root / "_ars"

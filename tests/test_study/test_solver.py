@@ -120,8 +120,6 @@ def test_solve_returns_worked_solution_type():
 @pytest.mark.parametrize(
     ("problem", "answer"),
     [
-        # Phrasing-agnostic variants of the arithmetic/limit classes: the
-        # handlers capture numbers and relations, not one dataset sentence.
         ("Find 20% of 350.", "70.0"),
         ("What is 12.5 percent of 480?", "60.0"),
         ("Add up all the integers from 1 to 50.", "1275"),
@@ -168,8 +166,6 @@ def test_extended_symbolic_notation(problem, answer):
 
 @_needs_sympy
 def test_rectangle_handler_refuses_to_guess_a_perimeter_question():
-    # The area handler must not fire when the problem asks for the perimeter:
-    # that is a different class, and answering it would be confidently wrong.
     solution = solve_problem(
         "A rectangle has an area of 72 square cm and its length is twice its "
         "width. Find its perimeter.",
