@@ -1,6 +1,6 @@
 # O.L.I.V.I.A.
 
-[![License: AGPL-3.0-only](https://img.shields.io/badge/License-AGPL--3.0--only-blue.svg)](SOFTWARE-LICENSE)
+[![License: AGPL-3.0-only](https://img.shields.io/badge/License-AGPL--3.0--only-blue.svg)](LICENSE.md)
 
 **Open Learning Intelligence & Virtual Investigation Assistant** — an AI agent
 specialised in study, learning, and scientific research and discovery.
@@ -179,7 +179,7 @@ change; the offline-first contract will not.
 
 ## License
 
-Original project code is licensed under the [GNU Affero General Public License v3.0 only](SOFTWARE-LICENSE) (`AGPL-3.0-only`).
+Original project code is licensed under the [GNU Affero General Public License v3.0 only](LICENSE.md) (`AGPL-3.0-only`).
 
 Copyright (c) 2025–2026 Matheus Pullig Soranço de Carvalho (Matheus Soranço).
 

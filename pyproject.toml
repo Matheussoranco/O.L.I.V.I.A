@@ -8,7 +8,7 @@ version = "0.5.0"
 description = "Open Learning Intelligence & Virtual Investigation Assistant — an AI agent for study, learning, and scientific discovery"
 readme = "README.md"
 license = "AGPL-3.0-only"
-license-files = ["SOFTWARE-LICENSE", "LICENSES/*"]
+license-files = ["LICENSE.md", "LICENSES/*"]
 requires-python = ">=3.10"
 authors = [{ name = "Matheus Soranço", email = "matheussoranco@gmail.com" }]
 keywords = ["agent", "science", "research", "learning", "neuro-symbolic", "langgraph"]
@@ -80,7 +80,7 @@ include = [
     "/tests",
     "/README.md",
     "/CHANGELOG.md",
-    "/SOFTWARE-LICENSE",
+    "/LICENSE.md",
     "/LICENSES",
     "/pyproject.toml",
 ]
